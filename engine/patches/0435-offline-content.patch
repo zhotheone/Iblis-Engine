@@ -1,18 +1,83 @@
---- /dev/null
-+++ b/Source/D2Game/IblisOffline.h
-@@ -0,0 +1,10 @@
-+#pragma once
-+#include "D2GameStrc.h"
+diff -ruN a/Source/D2Client/UI/CmdTbl.cpp b/Source/D2Client/UI/CmdTbl.cpp
+--- a/Source/D2Client/UI/CmdTbl.cpp	2026-12-19 17:40:16.043065712 +0000
++++ b/Source/D2Client/UI/CmdTbl.cpp	2026-12-19 17:39:58.816901469 +0000
+@@ -1311,6 +1311,7 @@
+ 
+ enum D2C_CmdTblConstants
+ {
++    VK_CONTROL = 0x11,
+     VK_MENU = 0x12,
+     VK_F4 = 0x73,
+ };
+@@ -1704,6 +1705,8 @@
+ }
+ 
+ // 0x00469090
++extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
++static int gbTemporaryItems;
+ extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
+ 
+ void __cdecl CMDTBL_HotkeyUiVarOff()
+@@ -1712,7 +1715,11 @@
+     // instead of showing them while it is held (engine/patches/0221)
+     if (IBLIS_ShowItemsToggle())
+     {
+-        UI_SetUIVar(0xD, 2, 0);
++        // Ctrl + Show Items shows the labels only while the key is held and leaves the toggle as it was. UI var 0xD
++        // is 1 while the labels show; releasing the key hides them again only if they were hidden when it went down.
++        const int held = GetKeyState(VK_CONTROL) & 0x8000;
++        gbTemporaryItems = held && !GAME_GetUIVarState(0xD);
++        UI_SetUIVar(0xD, held ? 0 : 2, 0);
+         return;
+     }
+     UI_SetUIVar(0xD, 0, 0);
+@@ -1825,8 +1832,9 @@
+ // 0x00469210
+ void __cdecl CMDTBL_HotkeyUiVarOn()
+ {
+-    if (IBLIS_ShowItemsToggle())
+-        return;   // Iblis Engine: -showitemstoggle, the labels stay as the key left them (0221)
++    if (IBLIS_ShowItemsToggle() && !gbTemporaryItems)
++        return;
++    gbTemporaryItems = 0;
+     UI_SetUIVar(0xD, 1, 0);
+     SELECT_ClearSelection();
+ }
+@@ -1941,7 +1949,7 @@
+ };
+ 
+ 
+-extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
 +
-+extern "C" int IBLIS_OfflineContentEnabled();
-+
-+inline bool IBLIS_OfflineContent(const D2GameStrc* pGame)
-+{
-+    // Client UI/inv.cpp sends type 3 for single player. Leave the ladder save flag alone.
-+    return pGame->nGameType == 3 && pGame->bExpansion && IBLIS_OfflineContentEnabled();
-+}
---- a/Source/D2Game/ITEMS/ItemMode.cpp
-+++ b/Source/D2Game/ITEMS/ItemMode.cpp
+ 
+ 
+ 
+diff -ruN a/Source/D2Client/UI/showitems.cpp b/Source/D2Client/UI/showitems.cpp
+--- a/Source/D2Client/UI/showitems.cpp	2026-12-19 17:40:14.321374010 +0000
++++ b/Source/D2Client/UI/showitems.cpp	2026-12-19 17:39:58.818638352 +0000
+@@ -170,6 +170,7 @@
+ }
+ 
+ // 0x004C0810
++extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
+ void __cdecl SHOWITEMS_DrawUnitNames()
+ {
+     int bPerspective=D2GFX_CheckPerspective();
+@@ -291,7 +292,10 @@
+         D2ItemLabelStrc* pLabel=&gaItemLabels[i];
+         FONT_DrawTextWithBox(pLabel->wszText,pLabel->nLeft,pLabel->nBottom,pLabel->nFillColor,pLabel->nDrawMode,pLabel->nTextColor);
+     }
+-    if(!bSelected)
++    // Iblis Engine (0435): with -showitemstoggle the labels are one more thing on screen. Stock 1.14d clears the hover
++    // here each frame when no label is under the cursor, which hides monsters' life bars and names; an item's own
++    // label that the cursor has left is cleared above.
++    if(!bSelected && !IBLIS_ShowItemsToggle())
+     {
+         SELECT_ClearSelection();
+         D2Win_10129_DrawFramedText(0,0,0,0,0);
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-19 17:40:15.463692305 +0000
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-19 17:26:20.760041480 +0000
 @@ -11,6 +11,7 @@
  #include "D2Txt.h"
  #include "D2Structs.h"
@@ -30,8 +95,23 @@
      {
          ITEMMODS_UpdateRuneword(pItem, pFiller, 0);
          if (ITEMS_GetItemFlags(pItem) & 0x4000000)
---- a/Source/D2Game/Quests/a1q4.cpp
-+++ b/Source/D2Game/Quests/a1q4.cpp
+diff -ruN a/Source/D2Game/IblisOffline.h b/Source/D2Game/IblisOffline.h
+--- a/Source/D2Game/IblisOffline.h	1970-01-01 00:00:00.000000000 +0000
++++ b/Source/D2Game/IblisOffline.h	2026-12-19 17:26:20.756852613 +0000
+@@ -0,0 +1,10 @@
++#pragma once
++#include "D2GameStrc.h"
++
++extern "C" int IBLIS_OfflineContentEnabled();
++
++inline bool IBLIS_OfflineContent(const D2GameStrc* pGame)
++{
++    // Client UI/inv.cpp sends type 3 for single player. Leave the ladder save flag alone.
++    return pGame->nGameType == 3 && pGame->bExpansion && IBLIS_OfflineContentEnabled();
++}
+diff -ruN a/Source/D2Game/Quests/a1q4.cpp b/Source/D2Game/Quests/a1q4.cpp
+--- a/Source/D2Game/Quests/a1q4.cpp	2026-12-19 17:40:13.021674503 +0000
++++ b/Source/D2Game/Quests/a1q4.cpp	2026-12-19 17:26:20.768238392 +0000
 @@ -9,6 +9,7 @@
  #include "D2Path.h"
  #include "D2DataTbls.h"
@@ -58,8 +138,9 @@
          return 0;
  
      D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
---- a/Source/D2Game/UNIT/SUNITNPC.CPP
-+++ b/Source/D2Game/UNIT/SUNITNPC.CPP
+diff -ruN a/Source/D2Game/UNIT/SUNITNPC.CPP b/Source/D2Game/UNIT/SUNITNPC.CPP
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-19 17:40:13.287693082 +0000
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-19 17:26:20.772041474 +0000
 @@ -15,6 +15,7 @@
  #include "D2UnitData.h"
  #include "D2GameServer.h"
@@ -94,8 +175,9 @@
      const int vendorId=npc->dwClassId;
      int price=ITEMS_GetTransactionCost(player,item,ptGame->nDifficulty,QUESTS_GetPlayerQuestRecord(ptGame,player),vendorId,1);
      int keep=1;
---- a/Source/D2Game/UNIT/SUnit.cpp
-+++ b/Source/D2Game/UNIT/SUnit.cpp
+diff -ruN a/Source/D2Game/UNIT/SUnit.cpp b/Source/D2Game/UNIT/SUnit.cpp
+--- a/Source/D2Game/UNIT/SUnit.cpp	2026-12-19 17:40:12.911379612 +0000
++++ b/Source/D2Game/UNIT/SUnit.cpp	2026-12-19 17:26:20.780041469 +0000
 @@ -11,6 +11,7 @@
  #include "D2Structs.h"
  #include "D2ItemsWorld.h"
@@ -168,56 +250,3 @@
              }
              else
              {
---- a/Source/D2Client/UI/CmdTbl.cpp
-+++ b/Source/D2Client/UI/CmdTbl.cpp
-@@ -1311,6 +1311,7 @@
- 
- enum D2C_CmdTblConstants
- {
-+    VK_CONTROL = 0x11,
-     VK_MENU = 0x12,
-     VK_F4 = 0x73,
- };
-@@ -1704,6 +1705,8 @@
- }
- 
- // 0x00469090
-+extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
-+static int gbTemporaryItems;
- extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
- 
- void __cdecl CMDTBL_HotkeyUiVarOff()
-@@ -1712,7 +1715,11 @@
-     // instead of showing them while it is held (engine/patches/0221)
-     if (IBLIS_ShowItemsToggle())
-     {
--        UI_SetUIVar(0xD, 2, 0);
-+        // Ctrl + Show Items reveals the labels only while the key is held and leaves the toggle as it was. UI var 0xD
-+        // is 1 while the labels are hidden, so releasing hides them again only if they were hidden when pressed.
-+        const int held = GetKeyState(VK_CONTROL) & 0x8000;
-+        gbTemporaryItems = held && GAME_GetUIVarState(0xD);
-+        UI_SetUIVar(0xD, held ? 0 : 2, 0);
-         return;
-     }
-     UI_SetUIVar(0xD, 0, 0);
-@@ -1825,8 +1832,9 @@
- // 0x00469210
- void __cdecl CMDTBL_HotkeyUiVarOn()
- {
--    if (IBLIS_ShowItemsToggle())
--        return;   // Iblis Engine: -showitemstoggle, the labels stay as the key left them (0221)
-+    if (IBLIS_ShowItemsToggle() && !gbTemporaryItems)
-+        return;
-+    gbTemporaryItems = 0;
-     UI_SetUIVar(0xD, 1, 0);
-     SELECT_ClearSelection();
- }
-@@ -1941,7 +1949,7 @@
- };
- 
- 
--extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
-+
- 
- 
- 
