@@ -73,3 +73,13 @@ With `-nosdl` and no `-res` the entry is 1.14d's 640x480/800x600 toggle, and not
 
 Code: D2Gfx's `IBLIS_GetResolutionChoices`/`IBLIS_SetHighResolution` (x64/patches/0054, Window.cpp) and the
 entry's callbacks and value drawing in D2Client's Unknown_0047CC90.cpp.
+
+## Single player extras
+
+Flags for `IblisEngine.ini`, all off unless listed (docs/DIFFERENCES.md):
+
+```
+-offlinecontent   # ladder runewords, the Uber portals and their bosses, Diablo Clone in single player
+-autogold         # gold within reach is picked up on its own
+-showitemstoggle  # Alt toggles the item labels; Ctrl+Alt shows them only while held
+```

@@ -5443,6 +5443,12 @@ extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault)
     return aValues[(size_t)nRecord];
 }
 
+extern "C" int IBLIS_OfflineContentEnabled()
+{
+    static const bool enabled = HasFlag("offlinecontent");
+    return enabled;
+}
+
 // -showitemstoggle: D2R's "Item Name Display: Toggle", the Show Items key turning the ground labels on and off
 // (D2Client CMDTBL_HotkeyUiVarOff, engine/patches/0221). Read once.
 extern "C" int IBLIS_ShowItemsToggle()
