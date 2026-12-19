@@ -25,6 +25,34 @@ How the file is read:
 - `IBLIS_CommandLineArgs()`: WinMain's argument line with the file's flags, for the game's own flags (Main.cpp,
   x64/patches/0054).
 
+## SDL Video Options
+
+Open **Esc → Options → Video Options** in Classic or Expansion. The stock controls keep their
+renderer checks. Perspective still requires a renderer that implements it.
+
+| Option | Choices | Applies |
+|---|---|---|
+| Resolution | The sizes below | Immediately |
+| Display | Fullscreen (default), Windowed, Borderless | Immediately |
+| HUD | Classic (default), Layered, Native | Immediately |
+| Classic height | 600 (default), 720, 900 or 1080 rows | Immediately, Classic HUD only |
+| VSync | Off (default), On | Immediately |
+
+Borderless keeps a frameless window at desktop size from startup through menus and gameplay.
+Resolution changes the game image inside it. The menus scale to fit at 4:3 with side bars on wide
+displays. For gameplay without bars, select a resolution matching the desktop aspect ratio.
+Fullscreen also covers the desktop. Windowed keeps a framed window.
+Classic scales the whole game up when the output is taller than the chosen height. Layered draws
+the world at full resolution under a scaled HUD. Native draws both at the selected resolution.
+The original 640×480 and 800×600 layouts stay intact.
+
+The new rows save their zero-based choices alongside Resolution as `Iblis Display`, `Iblis HUD`,
+`Iblis HUD Height` and `Iblis VSync`. Startup flags still apply on every launch, including flags
+in `IblisEngine.ini`. Use `-borderless` for a desktop-sized window or `-w` to request a window
+with the saved border preference. Use `-vsync` to start with synchronization on. The HUD flags
+in [ENGINE_HUD_LAYER.md](ENGINE_HUD_LAYER.md) select the startup layout and `-hud HEIGHT`
+can still supply a custom height. Remove startup overrides to use the saved choices.
+
 ## The Resolution option
 
 With `-sdl` or `-res`, the Resolution entry in Video Options steps through a list of sizes. Clicking it or pressing

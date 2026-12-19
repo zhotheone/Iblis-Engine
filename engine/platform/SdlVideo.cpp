@@ -123,8 +123,31 @@ void PlaceFrame(int nWidth, int nHeight)
     SDL_SetTextureScaleMode(gpTexture, SDL_SCALEMODE_PIXELART);
 }
 
+// Keep the uploaded scene between ticks. Only the software cursor changes on intermediate presents.
+SDL_Texture* gpScene;
+SDL_Texture* gpHud;
+SDL_FRect gtSceneRect;
+SDL_Texture* gpCursor;
+unsigned char* gpBackground;
+const unsigned char* gpCursorFrame;
+const unsigned char* gpCursorColors;
+int gnCursorOwner;
+
+void ResetScene()
+{
+    gpScene = gpHud = nullptr;
+    gpCursorFrame = gpCursorColors = nullptr;
+    gnCursorOwner = 0;
+    SDL_free(gpBackground);
+    gpBackground = nullptr;
+    if (gpCursor)
+        SDL_DestroyTexture(gpCursor);
+    gpCursor = nullptr;
+}
+
 bool MakeTexture(int nWidth, int nHeight)
 {
+    ResetScene();
     if (gpTexture)
         SDL_DestroyTexture(gpTexture);
     gpTexture = SDL_CreateTexture(gpRenderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, nWidth, nHeight);
@@ -528,6 +551,84 @@ static void WriteFrame(const unsigned char* pPixels, int nWidth, int nHeight, co
     }
 }
 
+// Called with the cursor-free indexed surface, before the game draws its cursor.
+extern "C" void IBLIS_SDL_SaveScene(int owner, const unsigned char* pixels, int w, int h, const unsigned char* colors)
+{
+    gnCursorOwner = 0;
+    gpScene = nullptr;
+    if (!owner || !gpRenderer || !pixels || w != gnTextureWidth || h != gnTextureHeight)
+        return;
+    const size_t size = static_cast<size_t>(w) * h;
+    if (!gpBackground)
+        gpBackground = static_cast<unsigned char*>(SDL_malloc(size));
+    if (!gpCursor)
+    {
+        gpCursor = SDL_CreateTexture(gpRenderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (gpCursor)
+            SDL_SetTextureBlendMode(gpCursor, SDL_BLENDMODE_BLEND);
+    }
+    if (!gpBackground || !gpCursor)
+        return;
+    std::memcpy(gpBackground, pixels, size);
+    gpCursorFrame = pixels;
+    gpCursorColors = colors;
+    gnCursorOwner = owner;
+}
+
+extern "C" int IBLIS_SDL_RestoreScene(int owner, unsigned char* pixels)
+{
+    if (!gpScene || !owner || owner != gnCursorOwner || pixels != gpCursorFrame)
+        return 0;
+    std::memcpy(pixels, gpBackground, static_cast<size_t>(gnTextureWidth) * gnTextureHeight);
+    return 1;
+}
+
+// Upload only the rows touched by the cursor (including a held item), with untouched pixels transparent.
+static void DrawCursorLayer()
+{
+    const int w = gnTextureWidth, h = gnTextureHeight;
+    int top = 0, end = h;
+    while (top < h && !std::memcmp(gpBackground + top*w, gpCursorFrame + top*w, w))
+        ++top;
+    if (top == h)
+        return;
+    while (!std::memcmp(gpBackground + (end-1)*w, gpCursorFrame + (end-1)*w, w))
+        --end;
+    SDL_Rect rows = { 0, top, w, end - top };
+    void* bits;
+    int pitch;
+    if (!SDL_LockTexture(gpCursor, &rows, &bits, &pitch))
+        return;
+    std::uint32_t colors[256];
+    std::memcpy(colors, gpCursorColors, sizeof(colors));
+    for (int y = top; y < end; ++y)
+    {
+        auto* dst = reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(bits) + (y-top)*pitch);
+        for (int x = 0; x < w; ++x)
+        {
+            const int i = y*w + x;
+            dst[x] = gpCursorFrame[i] == gpBackground[i] ? 0 : colors[gpCursorFrame[i]] | 0xFF000000u;
+        }
+    }
+    SDL_UnlockTexture(gpCursor);
+    const SDL_FRect src = { 0, float(top), float(w), float(end-top) };
+    const SDL_FRect dst = { gtFrameRect.x, gtFrameRect.y + gtFrameRect.h*top/h, gtFrameRect.w, gtFrameRect.h*(end-top)/h };
+    SDL_SetTextureScaleMode(gpCursor, SDL_SCALEMODE_NEAREST);
+    SDL_RenderTexture(gpRenderer, gpCursor, &src, &dst);
+}
+
+extern "C" void IBLIS_SDL_PresentScene()
+{
+    SDL_RenderClear(gpRenderer);
+    SDL_RenderTexture(gpRenderer, gpScene, nullptr, &gtSceneRect);
+    if (gpHud)
+        SDL_RenderTexture(gpRenderer, gpHud, nullptr, &gtFrameRect);
+    if (gnCursorOwner)
+        DrawCursorLayer();
+    SDL_RenderPresent(gpRenderer);
+    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+}
+
 // The frame: nWidth x nHeight palette indexes, rows packed; pColors: 256 entries of blue, green, red, unused
 // (Windows' RGBQUAD, which is SDL's XRGB8888 in memory).
 extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int nHeight, const unsigned char* pColors)
@@ -537,6 +638,8 @@ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int 
     if ((nWidth != gnTextureWidth || nHeight != gnTextureHeight) && !MakeTexture(nWidth, nHeight))
         return;
 
+    if (gnCursorOwner)
+        pPixels = gpBackground;
     std::uint32_t aColors[256];
     std::memcpy(aColors, pColors, sizeof(aColors));
     void* pBits;
@@ -547,13 +650,10 @@ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int 
     SDL_UnlockTexture(gpTexture);
 
     PlaceFrame(nWidth, nHeight);
-    SDL_RenderClear(gpRenderer);
-    SDL_RenderTexture(gpRenderer, gpTexture, nullptr, &gtFrameRect);
-    SDL_RenderPresent(gpRenderer);
-
-    // The game's message loop dispatches the window's messages; SDL sees them on their way and queues events,
-    // which nothing reads yet (input stays the game's). Drop them so the queue doesn't grow.
-    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    gpScene = gpTexture;
+    gpHud = nullptr;
+    gtSceneRect = gtFrameRect;
+    IBLIS_SDL_PresentScene();
 }
 
 // -hudlayer (docs/ENGINE_HUD_LAYER.md): the world frame, drawn at its own size, under the HUD frame (the game's own,
@@ -579,6 +679,8 @@ extern "C" void IBLIS_SDL_PresentLayers(const unsigned char* pWorld, int nWorldW
         snWorldWidth = nWorldWidth;
         snWorldHeight = nWorldHeight;
     }
+    if (gnCursorOwner)
+        pHud = gpBackground;
     static SDL_Texture* spHud;   // the HUD frame with an alpha channel (gpTexture stays the plain frame's)
     static int snHudWidth, snHudHeight;
     if (!spHud || nWidth != snHudWidth || nHeight != snHudHeight)
@@ -635,17 +737,17 @@ extern "C" void IBLIS_SDL_PresentLayers(const unsigned char* pWorld, int nWorldW
     tWorld.h = nWorldHeight * fScale;
     tWorld.x = gtFrameRect.x + (gtFrameRect.w - tWorld.w) / 2;
     tWorld.y = gtFrameRect.y + (gtFrameRect.h - tWorld.h) / 2;
-    SDL_RenderClear(gpRenderer);
-    SDL_RenderTexture(gpRenderer, spWorld, nullptr, &tWorld);
-    SDL_RenderTexture(gpRenderer, spHud, nullptr, &gtFrameRect);
-    SDL_RenderPresent(gpRenderer);
-    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    gpScene = spWorld;
+    gpHud = spHud;
+    gtSceneRect = tWorld;
+    IBLIS_SDL_PresentScene();
 }
 
 // A cinematic's frame (GDICORE_OpenSmackCutscene, 32-bit BGRX as BinkCopyToBuffer's type 2 writes it): scaled to fit
 // the window with its shape kept, centred on black, smoothly (the movies are video, not pixel art).
 extern "C" void IBLIS_SDL_PresentMovie(const unsigned char* pPixels, int nWidth, int nHeight)
 {
+    gnCursorOwner = 0;
     static SDL_Texture* spMovie;
     static int snWidth, snHeight;
     if (!gpRenderer || !pPixels || nWidth <= 0 || nHeight <= 0)
@@ -712,6 +814,7 @@ extern "C" void IBLIS_SDL_Close()
         SetWindowLongPtrA(ghWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(gpfnNextProc));
     ghWindow = nullptr;
     gpfnNextProc = nullptr;
+    ResetScene();
     if (gpTexture)
         SDL_DestroyTexture(gpTexture);
     if (gpRenderer)

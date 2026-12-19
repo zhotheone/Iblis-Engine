@@ -41,7 +41,7 @@ def coff_layout(data):
     if data[:4] == b"\x00\x00\xff\xff" and data[12:28] == BIGOBJ_CLASSID:
         nsec, symptr, nsym = struct.unpack_from("<III", data, 44)
         return symptr, nsym, 20, 4
-    nsec, _, symptr, nsym = struct.unpack_from("<HHII", data, 2)
+    symptr, nsym = struct.unpack_from("<II", data, 8)
     return symptr, nsym, 18, 2
 
 
@@ -118,7 +118,8 @@ def drop(path, wanted):
     can then bind to), and a new undefined external symbol of the same name is added; every relocation in the
     object that pointed at the copy now points at that external, so the object's calls bind by name to the
     definition another object exports. Returns how many were dropped."""
-    data = bytearray(open(path, "rb").read())
+    with open(path, "rb") as obj:
+        data = bytearray(obj.read())
     symptr, nsym, rec, secsize = coff_layout(data)
     strtab = symptr + nsym * rec
     shoff, nsec = section_headers(data)
@@ -133,6 +134,7 @@ def drop(path, wanted):
 
     remap = {}                                     # old symbol index -> new external's index
     added = []
+    changed = False
     i = 0
     while i < nsym:
         off = symptr + i * rec
@@ -147,6 +149,8 @@ def drop(path, wanted):
             ext[12 + secsize + 2] = 2                                  # external, undefined (section 0, value 0)
             remap[i] = nsym + len(added)
             added.append(bytes(ext))
+            if storage == 2:
+                changed = True
             data[off + 12 + secsize + 2] = 3                           # the copy itself: static
         i += 1 + naux
     if not remap:
@@ -163,13 +167,18 @@ def drop(path, wanted):
             idx = struct.unpack_from("<I", data, ro + 4)[0]
             if idx in remap:
                 struct.pack_into("<I", data, ro + 4, remap[idx])
+                changed = True
+    # A reused object already has local copies with no references. Growing its symbol table would shift layout's padded data.
+    if not changed:
+        return 0
     # the new symbols go after the old ones, ahead of the string table (whose offsets don't change)
     out = data[:strtab] + b"".join(added) + data[strtab:]
     if secsize == 4:
         struct.pack_into("<I", out, 52, nsym + len(added))
     else:
         struct.pack_into("<I", out, 12, nsym + len(added))
-    open(path, "wb").write(bytes(out))
+    with open(path, "wb") as obj:
+        obj.write(out)
     return len(remap)
 
 

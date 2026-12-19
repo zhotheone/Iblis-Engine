@@ -9,6 +9,8 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
 | `-sdl`, or no renderer flag (the default since 2026-12-05) | Fullscreen at the desktop's size: the whole game drawn 600 rows tall and scaled up, as `-hud` (the classic zoom, also at a size from `-res` or Video Options; `-hudlayer` draws the world 1:1 under the large HUD instead, and `-nohudlayer` the HUD at 1.14d's size; docs/ENGINE_HUD_LAYER.md). The menus' 800×600 frame is scaled to fit, its shape kept, with bars at the sides |
 | `-sdl -res WxH` | Fullscreen at that size, scaled to fit the display if it isn't the display's size |
 | `-sdl -w` | Windowed, as `-w`, presented through SDL |
+| `-borderless` | Desktop-sized window without borders or a title bar, including in menus |
+| `-vsync` | Synchronize presentation to the display, also available in [Video Options](ENGINE_SETTINGS.md) |
 | `-nosdl` | 1.14d's renderers, unchanged (before 2026-12-05 this was the default) |
 | `-3dfx` | 1.14d's Glide renderer with its Perspective option, through a 64-bit glide3x.dll in `Iblis64\` next to the exe (dgVoodoo2's `3Dfx\x64\Glide3x.dll`; Iblis-64's 0052). In game it uses the classic zoom at the desktop's shape, with the centred HUD, and dgVoodoo2 scales it to the screen (docs/ENGINE_GLIDE.md). Wins over IblisEngine.ini's `-sdl` |
 | `-d3d` | 1.14d's Direct3D renderer, the same way (Iblis-64's 0051). It runs under Wine, but real 64-bit Windows has no 64-bit DirectX 6/7 Direct3D, so there it stops at "Found no valid Direct3D devices" |
@@ -24,6 +26,15 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
   `engine/platform/SdlVideo.cpp`. It turns them into an `XRGB8888` streaming texture and draws that with an SDL
   renderer (SDL's default; under Wine it picked Direct3D) on the game's own window, which SDL wraps (`SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER`).
   D2Gfx still creates the window, and the game's message loop and input are unchanged.
+- **VSync** uses SDL 3's `SDL_SetRenderVSync` on the game window's renderer (engine/platform/VideoOptions.cpp,
+  engine patch 0409). Interval 1 follows the current display's refresh without a fixed Hz list or a timer.
+  The plain frame, HUD layers and movies share the renderer. SDL can simulate the interval on a backend
+  without hardware synchronization. D2Win and D2Client keep their original 40 ms updates. Between updates
+  the presenter reuses the uploaded scene textures, restores the indexed surface and draws the current
+  cursor over it. The FPS display includes these presents separately from the game's skip counters.
+  World animation stays at 25 ticks per second. Movies keep their encoded timing.
+- **Borderless** uses windowed input with a desktop-sized popup. The menu's 800×600 backing image and
+  subsequent game resolutions never resize that window. Cursor warps use the scaled frame coordinates.
 - **Fullscreen** is a borderless window covering the desktop, made by D2Gfx as for Glide. The frame is drawn 1:1
   when it's the window's size. Otherwise it's scaled to fit with its shape kept, using SDL's pixel-art scaling
   (nearest pixel, edges smoothed), as docs/PORT_PLATFORM.md §2a asks.
@@ -49,6 +60,15 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
   `IBLIS_SDL3_SOURCE_DIR` points it at a local checkout). Zlib licence (NOTICE-SDL.txt).
 
 ## What was checked
+
+- **Engine patch 0409** with SDL 3.4.22's Linux dummy driver. Instrumented runs through the menu,
+  character creation and Rogue Encampment kept a desktop-sized borderless window and interval 1.
+  At a simulated 1280×800 with Classic HUD, four seconds of active play produced 240 presents
+  and 100 client ticks. At 1920×1200 with Layered HUD the world filled the display. The software
+  renderer averaged about 30 presents per second there. Physical monitor timing remains unverified.
+  `tests/video_options_test.cpp` checks both intervals, a missing renderer, scene ownership,
+  cursor restoration and invalidation on resize. All 15 replay outputs matched the pre-0409
+  Linux build byte for byte. The Windows x64 Release build linked.
 
 - **Replays:** all 14 cases are identical with stock 1.14d. `-sdl` is only read at start-up, and the replays don't
   pass it.

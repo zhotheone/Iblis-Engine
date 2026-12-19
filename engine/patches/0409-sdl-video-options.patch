@@ -1,0 +1,605 @@
+diff -ruN a/Source/D2Client/ENGINE/Cursor.cpp b/Source/D2Client/ENGINE/Cursor.cpp
+--- a/Source/D2Client/ENGINE/Cursor.cpp	2026-12-19 14:43:44.653032387 +0000
++++ b/Source/D2Client/ENGINE/Cursor.cpp	2026-12-19 13:45:33.571612930 +0000
+@@ -6,6 +6,7 @@
+ #define D2_INTPTR int
+ #endif
+ #include "D2Client.h"
++#include "IblisPlatform.h"
+ #include "D2ClientFuncs.h"
+ #include "D2Structs.h"
+ #include "D2ClientTypes.h"
+@@ -554,7 +555,7 @@
+     tagRECT rect;
+     D2_ASSERT(nX >= 0, 0x30F);
+     D2_ASSERT(nY >= 0, 0x310);
+-    if (!WINDOW_IsFullScreen())
++    if (!WINDOW_IsFullScreen() && !IBLIS_Borderless())
+     {
+         _ReadWriteBarrier();
+         tagRECT* pWindowRect = &rect;
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2026-12-19 14:43:47.087887766 +0000
++++ b/Source/D2Client/GAME/Game.cpp	2026-12-19 13:45:33.574200356 +0000
+@@ -2880,9 +2880,18 @@
+     UI_DrawUIPanels(gpClientView);
+     D2Win_UpdateAndDraw();
+     sub_00468820_Nop(10, 10);
+-    if (!bNoCursor)
++    if (!bNoCursor && !gnClearScreenCount && IBLIS_VSyncActive())
++    {
++        VIEW_DrawFpsStats();
++        IBLIS_SaveScene(IBLIS_GAME_SCENE);
+         CURSOR_DrawCursor();
+-    VIEW_DrawFpsStats();
++    }
++    else
++    {
++        if (!bNoCursor)
++            CURSOR_DrawCursor();
++        VIEW_DrawFpsStats();
++    }
+     if (gnClearScreenCount)
+     {
+         D2GFX_ClearScreen(0);
+@@ -2959,12 +2968,15 @@
+ }
+ 
+ // 0x0044CCE0
++static int gnExtraPresents, gnExtraFps;
+ void __cdecl GAME_AverageFrameCounters()
+ {
+     const int nNow = gdwTickCount;
+     if ((unsigned int)(nNow - gdwFpsWindowStart) > 3000)
+     {
+         gnFramesPerSecond = gnFpsFrameCount / 3;
++        gnExtraFps = gnExtraPresents / 3;
++        gnExtraPresents = 0;
+         gnSkippedFrames = gnFpsSkipCount / 3;
+         gdwFpsWindowStart = nNow;
+         gnFpsFrameCount = 0;
+@@ -2976,6 +2988,7 @@
+ void __cdecl GAME_ResetFrameTimer()
+ {
+     gdwFpsWindowStart = gdwTickCount;
++    gnExtraPresents = gnExtraFps = 0;
+     gnFramesPerSecond = 0x19;
+     gnSkippedFrames = 0;
+     gnFpsFrameCount = 0;
+@@ -3658,7 +3671,7 @@
+ // 0x0044DAE0
+ int __cdecl GAME_GetFramesPerSecond()
+ {
+-    return gnFramesPerSecond;
++    return gnFramesPerSecond + (IBLIS_VSyncActive() ? gnExtraFps : 0);
+ }
+ 
+ // 0x0044DAF0
+@@ -4963,9 +4976,13 @@
+                 ++gnFpsFrameCount;
+             }
+         }
+-        else if (bFrame)
++        else
+         {
+-            ++gnFpsSkipCount;
++            if (bFrame)
++                ++gnFpsSkipCount;
++            if (!bDrawn && IBLIS_VSyncActive() && gpfnClientCallback == GAME_DrawGameView &&
++                CUNIT_GetPlayerRoom() && !WINDOW_GetState() && IBLIS_RefreshScene(IBLIS_GAME_SCENE, CURSOR_DrawCursor))
++                ++gnExtraPresents;   // the game's skip decisions still use only the stock counters
+         }
+ 
+         if (bDrawn)
+diff -ruN a/Source/D2Client/Unknown_0047CC90.cpp b/Source/D2Client/Unknown_0047CC90.cpp
+--- a/Source/D2Client/Unknown_0047CC90.cpp	2026-12-19 14:43:45.363910746 +0000
++++ b/Source/D2Client/Unknown_0047CC90.cpp	2026-12-19 14:43:42.722363753 +0000
+@@ -2,6 +2,7 @@
+ #define D2_INTPTR int
+ #endif
+ #include "IblisResolution.h"
++#include "IblisPlatform.h"
+ #include "D2Client.h"
+ #include "D2ClientFuncs.h"
+ #include "D2Constants.h"
+@@ -1184,6 +1185,79 @@
+     }
+ }
+ 
++// SDL adds text rows before Previous. Empty cel names keep the archive loader out of these entries.
++static D2OptionEntryStrc* gpVideoRows;
++static void __fastcall IBLIS_VideoChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*)
++{
++    const int option = (int)(entry - gpVideoRows);
++    IBLIS_ChangeVideoValue(option, entry->nValue);
++    entry->nValue = IBLIS_VideoValue(option);
++    if ((option == IBLIS_HUD || option == IBLIS_HEIGHT) && D2GFX_GetResolutionMode() == 3)
++    {
++        GAME_SetResolution(2);   // rebuild the surfaces as for a change between two high resolutions
++        GAME_SetResolution(3);
++    }
++}
++
++static int __cdecl IBLIS_HeightEnabled()
++{
++    return IBLIS_VideoValue(IBLIS_HUD) == 0;
++}
++
++static void IBLIS_AddVideoRows(D2OptionHeaderStrc* header, D2OptionEntryStrc* entries)
++{
++    static const D2OptionEntryStrc rows[] = {
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Fullscreen", "Windowed", "Borderless" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Classic", "Layered", "Native" } },
++        { 1, 0, 0, "", IBLIS_HeightEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "600", "720", "900", "1080" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } }
++    };
++    if (header->nCount == 7)   // Classic has no Resolution cel
++    {
++        for (int i = 7; i > 1; --i)
++            entries[i] = entries[i - 1];
++        entries[1] = gaVideoResOptionEntries[1];
++        entries[1].bExpansionOnly = 0;
++        entries[1].szCelName[0] = 0;
++        header->nCount = 8;
++    }
++    if (header->nCount == 8)
++    {
++        entries[7 + IBLIS_VIDEO_COUNT] = entries[7];   // Previous
++        header->nCount += IBLIS_VIDEO_COUNT;
++        header->nHeight = 33;   // twelve rows in 400 pixels at 640x480
++        header->nArrowOffset = 43;
++    }
++    gpVideoRows = entries + 7;
++    for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
++    {
++        gpVideoRows[i] = rows[i];
++        gpVideoRows[i].nValue = IBLIS_VideoValue(i);
++    }
++}
++
++static void IBLIS_DrawVideoRow(D2OptionEntryStrc* entry, int y, int enabled)
++{
++    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync" };
++    const int resolution = entry->pfnChanged == ESCMENU_ResolutionChanged;
++    const char* label = resolution ? "Resolution" : labels[entry - gpVideoRows];
++    const int oldFont = D2Win_10127_SetFont(1);
++    for (int side = 0; side < (resolution ? 1 : 2); ++side)
++    {
++        const char* text = side ? entry->szValueCels[entry->nValue] : label;
++        Unicode line[40];
++        int i = 0;
++        for (; text[i] && i < 39; ++i)
++            line[i] = (Unicode)(unsigned char)text[i];
++        line[i] = 0;
++        const int x = gnScreenWidth / 2 + (side ? 230 - D2Win_10121_GetTextWidth(line) : -230);
++        D2Win_10117_DrawText(line, x, y, enabled ? 0 : 5, 0);
++    }
++    D2Win_10127_SetFont(oldFont);
++    if (resolution)
++        IBLIS_DrawResolutionValue(gnScreenWidth / 2 + 230, y, enabled);
++}
++
+ // 0x0047DD70
+ void __cdecl ESCMENU_LoadOptionMenus()
+ {
+@@ -1193,11 +1267,15 @@
+     ESCMENU_LoadOptionCels(&gtSoundOptionHeader, gaSoundOptionEntries);
+     if (FOG_IsExpansion())
+     {
++        if (IBLIS_SDL_Requested())
++            IBLIS_AddVideoRows(&gtVideoResOptionHeader, gaVideoResOptionEntries);
+         ESCMENU_LoadOptionCels(&gtVideoResOptionHeader, gaVideoResOptionEntries);
+         ESCMENU_LoadOptionCels(&gtAutomapModeOptionHeader, gaAutomapModeOptionEntries);
+     }
+     else
+     {
++        if (IBLIS_SDL_Requested())
++            IBLIS_AddVideoRows(&gtVideoOptionHeader, gaVideoOptionEntries);
+         ESCMENU_LoadOptionCels(&gtVideoOptionHeader, gaVideoOptionEntries);
+         ESCMENU_LoadOptionCels(&gtAutomapOptionHeader, gaAutomapOptionEntries);
+     }
+@@ -1459,6 +1537,12 @@
+             break;
+ 
+         case 1:
++            if (gpOptionEntries[i].pfnChanged == IBLIS_VideoChanged ||
++                (gpOptionEntries[i].pfnChanged == ESCMENU_ResolutionChanged && !gpOptionEntries[i].szCelName[0]))
++            {
++                IBLIS_DrawVideoRow(&gpOptionEntries[i], nDrawY, bEnabled);
++                break;
++            }
+             D2Win_10134_DrawCellFile(gpOptionEntries[i].pCel, gnScreenWidth / 2 - 0xE6, nDrawY, 0, nColor, -1);
+             if (&gpOptionEntries[i] == &gaVideoResOptionEntries[1] && IBLIS_ResolutionMenuActive())
+                 IBLIS_DrawResolutionValue(gnScreenWidth / 2 + 0xE6, nDrawY, bEnabled);   // Iblis Engine
+@@ -2504,7 +2588,7 @@
+     { 0x2D, 0x00, 0x00, 0x00, 0x22, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00, 0x00, 0x24 }
+ }; // 0x00718760
+ 
+-extern D2OptionEntryStrc gaVideoOptionEntries[7] = {
++extern D2OptionEntryStrc gaVideoOptionEntries[8 + IBLIS_VIDEO_COUNT] = {
+     { -1, 0, 0, "VideoOptions" },
+     { 1, 0, 0, "LightQuality", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&ESCMENU_LightQualitySelect, (void (__fastcall *)(D2OptionEntryStrc *, int))&ESCMENU_LightQualityOption, 0, 3, 2, { 0 }, {
+     "Low",
+@@ -2524,7 +2608,7 @@
+     { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
+ }; // 0x00718770
+ 
+-extern D2OptionEntryStrc gaVideoResOptionEntries[8] = {
++extern D2OptionEntryStrc gaVideoResOptionEntries[8 + IBLIS_VIDEO_COUNT] = {
+     { -1, 0, 0, "VideoOptions" },
+     { 1, 1, 0, "Resolution", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&ESCMENU_ResolutionChanged, (void (__fastcall *)(D2OptionEntryStrc *, int))&ESCMENU_ResolutionLoad, 0, 2, 0, { 0 }, {
+     "640x480",
+diff -ruN a/Source/D2Gdi/Src/gdiCore.cpp b/Source/D2Gdi/Src/gdiCore.cpp
+--- a/Source/D2Gdi/Src/gdiCore.cpp	2026-12-19 14:43:44.684030812 +0000
++++ b/Source/D2Gdi/Src/gdiCore.cpp	2026-12-19 13:45:33.571915544 +0000
+@@ -441,6 +441,8 @@
+     {
+         return 0;
+     }
++    if (IBLIS_SDL_Requested())
++        IBLIS_ApplyVSync(WINDOW_GetWindow());
+     return 1;
+ }
+ 
+@@ -602,6 +604,30 @@
+ }
+ 
+ // 0x006C7D80
++extern "C" void IBLIS_SDL_SaveScene(int owner, const unsigned char* pixels, int w, int h, const unsigned char* colors);
++extern "C" int IBLIS_SDL_RestoreScene(int owner, unsigned char* pixels);
++extern "C" void IBLIS_SDL_PresentScene();
++
++void IBLIS_SaveScene(int owner)
++{
++    IBLIS_SDL_SaveScene(owner, gpSurfaceBits, gnRenderWidth, gnRenderHeight, (const unsigned char*)gatGdiColors);
++}
++
++// Between ticks, leave world, UI, animation and input updates to their original loops.
++int IBLIS_RefreshScene(int owner, void (__cdecl* drawCursor)())
++{
++    if (!IBLIS_VSyncActive() || gbRenderPaused || !gpSurfaceBits || !gpRenderCriticalSection)
++        return 0;
++    EnterCriticalSection(gpRenderCriticalSection);
++    const int ready = IBLIS_SDL_RestoreScene(owner, gpSurfaceBits);
++    if (ready)
++        drawCursor();
++    LeaveCriticalSection(gpRenderCriticalSection);
++    if (ready)
++        IBLIS_SDL_PresentScene();
++    return ready;
++}
++
+ int __fastcall GDICORE_LockAndSend(void* pObject, char nKey, int a, int b)
+ {
+     if (gbRenderPaused)
+@@ -610,6 +636,8 @@
+     }
+     D2_ASSERT(gpRenderCriticalSection, 0x10D);
+     EnterCriticalSection(gpRenderCriticalSection);
++    if (IBLIS_SDL_Requested())
++        IBLIS_SaveScene(0);   // discard the previous scene, including on transitions and loading screens
+     if (pObject)
+     {
+         GDI_ApplyClearBuffer(1, nKey, a, b);
+diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
+--- a/Source/D2Gfx/SRC/Window.cpp	2026-12-19 14:43:46.687623815 +0000
++++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-19 14:43:42.724068736 +0000
+@@ -694,6 +694,60 @@
+ static int gbIblisHudLayer;
+ static D2_LONG gnIblisWorldWidth, gnIblisWorldHeight;
+ static int IBLIS_HasFlag(const char* szName);
++static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync" };
++static const int gHudRows[] = { 600, 720, 900, 1080 };
++static int gVideoValues[IBLIS_VIDEO_COUNT];
++static int gbLayerRequested;
++
++int IBLIS_VideoValue(int option)
++{
++    static int loaded;
++    if (!loaded)
++    {
++        loaded = 1;
++        const unsigned int limits[] = { 3, 3, 4, 2 };
++        for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
++        {
++            D2_ULONG value = 0;
++            if (SRegLoadValue("Diablo II", gVideoKeys[i], 0, &value) && value < limits[i])
++                gVideoValues[i] = value;
++        }
++        if (IBLIS_HasFlag("borderless"))
++            gVideoValues[IBLIS_DISPLAY] = 2;
++        else if (IBLIS_SDL_WindowedRequested() && !gVideoValues[IBLIS_DISPLAY])
++            gVideoValues[IBLIS_DISPLAY] = 1;
++        if (IBLIS_HasFlag("nohudlayer"))
++            gVideoValues[IBLIS_HUD] = 2;
++        else if (IBLIS_HasFlag("hudlayer"))
++            gVideoValues[IBLIS_HUD] = 1;
++        else if (IBLIS_HasFlag("hud"))
++            gVideoValues[IBLIS_HUD] = 0;
++        if (IBLIS_HasFlag("vsync"))
++            gVideoValues[IBLIS_VSYNC] = 1;
++    }
++    return gVideoValues[option];
++}
++
++void IBLIS_ApplyVSync(void* window)
++{
++    if (IBLIS_VideoValue(IBLIS_VSYNC) && !IBLIS_SetVSync(window, 1))
++        gVideoValues[IBLIS_VSYNC] = 0;
++}
++
++int IBLIS_Borderless()
++{
++    return gVideoValues[IBLIS_DISPLAY] == 2;
++}
++
++int IBLIS_VSyncActive()
++{
++    return gVideoValues[IBLIS_VSYNC];
++}
++
++static unsigned int IBLIS_WindowStyle()
++{
++    return gVideoValues[IBLIS_DISPLAY] == 2 ? 0x80000000u : 0xCB0000;   // WS_POPUP or the game's framed window
++}
+ 
+ // The classic zoom (docs/ENGINE_HUD_LAYER.md), the default under -sdl: the screen's size (gnIblisScreenWidth x
+ // gnIblisScreenHeight: the desktop's, -res's or the one chosen in Video Options) with the game's own HEIGHT rows tall
+@@ -828,7 +882,11 @@
+         // -3dfx (1.14d's Glide renderer, with its perspective) gets it too: Glide opens at the game's size and the 64-bit
+         // Glide (dgVoodoo2) scales it to the screen. It has no HUD layer.
+         const int bGlide = IBLIS_HasFlag("3dfx");
+-        const int bLayerFlag = IBLIS_HasFlag("hudlayer") && !bGlide, bNoLayer = IBLIS_HasFlag("nohudlayer");
++        const int hud = IBLIS_SDL_Requested() ? IBLIS_VideoValue(IBLIS_HUD) : -1;
++        const int bLayerFlag = hud < 0 ? IBLIS_HasFlag("hudlayer") && !bGlide : hud == 1;
++        const int bNoLayer = hud < 0 ? IBLIS_HasFlag("nohudlayer") : hud == 2;
++        if (hud == 0 && !nHudHeight)
++            nHudHeight = gHudRows[IBLIS_VideoValue(IBLIS_HEIGHT)];
+         gbIblisClassic = (IBLIS_SDL_Requested() || bGlide) && !bLayerFlag && !bNoLayer;
+         if (gbIblisClassic && !nHudHeight)
+             nHudHeight = 600;
+@@ -844,7 +902,7 @@
+             gnIblisGlideScreenWidth = nDesktopWidth;   // before Glide changes the display mode (800x600 menus)
+             gnIblisGlideScreenHeight = nDesktopHeight;
+         }
+-        if (!gnIblisResWidth && !bMenuChose800 && !IBLIS_SDL_WindowedRequested() &&
++        if (!gnIblisResWidth && !bMenuChose800 && (IBLIS_Borderless() || (!gVideoValues[IBLIS_DISPLAY] && !IBLIS_SDL_WindowedRequested())) &&
+             ((bGlide && nDesktopWidth) || (IBLIS_SDL_Requested() && IBLIS_SDL_GetDesktopSize(&nDesktopWidth, &nDesktopHeight))) &&
+             nDesktopWidth >= 800 && nDesktopHeight >= 600 && (nDesktopWidth > 800 || nDesktopHeight > 600) &&
+             nDesktopWidth <= 7680 && nDesktopHeight <= 4320)
+@@ -864,6 +922,7 @@
+         if (gbIblisClassic && gnIblisResWidth && gnIblisResHeight > gnIblisClassicHeight)
+             IBLIS_SetClassicSize(gnIblisResWidth, gnIblisResHeight);
+         // The HUD layer: the size found is the world's; the game's own is 600 rows at its shape.
++        gbLayerRequested = bHudLayer;   // a window may start at 800x600 and grow later
+         if (gnIblisResWidth && gnIblisResHeight > 600 && bHudLayer)
+         {
+             gnIblisWorldWidth = gnIblisResWidth;
+@@ -1014,10 +1073,15 @@
+ 
+ // The high-resolution mode's size from now on (0 for none: the large mode is 1.14d's 800x600), saved for the next
+ // start. The caller switches the mode (GAME_SetResolution).
+-void __stdcall IBLIS_SetHighResolution(D2_LONG nWidth, D2_LONG nHeight)
++static void IBLIS_LayoutResolution(D2_LONG nWidth, D2_LONG nHeight)
+ {
+-    IBLIS_GetHighResolution(0, 0);
+-    if (gbIblisHudLayer && nWidth >= 800 && nHeight > 600)
++    gnIblisScreenWidth = gnIblisScreenHeight = 0;
++    gbIblisHudLayer = gbLayerRequested && nWidth >= 800 && nHeight > 600;
++    if (!gbIblisHudLayer)
++        gnIblisWorldWidth = gnIblisWorldHeight = 0;
++    if (gbIblisClassic || gbLayerRequested)
++        gbIblisHud = gbIblisHudLayer;
++    if (gbIblisHudLayer)
+     {
+         // -hudlayer: the world's size; the game's own stays 600 rows at its shape.
+         gnIblisWorldWidth = nWidth;
+@@ -1025,32 +1089,31 @@
+         const D2_LONG nHudWidth = (nWidth * 600 / nHeight) & ~1L;
+         gnIblisResWidth = nHudWidth < 800 ? 800 : nHudWidth;
+         gnIblisResHeight = 600;
+-        SRegSaveValue("Diablo II", "Iblis Resolution", 0, ((D2_ULONG)nWidth << 16) | (D2_ULONG)nHeight);
+     }
+     else if (gbIblisClassic && nWidth >= 800 && nHeight > gnIblisClassicHeight)
+     {
+         // The classic zoom: the screen's size; the game's own stays HEIGHT rows at its shape.
+         IBLIS_SetClassicSize(nWidth, nHeight);
+-        SRegSaveValue("Diablo II", "Iblis Resolution", 0, ((D2_ULONG)nWidth << 16) | (D2_ULONG)nHeight);
+     }
+     else if (nWidth >= 800 && nHeight >= 600 && (nWidth > 800 || nHeight > 600))
+     {
+-        gnIblisScreenWidth = 0;
+-        gnIblisScreenHeight = 0;
+         gnIblisResWidth = nWidth;
+         gnIblisResHeight = nHeight;
+-        SRegSaveValue("Diablo II", "Iblis Resolution", 0, ((D2_ULONG)nWidth << 16) | (D2_ULONG)nHeight);
+     }
+     else
+     {
+         gnIblisResWidth = 0;
+         gnIblisResHeight = 0;
+-        gnIblisScreenWidth = 0;
+-        gnIblisScreenHeight = 0;
+-        SRegSaveValue("Diablo II", "Iblis Resolution", 0, 1);
+     }
+ }
+ 
++void __stdcall IBLIS_SetHighResolution(D2_LONG nWidth, D2_LONG nHeight)
++{
++    IBLIS_GetHighResolution(0, 0);
++    IBLIS_LayoutResolution(nWidth, nHeight);
++    SRegSaveValue("Diablo II", "Iblis Resolution", 0, gnIblisResWidth ? ((D2_ULONG)nWidth << 16) | (D2_ULONG)nHeight : 1);
++}
++
+ // 0x004F5570
+ void __stdcall WINDOW_GetResolutionSize(int nResolution, D2_LONG* pWidth, D2_LONG* pHeight)
+ {
+@@ -1100,6 +1163,39 @@
+     }
+ }
+ 
++void IBLIS_ChangeVideoValue(int option, int value)
++{
++    if (option == IBLIS_VSYNC && !IBLIS_SetVSync(ghWnd, value))
++        return;
++    if (option == IBLIS_DISPLAY)
++    {
++        D2_LONG width, height;
++        IBLIS_GetWindowSize(gnResolutionMode, &width, &height);
++        if (!IBLIS_SetDisplay(ghWnd, value == 1, width, height))
++            return;
++        gbIsWindowed = value != 0;
++        GetWindowRect(ghWnd, &gtWindowRect);
++        tagRECT client = {};
++        GetClientRect(ghWnd, &client);
++        gnCaptionHeight = gtWindowRect.bottom - gtWindowRect.top - client.bottom;
++    }
++    gVideoValues[option] = value;
++    if (option == IBLIS_HUD || option == IBLIS_HEIGHT)
++    {
++        // Keep the output size, even when 640x480 temporarily hides a saved high resolution.
++        D2_LONG width = 0, height = 0;
++        if (IBLIS_GetHighResolution(0, 0))
++            IBLIS_GetWindowSize(3, &width, &height);
++        gbIblisClassic = gVideoValues[IBLIS_HUD] == 0;
++        gbLayerRequested = gVideoValues[IBLIS_HUD] == 1;
++        gbIblisHud = 0;
++        if (option == IBLIS_HEIGHT || !gnIblisClassicHeight)
++            gnIblisClassicHeight = gHudRows[gVideoValues[IBLIS_HEIGHT]];
++        IBLIS_LayoutResolution(width, height);
++    }
++    SRegSaveValue("Diablo II", gVideoKeys[option], 0, value);
++}
++
+ // 0x004F5610
+ int __stdcall WINDOW_Create(int bWindowed, int nResolution)
+ {
+@@ -1125,7 +1221,7 @@
+     unsigned int dwStyle;
+     if (gbIsWindowed == 1)
+     {
+-        dwStyle = 0xCB0000;
++        dwStyle = IBLIS_WindowStyle();
+     }
+     else
+     {
+@@ -1142,7 +1238,7 @@
+     gnCaptionHeight = nHeight - gnCaptionHeight;
+     int nY = 0;
+     int nX = 0;
+-    if (gbIsWindowed == 1)
++    if (gbIsWindowed == 1 && !IBLIS_Borderless())
+     {
+         tagRECT tDesktop;
+         GetClientRect(GetDesktopWindow(), &tDesktop);
+@@ -1320,7 +1416,7 @@
+ 
+     gnResolutionMode = nResolution;
+ 
+-    if (gbIsWindowed == 1)
++    if (gbIsWindowed == 1 && !IBLIS_Borderless())
+     {
+         tagRECT tClientRect = { 0 };
+         GetClientRect(ghWnd, &tClientRect);
+@@ -1330,7 +1426,7 @@
+             tRect.left = 0;
+             tRect.top = 0;
+             WINDOW_GetResolutionSize(nResolution, &tRect.right, &tRect.bottom);
+-            AdjustWindowRectEx(&tRect, 0xCB0000, 0, 0x40000);
++            AdjustWindowRectEx(&tRect, IBLIS_WindowStyle(), 0, 0x40000);
+             if (IBLIS_GetHighResolution(0, 0))
+                 WINDOW_CenterWindow(nResolution);   // Iblis Engine: recentre as the window changes size
+             else
+@@ -1350,7 +1446,7 @@
+ 
+     gnResolutionMode = nResolution;
+ 
+-    if (gbIsWindowed == 1)
++    if (gbIsWindowed == 1 && !IBLIS_Borderless())
+     {
+         void* hWnd = ghWnd;
+         tagRECT tClientRect = { 0 };
+@@ -1368,7 +1464,7 @@
+             tagRECT tRect = { 0 };
+             IBLIS_GetWindowSize(nResolution, &tRect.right, &tRect.bottom);   // Iblis Engine (1.14d: WINDOW_GetResolutionSize)
+             gnCaptionHeight = tRect.bottom;
+-            AdjustWindowRectEx(&tRect, 0xCB0000, 0, 0x40000);
++            AdjustWindowRectEx(&tRect, IBLIS_WindowStyle(), 0, 0x40000);
+             const int nHeight = tRect.bottom - tRect.top;
+             const int nWidth = tRect.right - tRect.left;
+             gnCaptionHeight = nHeight - gnCaptionHeight;
+@@ -1626,7 +1722,7 @@
+ 
+     const double dNow = D2GFX_GetElapsedMs();
+     const double dElapsed = dNow - sdLastFrame;
+-    if (dElapsed <= 5.0)
++    if (!IBLIS_VSyncActive() && dElapsed <= 5.0)   // SDL paces presents, including displays above 200 Hz
+     {
+         const double dWait = 5.0 - dElapsed + gdFrameRemainder;
+         const int nWait = (int)dWait;
+diff -ruN a/Source/D2Win/Src/D2WinMain.cpp b/Source/D2Win/Src/D2WinMain.cpp
+--- a/Source/D2Win/Src/D2WinMain.cpp	2026-12-19 14:43:45.715436345 +0000
++++ b/Source/D2Win/Src/D2WinMain.cpp	2026-12-19 13:45:33.572295334 +0000
+@@ -1096,6 +1096,8 @@
+         }
+ 
+         D2WIN_IblisPadKeyboardDraw(nScreenWidth);
++        if (IBLIS_VSyncActive())
++            IBLIS_SaveScene(IBLIS_MENU_SCENE);
+         CURSOR_Draw();
+         D2GFX_EndScene();
+     }
+@@ -1283,7 +1285,7 @@
+         return;
+     }
+ 
+-    if (nCommand != 0xF030)
++    if (nCommand != 0xF030 || IBLIS_Borderless())
+     {
+         return;
+     }
+@@ -1770,6 +1772,10 @@
+                 IBLIS_PadMenuUpdate(gpFocusedEditBox != 0);
+                 D2Win_UpdateAndDraw();
+             }
++            else if (gbAppActive && !gpfnWndProc && IBLIS_VSyncActive() && !WINDOW_GetState())
++            {
++                IBLIS_RefreshScene(IBLIS_MENU_SCENE, CURSOR_Draw);
++            }
+ 
+             gpFocusedEditBox = gpNextFocusedEditBox;
+             D2_ULONG dwSleepMillis = nSleepMillis;
+diff -ruN a/Source/Include/IblisPlatform.h b/Source/Include/IblisPlatform.h
+--- a/Source/Include/IblisPlatform.h	2026-12-19 14:43:45.727064833 +0000
++++ b/Source/Include/IblisPlatform.h	2026-12-19 14:43:42.721278896 +0000
+@@ -5,6 +5,18 @@
+ extern "C" int IBLIS_SDL_Requested();                                       // -sdl: present through SDL 3
+ extern "C" int IBLIS_SDL_WindowedRequested();                               // -w, -window or -windowed
+ extern "C" int IBLIS_SDL_GetDesktopSize(D2_LONG* pWidth, D2_LONG* pHeight);
++// Engine video preferences (0409).
++enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_VIDEO_COUNT };
++int IBLIS_VideoValue(int option);
++int IBLIS_Borderless();
++int IBLIS_VSyncActive();
++enum IblisScene { IBLIS_MENU_SCENE = 1, IBLIS_GAME_SCENE };
++void IBLIS_SaveScene(int owner);
++int IBLIS_RefreshScene(int owner, void (__cdecl* drawCursor)());
++void IBLIS_ApplyVSync(void* window);
++void IBLIS_ChangeVideoValue(int option, int value);
++extern "C" int IBLIS_SetDisplay(void* hWnd, int framed, int width, int height);
++extern "C" int IBLIS_SetVSync(void* hWnd, int enabled);
+ extern "C" int IBLIS_SDL_Open(void* hWnd, int nWidth, int nHeight);
+ extern "C" void IBLIS_SDL_Resize(int nWidth, int nHeight);
+ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int nHeight, const unsigned char* pColors);
+diff -ruN a/Source/Main/Main.cpp b/Source/Main/Main.cpp
+--- a/Source/Main/Main.cpp	2026-12-19 14:43:44.707815270 +0000
++++ b/Source/Main/Main.cpp	2026-12-19 13:19:52.769183182 +0000
+@@ -467,6 +467,8 @@
+     MAIN_SelectModule(lpArgvCmd, &nChosenModule);
+     D2ConfigStrc tCfg;
+     ParseCmdLine(&tCfg, lpArgvCmd);
++    if (IBLIS_SDL_Requested() && IBLIS_VideoValue(IBLIS_DISPLAY))
++        tCfg.bWindow = 1;
+     tCfg.pfnAllowExpansion = MAIN_AllowExpansion;
+     tCfg.bOpenGL = 0;
+     if (!tCfg.b3DFX)
