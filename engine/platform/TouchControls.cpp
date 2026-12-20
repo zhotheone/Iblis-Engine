@@ -1,16 +1,15 @@
-// Iblis Engine: Mobile ARPG touch controls for Android (and optional -touch testing on Linux).
+// Iblis Engine: Mobile ARPG touch UI for Android (and optional -touch testing on Linux).
 //
-// Design follows modern mobile ARPGs (Diablo Immortal / Torchlight Infinite / Titan Quest Mobile), tailored to
-// Diablo II's existing D2R-style controller layer (engine/patches/0125-controller.patch):
-//   - Left side: floating/anchored virtual movement thumbstick (walk < 80%, run >= 80%, auto-targets in aim cone).
-//   - Right side: large Attack/Interact button (IBLIS_PAD_A) surrounded by an ergonomic arc of 4 Quick Skill buttons
-//     (F1-F4 -> IBLIS_PAD_X, Y, LB, RB) + 4 compact Belt Potion buttons (1-4 -> D-Pad).
-//   - Assigning skills: tap an unassigned '+' quick button, or long-press (400 ms) any quick button, to open the
-//     Skill Assign Picker showing all of the character's learnt active/aura skills. Tapping a skill binds it directly
-//     to that hotkey slot (persisted in the .d2s save).
-//   - Top-right utility pills: INV, SKL, CHR, MAP, ALT (toggle loot labels), ESC.
-//   - Context-aware: hides combat controls on menus and when panels (Inventory/Shop/Stash/Skill Tree) are open,
-//     showing a clean LMB/RMB toggle pill + ESC close pill so direct finger taps work naturally on all UI panels.
+// Designed for phone screens (e.g. 20:9 high-DPI landscape):
+//   - Left: floating/anchored translucent Diablo-gold movement thumbstick with directional chevrons and 80% run ring.
+//   - Right: large Attack/Interact medallion (sword icon, IBLIS_PAD_A) surrounded by a thumb-swept arc of 4 Quick
+//     Skill medallions (F1-F4 -> IBLIS_PAD_X, Y, LB, RB) + dedicated "SET" button to open the multi-slot Skill
+//     Assignment Sheet (also opens on tapping an unassigned '+' slot or long-pressing any slot).
+//   - Belt: 4 flask-icon potion buttons (1-4 -> Belt columns 1-4) positioned cleanly beside the right arc.
+//   - Top-right bar: generously sized mobile pills for ALT (loot labels), MAP, CHR, SKL, INV, ESC.
+//   - Panel mode (Inventory / Stash / Shop / Skill Tree / Character): combat controls auto-hide and a large 4-pill
+//     bar appears: TAP (left-click), USE (right-click), LOOK (hover-only to inspect tooltips!), and CLOSE (ESC).
+//   - Menus / Character Creation: clean direct touch + prominent KEYBOARD toggle pill in top-right.
 
 #include <SDL3/SDL.h>
 
@@ -46,6 +45,15 @@ enum TouchPadButton : unsigned int
     TOUCH_PAD_LT = 1u << 14,
 };
 
+// Mouse action mode returned via *pOutMouseAction from IBLIS_TouchHandleEvent:
+//   0 = left click, 1 = right click, 2 = hover-only (no button press, for reading tooltips)
+enum TouchMouseAction : int
+{
+    TOUCH_MOUSE_LEFT = 0,
+    TOUCH_MOUSE_RIGHT = 1,
+    TOUCH_MOUSE_HOVER = 2,
+};
+
 namespace
 {
 constexpr float kPi = 3.14159265f;
@@ -61,15 +69,18 @@ struct SkillEntry
 enum class ButtonKind
 {
     Attack,
-    QuickSkill,   // index 0..3 -> F1..F4
-    Potion,       // index 0..3 -> Belt 1..4
+    QuickSkill,    // index 0..3 -> F1..F4
+    QuickBind,     // opens multi-slot Skill Assignment Sheet
+    Potion,        // index 0..3 -> Belt 1..4
     UtilInv,
     UtilSkillTree,
     UtilChar,
     UtilMap,
     UtilAlt,
     UtilEsc,
-    UtilRmbToggle,
+    PanelModeTap,
+    PanelModeUse,
+    PanelModeLook,
     UtilKeyboard,
 };
 
@@ -101,18 +112,15 @@ struct TouchState
     std::mutex lock;
     int nEnabled = -1;
 
-    // Screen dimensions in renderer pixels
     float fScreenW = 1280.0f;
     float fScreenH = 720.0f;
 
-    // Game state synced each frame from Player.cpp
     uint64_t nLastGameSyncMs = 0;
     bool bInGame = false;
     bool bPanelOpen = false;
     int aHotkeySkills[4] = { -1, -1, -1, -1 };
     std::vector<SkillEntry> aLearntSkills;
 
-    // Pending skill bind request consumed by Player.cpp
     int nPendingBindSlot = -1;
     int nPendingBindSkillId = -1;
 
@@ -121,10 +129,9 @@ struct TouchState
     SDL_FingerID nStickFinger = 0;
     float fStickOriginX = 0.0f, fStickOriginY = 0.0f;
     float fStickCurX = 0.0f, fStickCurY = 0.0f;
-    float fStickRadius = 90.0f;
+    float fStickRadius = 110.0f;
     float fStickX = 0.0f, fStickY = 0.0f;
 
-    // Active finger bindings to buttons
     struct HeldButton
     {
         SDL_FingerID nFinger;
@@ -135,25 +142,24 @@ struct TouchState
     };
     std::vector<HeldButton> aHeld;
 
-    // Toggles & transient pulses
     bool bAltToggle = false;
-    bool bRmbMode = false;
+    int nPanelMouseMode = TOUCH_MOUSE_LEFT;   // 0=TAP, 1=USE(RMB), 2=LOOK(hover)
     unsigned int nPulseButtons = 0;
 
-    // Skill assignment picker modal
+    // Multi-slot Skill Assignment Sheet
     bool bPickerOpen = false;
     int nPickerSlot = 0;
+    SDL_FRect aPickerTabs[4] = {};
     std::vector<PickerItem> aPickerItems;
     SDL_FRect tPickerPanel = {};
-    SDL_FRect tPickerCancel = {};
+    SDL_FRect tPickerDone = {};
     SDL_FRect tPickerClear = {};
 
     // Direct touch -> mouse pass-through finger
     bool bMouseFingerActive = false;
     SDL_FingerID nMouseFinger = 0;
-    bool bMouseFingerRight = false;
+    int nMouseFingerAction = TOUCH_MOUSE_LEFT;
 
-    // Cached layout
     std::vector<CircleBtn> aCircles;
     std::vector<RectBtn> aRects;
 };
@@ -184,23 +190,31 @@ const char* SkillNameById(const TouchState& t, int nSkillId)
     return nullptr;
 }
 
-// Shorten skill name to fit neatly inside a circular quick button (up to 8 chars)
-std::string ShortLabel(const char* szName)
+// Split a skill name into 1 or 2 compact lines that fit neatly inside a skill medallion
+void SplitSkillLines(const char* szName, std::string& sLine1, std::string& sLine2)
 {
+    sLine1.clear();
+    sLine2.clear();
     if (!szName || !*szName)
-        return "+";
+    {
+        sLine1 = "+";
+        return;
+    }
     std::string s(szName);
-    if (s.size() <= 8)
-        return s;
-    // Try initials + first word if two words (e.g. "Fire Bolt" -> "FireBlt", "Frozen Orb" -> "FrznOrb")
     size_t sp = s.find(' ');
     if (sp != std::string::npos && sp + 1 < s.size())
     {
-        std::string a = s.substr(0, std::min<size_t>(sp, 4));
-        std::string b = s.substr(sp + 1, std::min<size_t>(s.size() - sp - 1, 4));
-        return a + " " + b;
+        sLine1 = s.substr(0, std::min<size_t>(sp, 7));
+        sLine2 = s.substr(sp + 1, std::min<size_t>(s.size() - sp - 1, 7));
     }
-    return s.substr(0, 8);
+    else if (s.size() <= 7)
+    {
+        sLine1 = s;
+    }
+    else
+    {
+        sLine1 = s.substr(0, 7);
+    }
 }
 
 void RebuildLayout(TouchState& t)
@@ -211,59 +225,60 @@ void RebuildLayout(TouchState& t)
     const float w = t.fScreenW;
     const float h = t.fScreenH;
     const float unit = std::min(w, h);
+    const float safeX = std::clamp(w * 0.032f, 24.0f, 84.0f);
+    const float safeTop = std::clamp(h * 0.028f, 16.0f, 36.0f);
+    const float safeBot = std::clamp(h * 0.040f, 22.0f, 48.0f);
 
-    t.fStickRadius = std::clamp(unit * 0.135f, 56.0f, 130.0f);
+    t.fStickRadius = std::clamp(unit * 0.145f, 76.0f, 155.0f);
 
-    // Top-right utility pills (always accessible in-game; when panel open, show RMB toggle + ESC)
-    const float pillH = std::clamp(unit * 0.055f, 26.0f, 48.0f);
-    const float pillW = pillH * 1.65f;
-    const float gap = pillH * 0.22f;
-    const float topY = std::clamp(h * 0.025f, 10.0f, 24.0f);
-    float rx = w - std::clamp(w * 0.02f, 12.0f, 28.0f);
+    // Generous mobile-friendly top-right pill buttons (>= 64px tall on 1080p)
+    const float pillH = std::clamp(unit * 0.072f, 44.0f, 78.0f);
+    const float pillW = pillH * 1.48f;
+    const float gap = pillH * 0.20f;
+    float rx = w - safeX;
 
     auto AddPill = [&](ButtonKind k, const char* lbl, float widthMul = 1.0f) {
         const float pw = pillW * widthMul;
         rx -= pw;
-        t.aRects.push_back({ k, 0, { rx, topY, pw, pillH }, lbl });
+        t.aRects.push_back({ k, 0, { rx, safeTop, pw, pillH }, lbl });
         rx -= gap;
     };
 
     if (!t.bInGame)
     {
-        // Main menu / character select: pure direct touch + a small KBD toggle pill in top-right for text fields
 #ifdef __ANDROID__
-        AddPill(ButtonKind::UtilKeyboard, "KBD", 1.15f);
+        AddPill(ButtonKind::UtilKeyboard, "KEYBOARD", 1.85f);
 #endif
         return;
     }
 
     if (t.bPanelOpen)
     {
-        // Panel open (Inventory / Shop / Skill Tree / Character): direct touch on UI, plus ESC + LMB/RMB toggle
-        AddPill(ButtonKind::UtilEsc, "ESC");
-        AddPill(ButtonKind::UtilRmbToggle, t.bRmbMode ? "RMB" : "LMB", 1.15f);
+        // Panel open: big, crystal-clear touch action bar for Inventory / Shop / Stash / Skill Tree
+        AddPill(ButtonKind::UtilEsc, "CLOSE", 1.35f);
+        AddPill(ButtonKind::PanelModeLook, "LOOK", 1.22f);
+        AddPill(ButtonKind::PanelModeUse, "USE", 1.15f);
+        AddPill(ButtonKind::PanelModeTap, "TAP", 1.15f);
         return;
     }
 
-    // In-game combat utility bar (top-right)
-    AddPill(ButtonKind::UtilEsc, "ESC");
-    AddPill(ButtonKind::UtilInv, "INV");
-    AddPill(ButtonKind::UtilSkillTree, "SKL");
-    AddPill(ButtonKind::UtilChar, "CHR");
-    AddPill(ButtonKind::UtilMap, "MAP");
-    AddPill(ButtonKind::UtilAlt, "ALT");
+    // In-game top-right utility bar
+    AddPill(ButtonKind::UtilEsc, "MENU", 1.18f);
+    AddPill(ButtonKind::UtilInv, "INV", 1.02f);
+    AddPill(ButtonKind::UtilSkillTree, "SKL", 1.02f);
+    AddPill(ButtonKind::UtilChar, "CHR", 1.02f);
+    AddPill(ButtonKind::UtilMap, "MAP", 1.02f);
+    AddPill(ButtonKind::UtilAlt, "LOOT", 1.12f);
 
-    // Primary Attack button (bottom-right)
-    const float atkR = std::clamp(unit * 0.105f, 44.0f, 96.0f);
-    const float atkX = w - atkR * 1.45f;
-    const float atkY = h - atkR * 1.38f;
+    // Right-side ARPG combat cluster (ergonomic thumb arc)
+    const float atkR = std::clamp(unit * 0.110f, 58.0f, 118.0f);
+    const float atkX = w - safeX - atkR * 1.12f;
+    const float atkY = h - safeBot - atkR * 1.08f;
     t.aCircles.push_back({ ButtonKind::Attack, 0, atkX, atkY, atkR, "ATK" });
 
-    // 4 Quick Skill buttons in a classic mobile ARPG arc around Attack (from left-below up to top-right)
-    const float qR = atkR * 0.64f;
-    const float arcR = atkR + qR * 1.28f;
-    // Angles in degrees (0 = right, 90 = down, 180 = left, 270 = up):
-    // Spread from 178 deg (left of Attack) around to 272 deg (above Attack)
+    // 4 Quick Skill medallions in a natural quarter-circle arc around Attack
+    const float qR = atkR * 0.65f;
+    const float arcR = atkR + qR * 1.32f;
     const float aAngles[4] = { 176.0f, 208.0f, 240.0f, 272.0f };
     static const char* kQuickDefault[4] = { "F1", "F2", "F3", "F4" };
     for (int i = 0; i < 4; ++i)
@@ -274,16 +289,22 @@ void RebuildLayout(TouchState& t)
         t.aCircles.push_back({ ButtonKind::QuickSkill, i, qx, qy, qR, kQuickDefault[i] });
     }
 
-    // 4 Belt Potion buttons neatly arranged along the bottom-center-right (to the left of Attack)
-    const float potR = std::clamp(unit * 0.044f, 20.0f, 42.0f);
-    const float potGap = potR * 2.35f;
-    const float potY = h - potR * 1.35f;
-    const float potStartX = atkX - arcR - qR * 0.35f - potGap * 3.0f;
+    // Dedicated small "SET" button just above Q4/Q3 so skill assignment is immediately discoverable
+    const float setR = qR * 0.56f;
+    const float setX = atkX - arcR * 0.92f;
+    const float setY = atkY - arcR * 0.88f;
+    t.aCircles.push_back({ ButtonKind::QuickBind, 0, setX, setY, setR, "SET" });
+
+    // 4 Belt Potion flasks arranged cleanly along the bottom, to the left of the skill arc
+    const float potR = std::clamp(unit * 0.052f, 30.0f, 56.0f);
+    const float potGap = potR * 2.28f;
+    const float potY = h - safeBot - potR * 1.05f;
+    const float rightEdgeOfPots = atkX - arcR - qR * 1.15f - potR * 0.6f;
+    const float potStartX = std::max(w * 0.34f, rightEdgeOfPots - potGap * 3.0f);
     static const char* kPotLabels[4] = { "1", "2", "3", "4" };
     for (int i = 0; i < 4; ++i)
     {
-        const float px = std::max(w * 0.40f + i * potGap, potStartX + i * potGap);
-        t.aCircles.push_back({ ButtonKind::Potion, i, px, potY, potR, kPotLabels[i] });
+        t.aCircles.push_back({ ButtonKind::Potion, i, potStartX + i * potGap, potY, potR, kPotLabels[i] });
     }
 }
 
@@ -292,27 +313,40 @@ void RebuildPicker(TouchState& t)
     t.aPickerItems.clear();
     const float w = t.fScreenW;
     const float h = t.fScreenH;
-    const float pw = std::min(w * 0.72f, 760.0f);
-    const float ph = std::min(h * 0.72f, 480.0f);
+    const float pw = std::min(w * 0.82f, 1180.0f);
+    const float ph = std::min(h * 0.82f, 760.0f);
     t.tPickerPanel = { (w - pw) * 0.5f, (h - ph) * 0.5f, pw, ph };
 
-    const float pad = 16.0f;
-    const float headerH = 44.0f;
-    const float footerH = 48.0f;
+    const float pad = std::clamp(ph * 0.032f, 16.0f, 28.0f);
+    const float headerH = std::clamp(ph * 0.09f, 44.0f, 64.0f);
+    const float tabH = std::clamp(ph * 0.10f, 48.0f, 68.0f);
+    const float footerH = std::clamp(ph * 0.11f, 54.0f, 74.0f);
 
-    t.tPickerCancel = { t.tPickerPanel.x + pw - 120.0f - pad, t.tPickerPanel.y + ph - footerH + 6.0f, 120.0f, 34.0f };
-    t.tPickerClear = { t.tPickerPanel.x + pad, t.tPickerPanel.y + ph - footerH + 6.0f, 120.0f, 34.0f };
+    // 4 Slot Tabs (F1..F4) across the top so you can bind all 4 quick buttons in one visit
+    const float tabGap = 10.0f;
+    const float tabW = (pw - pad * 2.0f - tabGap * 3.0f) / 4.0f;
+    const float tabY = t.tPickerPanel.y + headerH;
+    for (int i = 0; i < 4; ++i)
+        t.aPickerTabs[i] = { t.tPickerPanel.x + pad + i * (tabW + tabGap), tabY, tabW, tabH };
 
+    const float btnW = std::clamp(pw * 0.22f, 140.0f, 220.0f);
+    const float btnH = footerH - 12.0f;
+    const float btnY = t.tPickerPanel.y + ph - footerH + 4.0f;
+    t.tPickerClear = { t.tPickerPanel.x + pad, btnY, btnW, btnH };
+    t.tPickerDone = { t.tPickerPanel.x + pw - btnW - pad, btnY, btnW, btnH };
+
+    // Big touch-friendly skill grid
     const int cols = 3;
     const float gridX = t.tPickerPanel.x + pad;
-    const float gridY = t.tPickerPanel.y + headerH + 6.0f;
+    const float gridY = tabY + tabH + pad * 0.7f;
     const float gridW = pw - pad * 2.0f;
-    const float gridH = ph - headerH - footerH - 12.0f;
-    const float cellGap = 8.0f;
+    const float gridH = (btnY - pad * 0.6f) - gridY;
+    const float cellGap = 10.0f;
     const float cellW = (gridW - cellGap * (cols - 1)) / cols;
-    const float cellH = std::clamp(gridH / 5.0f - cellGap, 34.0f, 54.0f);
+    const float cellH = std::clamp(gridH / 5.0f - cellGap, 48.0f, 76.0f);
 
-    int maxVisible = cols * std::max(1, static_cast<int>((gridH + cellGap) / (cellH + cellGap)));
+    int rows = std::max(1, static_cast<int>((gridH + cellGap) / (cellH + cellGap)));
+    int maxVisible = cols * rows;
     int count = std::min<int>(static_cast<int>(t.aLearntSkills.size()), maxVisible);
     for (int i = 0; i < count; ++i)
     {
@@ -367,7 +401,7 @@ unsigned int ButtonToPadBit(ButtonKind k, int idx)
     }
 }
 
-void DrawFilledCircle(SDL_Renderer* pR, float cx, float cy, float r, SDL_FColor col, int segs = 32)
+void DrawFilledCircle(SDL_Renderer* pR, float cx, float cy, float r, SDL_FColor col, int segs = 36)
 {
     std::vector<SDL_Vertex> verts(segs + 1);
     std::vector<int> indices(segs * 3);
@@ -385,7 +419,7 @@ void DrawFilledCircle(SDL_Renderer* pR, float cx, float cy, float r, SDL_FColor 
     SDL_RenderGeometry(pR, nullptr, verts.data(), static_cast<int>(verts.size()), indices.data(), static_cast<int>(indices.size()));
 }
 
-void DrawCircleRing(SDL_Renderer* pR, float cx, float cy, float rOuter, float thickness, SDL_FColor col, int segs = 36)
+void DrawCircleRing(SDL_Renderer* pR, float cx, float cy, float rOuter, float thickness, SDL_FColor col, int segs = 40)
 {
     const float rInner = std::max(1.0f, rOuter - thickness);
     std::vector<SDL_Vertex> verts(segs * 2);
@@ -409,6 +443,62 @@ void DrawCircleRing(SDL_Renderer* pR, float cx, float cy, float rOuter, float th
     SDL_RenderGeometry(pR, nullptr, verts.data(), static_cast<int>(verts.size()), indices.data(), static_cast<int>(indices.size()));
 }
 
+void DrawTri(SDL_Renderer* pR, float x1, float y1, float x2, float y2, float x3, float y3, SDL_FColor col)
+{
+    SDL_Vertex v[3] = {};
+    v[0].position = { x1, y1 }; v[0].color = col;
+    v[1].position = { x2, y2 }; v[1].color = col;
+    v[2].position = { x3, y3 }; v[2].color = col;
+    int idx[3] = { 0, 1, 2 };
+    SDL_RenderGeometry(pR, nullptr, v, 3, idx, 3);
+}
+
+void DrawQuad(SDL_Renderer* pR, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, SDL_FColor col)
+{
+    SDL_Vertex v[4] = {};
+    v[0].position = { x1, y1 }; v[0].color = col;
+    v[1].position = { x2, y2 }; v[1].color = col;
+    v[2].position = { x3, y3 }; v[2].color = col;
+    v[3].position = { x4, y4 }; v[3].color = col;
+    int idx[6] = { 0, 1, 2, 0, 2, 3 };
+    SDL_RenderGeometry(pR, nullptr, v, 4, idx, 6);
+}
+
+// Vector diagonal sword icon for the Attack button
+void DrawSwordIcon(SDL_Renderer* pR, float cx, float cy, float s, SDL_FColor blade, SDL_FColor hilt)
+{
+    // Diagonal blade from bottom-left to top-right
+    const float b1x = cx - s * 0.20f, b1y = cy + s * 0.20f;
+    const float b2x = cx + s * 0.42f, b2y = cy - s * 0.42f;
+    const float w = s * 0.11f;
+    DrawQuad(pR, b1x - w, b1y - w, b2x - w * 0.6f, b2y - w * 0.6f, b2x + w * 0.6f, b2y + w * 0.6f, b1x + w, b1y + w, blade);
+    // Tip
+    DrawTri(pR, b2x - w * 0.6f, b2y - w * 0.6f, cx + s * 0.56f, cy - s * 0.56f, b2x + w * 0.6f, b2y + w * 0.6f, blade);
+    // Crossguard
+    const float gx = cx - s * 0.22f, gy = cy + s * 0.22f;
+    const float gw = s * 0.26f, gt = s * 0.06f;
+    DrawQuad(pR, gx - gw - gt, gy - gw + gt, gx + gw - gt, gy + gw + gt, gx + gw + gt, gy + gw - gt, gx - gw + gt, gy - gw - gt, hilt);
+    // Grip + pommel
+    const float hx = cx - s * 0.46f, hy = cy + s * 0.46f;
+    const float hw = s * 0.06f;
+    DrawQuad(pR, gx - hw, gy - hw, hx - hw, hy - hw, hx + hw, hy + hw, gx + hw, gy + hw, hilt);
+    DrawFilledCircle(pR, hx, hy, s * 0.10f, hilt, 12);
+}
+
+// Vector potion flask icon for belt slots 1..4
+void DrawFlaskIcon(SDL_Renderer* pR, float cx, float cy, float s, SDL_FColor liquid)
+{
+    // Flask body
+    DrawFilledCircle(pR, cx, cy + s * 0.14f, s * 0.36f, liquid, 20);
+    DrawCircleRing(pR, cx, cy + s * 0.14f, s * 0.38f, 2.0f, { 0.90f, 0.84f, 0.70f, 0.85f }, 20);
+    // Neck & rim
+    SDL_FColor glass = { 0.85f, 0.80f, 0.68f, 0.85f };
+    DrawQuad(pR, cx - s * 0.12f, cy - s * 0.42f, cx + s * 0.12f, cy - s * 0.42f,
+             cx + s * 0.14f, cy - s * 0.14f, cx - s * 0.14f, cy - s * 0.14f, glass);
+    DrawQuad(pR, cx - s * 0.18f, cy - s * 0.46f, cx + s * 0.18f, cy - s * 0.46f,
+             cx + s * 0.18f, cy - s * 0.36f, cx - s * 0.18f, cy - s * 0.36f, { 0.95f, 0.82f, 0.48f, 0.95f });
+}
+
 void DrawCenteredText(SDL_Renderer* pR, float cx, float cy, const char* szText, float fScale, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
     if (!szText || !*szText)
@@ -419,7 +509,7 @@ void DrawCenteredText(SDL_Renderer* pR, float cx, float cy, const char* szText, 
     const float x = (cx - (len * charW) * 0.5f) / fScale;
     const float y = (cy - charH * 0.5f) / fScale;
     SDL_SetRenderScale(pR, fScale, fScale);
-    SDL_SetRenderDrawColor(pR, 0, 0, 0, static_cast<Uint8>(a * 0.85f));
+    SDL_SetRenderDrawColor(pR, 0, 0, 0, static_cast<Uint8>(a * 0.9f));
     SDL_RenderDebugText(pR, x + 1.0f, y + 1.0f, szText);
     SDL_SetRenderDrawColor(pR, r, g, b, a);
     SDL_RenderDebugText(pR, x, y, szText);
@@ -443,7 +533,6 @@ extern "C" int IBLIS_TouchEnabled()
     return t.nEnabled;
 }
 
-// Called once per game tick from PLAYER_IblisControllerUpdate (Player.cpp).
 extern "C" void IBLIS_TouchSyncGameState(int bPanelOpen, const int aHotkeySkills[4],
                                          const int* pSkillIds, const char (*pSkillNames)[32], int nSkillCount,
                                          int* pBindSlotOut, int* pBindSkillIdOut)
@@ -478,7 +567,6 @@ extern "C" void IBLIS_TouchSyncGameState(int bPanelOpen, const int aHotkeySkills
     }
 }
 
-// Called by Gamepad.cpp inside IBLIS_PadPoll to merge virtual stick + touch buttons into IblisPad.
 extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pButtons)
 {
     if (!IBLIS_TouchEnabled())
@@ -497,7 +585,6 @@ extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pB
         t.aHeld.clear();
     }
 
-    // Check long-press on quick skill buttons to open the skill assignment picker
     if (t.bInGame && !t.bPanelOpen && !t.bPickerOpen)
     {
         for (auto& h : t.aHeld)
@@ -520,7 +607,6 @@ extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pB
 
     for (const auto& h : t.aHeld)
     {
-        // Don't fire a quick skill while long-press picker just opened
         if (h.eKind == ButtonKind::QuickSkill && h.bLongPressHandled)
             continue;
         bits |= ButtonToPadBit(h.eKind, h.nIndex);
@@ -539,9 +625,8 @@ extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pB
     return 1;
 }
 
-// Returns 1 if the SDL touch event was consumed by the virtual controls; 0 if it should pass through as a tap/click.
-// For pass-through touches, fills *pMouseX, *pMouseY (in window pixels) and *pRightButton.
-extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, int* pOutMouseY, int* pOutRightButton)
+// Returns 1 if consumed by virtual controls; 0 to pass through as mouse action (*pOutMouseAction: 0=LMB, 1=RMB, 2=HOVER).
+extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, int* pOutMouseY, int* pOutMouseAction)
 {
     if (!IBLIS_TouchEnabled() || !pEvent)
         return 0;
@@ -557,38 +642,44 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
 
     if (pOutMouseX) *pOutMouseX = static_cast<int>(x);
     if (pOutMouseY) *pOutMouseY = static_cast<int>(y);
-    if (pOutRightButton) *pOutRightButton = (t.bInGame && t.bPanelOpen && t.bRmbMode) ? 1 : 0;
+    if (pOutMouseAction) *pOutMouseAction = (t.bInGame && t.bPanelOpen) ? t.nPanelMouseMode : TOUCH_MOUSE_LEFT;
 
     RebuildLayout(t);
 
-    // 1. If the Skill Assignment Picker modal is open, capture all touches
+    // 1. Multi-slot Skill Assignment Sheet modal
     if (t.bPickerOpen)
     {
         if (pEvent->type == SDL_EVENT_FINGER_UP)
         {
-            // Release any held button for this finger
             t.aHeld.erase(std::remove_if(t.aHeld.begin(), t.aHeld.end(), [fid](const auto& h) { return h.nFinger == fid; }), t.aHeld.end());
-            if (PointInRect(x, y, t.tPickerCancel) || !PointInRect(x, y, t.tPickerPanel))
+            if (PointInRect(x, y, t.tPickerDone) || !PointInRect(x, y, t.tPickerPanel))
             {
                 t.bPickerOpen = false;
+                return 1;
             }
-            else if (PointInRect(x, y, t.tPickerClear))
+            if (PointInRect(x, y, t.tPickerClear))
             {
                 t.nPendingBindSlot = t.nPickerSlot;
                 t.nPendingBindSkillId = -1;
-                t.bPickerOpen = false;
+                t.aHotkeySkills[t.nPickerSlot] = -1;
+                return 1;
             }
-            else
+            for (int i = 0; i < 4; ++i)
             {
-                for (const auto& item : t.aPickerItems)
+                if (PointInRect(x, y, t.aPickerTabs[i]))
                 {
-                    if (PointInRect(x, y, item.rect))
-                    {
-                        t.nPendingBindSlot = t.nPickerSlot;
-                        t.nPendingBindSkillId = item.nSkillId;
-                        t.bPickerOpen = false;
-                        break;
-                    }
+                    t.nPickerSlot = i;
+                    return 1;
+                }
+            }
+            for (const auto& item : t.aPickerItems)
+            {
+                if (PointInRect(x, y, item.rect))
+                {
+                    t.nPendingBindSlot = t.nPickerSlot;
+                    t.nPendingBindSkillId = item.nSkillId;
+                    t.aHotkeySkills[t.nPickerSlot] = item.nSkillId;
+                    return 1;
                 }
             }
         }
@@ -641,8 +732,12 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
             {
                 const auto h = t.aHeld[i];
                 t.aHeld.erase(t.aHeld.begin() + static_cast<ptrdiff_t>(i));
-                // If quick skill button was unassigned and tapped, open skill picker!
-                if (h.eKind == ButtonKind::QuickSkill && !h.bLongPressHandled && t.aHotkeySkills[h.nIndex] < 0)
+                if (h.eKind == ButtonKind::QuickBind)
+                {
+                    t.bPickerOpen = true;
+                    RebuildPicker(t);
+                }
+                else if (h.eKind == ButtonKind::QuickSkill && !h.bLongPressHandled && t.aHotkeySkills[h.nIndex] < 0)
                 {
                     t.bPickerOpen = true;
                     t.nPickerSlot = h.nIndex;
@@ -656,7 +751,7 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
     // 4. Direct mouse pass-through finger tracking
     if (t.bMouseFingerActive && t.nMouseFinger == fid)
     {
-        if (pOutRightButton) *pOutRightButton = t.bMouseFingerRight ? 1 : 0;
+        if (pOutMouseAction) *pOutMouseAction = t.nMouseFingerAction;
         if (pEvent->type == SDL_EVENT_FINGER_UP)
             t.bMouseFingerActive = false;
         return 0;
@@ -665,7 +760,6 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
     // 5. New finger down: hit-test utility pills, circular buttons, then left thumbstick zone
     if (pEvent->type == SDL_EVENT_FINGER_DOWN)
     {
-        // Utility pills
         for (const auto& r : t.aRects)
         {
             if (PointInRect(x, y, r.rect))
@@ -675,8 +769,14 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
                 case ButtonKind::UtilAlt:
                     t.bAltToggle = !t.bAltToggle;
                     break;
-                case ButtonKind::UtilRmbToggle:
-                    t.bRmbMode = !t.bRmbMode;
+                case ButtonKind::PanelModeTap:
+                    t.nPanelMouseMode = TOUCH_MOUSE_LEFT;
+                    break;
+                case ButtonKind::PanelModeUse:
+                    t.nPanelMouseMode = TOUCH_MOUSE_RIGHT;
+                    break;
+                case ButtonKind::PanelModeLook:
+                    t.nPanelMouseMode = TOUCH_MOUSE_HOVER;
                     break;
                 case ButtonKind::UtilSkillTree:
                     IBLIS_PadKey('T', 1);
@@ -710,42 +810,38 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
             }
         }
 
-        // Circular combat buttons
         for (const auto& c : t.aCircles)
         {
-            if (PointInCircle(x, y, c.cx, c.cy, c.r * 1.12f))
+            if (PointInCircle(x, y, c.cx, c.cy, c.r * 1.15f))
             {
                 t.aHeld.push_back({ fid, c.eKind, c.nIndex, SDL_GetTicks(), false });
                 return 1;
             }
         }
 
-        // Floating left thumbstick zone (in-game, no panel open, left 42% of screen, lower 75%)
-        if (t.bInGame && !t.bPanelOpen && !t.bStickActive && x < t.fScreenW * 0.42f && y > t.fScreenH * 0.25f)
+        if (t.bInGame && !t.bPanelOpen && !t.bStickActive && x < t.fScreenW * 0.42f && y > t.fScreenH * 0.22f)
         {
-            const float margin = t.fStickRadius * 0.85f;
+            const float margin = t.fStickRadius * 0.90f;
             t.bStickActive = true;
             t.nStickFinger = fid;
             t.fStickOriginX = std::clamp(x, margin, t.fScreenW * 0.40f);
-            t.fStickOriginY = std::clamp(y, t.fScreenH * 0.35f, t.fScreenH - margin);
+            t.fStickOriginY = std::clamp(y, t.fScreenH * 0.30f, t.fScreenH - margin);
             t.fStickCurX = t.fStickOriginX;
             t.fStickCurY = t.fStickOriginY;
             t.fStickX = t.fStickY = 0.0f;
             return 1;
         }
 
-        // Otherwise: pass through as direct tap/click on menus, panels, or world
         t.bMouseFingerActive = true;
         t.nMouseFinger = fid;
-        t.bMouseFingerRight = (t.bInGame && t.bPanelOpen && t.bRmbMode);
-        if (pOutRightButton) *pOutRightButton = t.bMouseFingerRight ? 1 : 0;
+        t.nMouseFingerAction = (t.bInGame && t.bPanelOpen) ? t.nPanelMouseMode : TOUCH_MOUSE_LEFT;
+        if (pOutMouseAction) *pOutMouseAction = t.nMouseFingerAction;
         return 0;
     }
 
     return 0;
 }
 
-// Called right before SDL_RenderPresent in SdlVideo.cpp.
 extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
 {
     if (!IBLIS_TouchEnabled() || !pRenderer)
@@ -770,125 +866,196 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
     t.fScreenH = static_cast<float>(rh);
     RebuildLayout(t);
 
+    SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
+    const float unit = std::min(t.fScreenW, t.fScreenH);
+    const float txtScale = std::clamp(unit / 420.0f, 1.4f, 3.0f);
+
+    // Menus / Character Select: only render the KEYBOARD pill
     if (!t.bInGame)
     {
-        // Still render the small KBD pill on menus/character creation on Android
-        if (!t.aRects.empty())
+        for (const auto& r : t.aRects)
         {
-            SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
-            const float unit = std::min(t.fScreenW, t.fScreenH);
-            const float txtScale = std::clamp(unit / 520.0f, 1.0f, 2.2f);
-            for (const auto& r : t.aRects)
-            {
-                SDL_SetRenderDrawColor(pRenderer, 28, 24, 20, 175);
-                SDL_RenderFillRect(pRenderer, &r.rect);
-                SDL_SetRenderDrawColor(pRenderer, 195, 160, 90, 220);
-                SDL_RenderRect(pRenderer, &r.rect);
-                DrawCenteredText(pRenderer, r.rect.x + r.rect.w * 0.5f, r.rect.y + r.rect.h * 0.5f, r.szLabel, txtScale * 0.85f, 245, 232, 198, 240);
-            }
+            SDL_SetRenderDrawColor(pRenderer, 20, 17, 14, 200);
+            SDL_RenderFillRect(pRenderer, &r.rect);
+            SDL_SetRenderDrawColor(pRenderer, 210, 172, 95, 235);
+            SDL_RenderRect(pRenderer, &r.rect);
+            DrawCenteredText(pRenderer, r.rect.x + r.rect.w * 0.5f, r.rect.y + r.rect.h * 0.5f,
+                             r.szLabel, txtScale * 0.78f, 248, 234, 198, 250);
         }
         return;
     }
 
-    SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
-
-    const float unit = std::min(t.fScreenW, t.fScreenH);
-    const float txtScale = std::clamp(unit / 520.0f, 1.0f, 2.2f);
-
     // 1. Virtual thumbstick (when in-game and no panel open)
     if (!t.bPanelOpen)
     {
-        const float restX = t.fStickRadius * 1.45f;
-        const float restY = t.fScreenH - t.fStickRadius * 1.38f;
+        const float safeX = std::clamp(t.fScreenW * 0.032f, 24.0f, 84.0f);
+        const float safeBot = std::clamp(t.fScreenH * 0.040f, 22.0f, 48.0f);
+        const float restX = safeX + t.fStickRadius * 1.15f;
+        const float restY = t.fScreenH - safeBot - t.fStickRadius * 1.05f;
         const float ox = t.bStickActive ? t.fStickOriginX : restX;
         const float oy = t.bStickActive ? t.fStickOriginY : restY;
         const float kx = t.bStickActive ? t.fStickCurX : ox;
         const float ky = t.bStickActive ? t.fStickCurY : oy;
-        const float alpha = t.bStickActive ? 0.65f : 0.30f;
+        const float alpha = t.bStickActive ? 0.72f : 0.36f;
 
-        DrawFilledCircle(pRenderer, ox, oy, t.fStickRadius, { 0.08f, 0.07f, 0.06f, alpha * 0.55f });
-        DrawCircleRing(pRenderer, ox, oy, t.fStickRadius, 3.0f, { 0.78f, 0.64f, 0.36f, alpha });
-        // Subtle 80% run threshold ring
-        DrawCircleRing(pRenderer, ox, oy, t.fStickRadius * 0.80f, 1.5f, { 0.78f, 0.64f, 0.36f, alpha * 0.35f });
-        // Thumb knob
+        // Soft backdrop + double gold ring + 80% run ring
+        DrawFilledCircle(pRenderer, ox, oy, t.fStickRadius, { 0.05f, 0.04f, 0.03f, alpha * 0.62f });
+        DrawCircleRing(pRenderer, ox, oy, t.fStickRadius, 3.5f, { 0.82f, 0.67f, 0.36f, alpha });
+        DrawCircleRing(pRenderer, ox, oy, t.fStickRadius * 0.80f, 1.5f, { 0.82f, 0.67f, 0.36f, alpha * 0.32f });
+
+        // 4 subtle directional chevrons (N/S/E/W)
+        const float chD = t.fStickRadius * 0.70f;
+        const float chS = t.fStickRadius * 0.09f;
+        SDL_FColor chCol = { 0.90f, 0.78f, 0.48f, alpha * 0.55f };
+        DrawTri(pRenderer, ox, oy - chD - chS, ox - chS, oy - chD + chS * 0.6f, ox + chS, oy - chD + chS * 0.6f, chCol);
+        DrawTri(pRenderer, ox, oy + chD + chS, ox - chS, oy + chD - chS * 0.6f, ox + chS, oy + chD - chS * 0.6f, chCol);
+        DrawTri(pRenderer, ox - chD - chS, oy, ox - chD + chS * 0.6f, oy - chS, ox - chD + chS * 0.6f, oy + chS, chCol);
+        DrawTri(pRenderer, ox + chD + chS, oy, ox + chD - chS * 0.6f, oy - chS, ox + chD - chS * 0.6f, oy + chS, chCol);
+
+        // Beveled thumb knob
         const float knobR = t.fStickRadius * 0.38f;
-        DrawFilledCircle(pRenderer, kx, ky, knobR, { 0.82f, 0.68f, 0.38f, t.bStickActive ? 0.78f : 0.42f });
-        DrawCircleRing(pRenderer, kx, ky, knobR, 2.5f, { 0.98f, 0.88f, 0.62f, t.bStickActive ? 0.92f : 0.50f });
+        DrawFilledCircle(pRenderer, kx + 2.0f, ky + 3.0f, knobR, { 0.0f, 0.0f, 0.0f, alpha * 0.5f });
+        DrawFilledCircle(pRenderer, kx, ky, knobR, { 0.28f, 0.22f, 0.14f, t.bStickActive ? 0.88f : 0.56f });
+        DrawCircleRing(pRenderer, kx, ky, knobR, 3.0f, { 0.96f, 0.82f, 0.48f, t.bStickActive ? 0.95f : 0.60f });
+        DrawFilledCircle(pRenderer, kx, ky, knobR * 0.42f, { 0.92f, 0.76f, 0.40f, t.bStickActive ? 0.85f : 0.42f });
     }
 
-    // 2. Circular combat buttons (Attack, 4 Quick Skills, 4 Belt Potions)
+    // 2. Circular combat medallions (Attack, 4 Quick Skills, SET, 4 Belt Flasks)
     for (const auto& c : t.aCircles)
     {
         const bool held = IsButtonHeld(t, c.eKind, c.nIndex);
-        SDL_FColor fill = { 0.10f, 0.09f, 0.08f, held ? 0.82f : 0.54f };
-        SDL_FColor ring = { 0.78f, 0.64f, 0.36f, held ? 0.96f : 0.72f };
+        // Subtle drop shadow
+        DrawFilledCircle(pRenderer, c.cx + 2.0f, c.cy + 4.0f, c.r, { 0.0f, 0.0f, 0.0f, 0.42f });
+
+        SDL_FColor fill = { 0.09f, 0.08f, 0.07f, held ? 0.88f : 0.62f };
+        SDL_FColor outerRing = { 0.82f, 0.67f, 0.36f, held ? 1.0f : 0.82f };
+        SDL_FColor innerRing = { 0.42f, 0.32f, 0.18f, held ? 0.80f : 0.45f };
 
         if (c.eKind == ButtonKind::Attack)
         {
-            fill = { held ? 0.55f : 0.32f, 0.10f, 0.08f, held ? 0.88f : 0.68f };
-            ring = { 0.95f, 0.76f, 0.38f, 0.92f };
+            fill = { held ? 0.62f : 0.38f, 0.09f, 0.07f, held ? 0.92f : 0.76f };
+            outerRing = { 0.98f, 0.78f, 0.38f, 0.96f };
+            innerRing = { 0.72f, 0.22f, 0.16f, 0.75f };
         }
-        else if (c.eKind == ButtonKind::Potion)
+        else if (c.eKind == ButtonKind::QuickBind)
         {
-            // Classic D2 potion tint hints: red, red/blue, blue, purple
-            static const SDL_FColor kPotFills[4] = {
-                { 0.42f, 0.10f, 0.10f, 0.58f }, { 0.42f, 0.10f, 0.10f, 0.58f },
-                { 0.10f, 0.18f, 0.44f, 0.58f }, { 0.30f, 0.12f, 0.40f, 0.58f },
-            };
-            fill = kPotFills[c.nIndex & 3];
-            if (held) fill.a = 0.88f;
+            fill = { 0.14f, 0.12f, 0.10f, held ? 0.90f : 0.68f };
+            outerRing = { 0.75f, 0.66f, 0.46f, 0.85f };
         }
 
         DrawFilledCircle(pRenderer, c.cx, c.cy, c.r, fill);
-        DrawCircleRing(pRenderer, c.cx, c.cy, c.r, held ? 3.5f : 2.5f, ring);
+        DrawCircleRing(pRenderer, c.cx, c.cy, c.r, held ? 4.0f : 3.0f, outerRing);
+        DrawCircleRing(pRenderer, c.cx, c.cy, c.r - 5.0f, 1.5f, innerRing);
 
-        if (c.eKind == ButtonKind::QuickSkill)
+        if (c.eKind == ButtonKind::Attack)
+        {
+            DrawSwordIcon(pRenderer, c.cx, c.cy - c.r * 0.06f, c.r * 0.88f,
+                          { 0.96f, 0.94f, 0.88f, 0.95f }, { 0.95f, 0.76f, 0.34f, 0.98f });
+        }
+        else if (c.eKind == ButtonKind::Potion)
+        {
+            static const SDL_FColor kFlaskColors[4] = {
+                { 0.82f, 0.14f, 0.14f, 0.88f },
+                { 0.82f, 0.14f, 0.14f, 0.88f },
+                { 0.16f, 0.36f, 0.88f, 0.88f },
+                { 0.64f, 0.22f, 0.78f, 0.88f },
+            };
+            DrawFlaskIcon(pRenderer, c.cx, c.cy - c.r * 0.04f, c.r * 0.92f, kFlaskColors[c.nIndex & 3]);
+            DrawCenteredText(pRenderer, c.cx, c.cy + c.r * 0.22f, c.szLabel, txtScale * 0.65f, 255, 245, 220, 245);
+        }
+        else if (c.eKind == ButtonKind::QuickSkill)
         {
             const int nSkillId = t.aHotkeySkills[c.nIndex];
             const char* szSkill = SkillNameById(t, nSkillId);
-            std::string sLbl = szSkill ? ShortLabel(szSkill) : (nSkillId >= 0 ? ("#" + std::to_string(nSkillId)) : "+");
-            DrawCenteredText(pRenderer, c.cx, c.cy - c.r * 0.06f, sLbl.c_str(), txtScale * 0.85f, 245, 228, 185, 240);
-            DrawCenteredText(pRenderer, c.cx, c.cy + c.r * 0.48f, c.szLabel, txtScale * 0.65f, 190, 165, 115, 200);
+            if (!szSkill && nSkillId < 0)
+            {
+                // Clean vector '+' for unassigned quick slot
+                const float ps = c.r * 0.30f;
+                const float pt = std::max(2.5f, c.r * 0.06f);
+                SDL_FColor pCol = { 0.85f, 0.74f, 0.48f, 0.82f };
+                DrawQuad(pRenderer, c.cx - ps, c.cy - pt, c.cx + ps, c.cy - pt, c.cx + ps, c.cy + pt, c.cx - ps, c.cy + pt, pCol);
+                DrawQuad(pRenderer, c.cx - pt, c.cy - ps, c.cx + pt, c.cy - ps, c.cx + pt, c.cy + ps, c.cx - pt, c.cy + ps, pCol);
+            }
+            else
+            {
+                std::string l1, l2;
+                if (szSkill)
+                    SplitSkillLines(szSkill, l1, l2);
+                else
+                    l1 = "#" + std::to_string(nSkillId);
+                if (l2.empty())
+                {
+                    DrawCenteredText(pRenderer, c.cx, c.cy - c.r * 0.06f, l1.c_str(), txtScale * 0.68f, 252, 238, 198, 250);
+                }
+                else
+                {
+                    DrawCenteredText(pRenderer, c.cx, c.cy - c.r * 0.22f, l1.c_str(), txtScale * 0.62f, 252, 238, 198, 250);
+                    DrawCenteredText(pRenderer, c.cx, c.cy + c.r * 0.12f, l2.c_str(), txtScale * 0.62f, 252, 238, 198, 250);
+                }
+            }
+            DrawCenteredText(pRenderer, c.cx, c.cy + c.r * 0.56f, c.szLabel, txtScale * 0.52f, 200, 172, 112, 215);
         }
         else
         {
-            DrawCenteredText(pRenderer, c.cx, c.cy, c.szLabel, txtScale * (c.eKind == ButtonKind::Attack ? 1.15f : 0.9f), 245, 232, 198, 240);
+            DrawCenteredText(pRenderer, c.cx, c.cy, c.szLabel, txtScale * 0.65f, 245, 232, 198, 240);
         }
     }
 
-    // 3. Top-right utility pills
+    // 3. Top-right utility / panel action pills
     for (const auto& r : t.aRects)
     {
         const bool active = IsButtonHeld(t, r.eKind, r.nIndex)
             || (r.eKind == ButtonKind::UtilAlt && t.bAltToggle)
-            || (r.eKind == ButtonKind::UtilRmbToggle && t.bRmbMode);
-        SDL_SetRenderDrawColor(pRenderer, active ? 130 : 28, active ? 92 : 24, active ? 32 : 20, active ? 220 : 165);
+            || (r.eKind == ButtonKind::PanelModeTap && t.nPanelMouseMode == TOUCH_MOUSE_LEFT)
+            || (r.eKind == ButtonKind::PanelModeUse && t.nPanelMouseMode == TOUCH_MOUSE_RIGHT)
+            || (r.eKind == ButtonKind::PanelModeLook && t.nPanelMouseMode == TOUCH_MOUSE_HOVER);
+
+        SDL_SetRenderDrawColor(pRenderer, active ? 138 : 22, active ? 96 : 19, active ? 32 : 16, active ? 235 : 190);
         SDL_RenderFillRect(pRenderer, &r.rect);
-        SDL_SetRenderDrawColor(pRenderer, active ? 245 : 195, active ? 205 : 160, active ? 110 : 90, 220);
+        SDL_SetRenderDrawColor(pRenderer, active ? 252 : 200, active ? 212 : 164, active ? 114 : 92, 235);
         SDL_RenderRect(pRenderer, &r.rect);
-        DrawCenteredText(pRenderer, r.rect.x + r.rect.w * 0.5f, r.rect.y + r.rect.h * 0.5f, r.szLabel, txtScale * 0.85f, 245, 232, 198, 240);
+        DrawCenteredText(pRenderer, r.rect.x + r.rect.w * 0.5f, r.rect.y + r.rect.h * 0.5f,
+                         r.szLabel, txtScale * 0.76f, 250, 238, 205, 250);
     }
 
-    // 4. Skill Assignment Picker Modal
+    // 4. Multi-slot Skill Assignment Sheet modal
     if (t.bPickerOpen)
     {
-        SDL_SetRenderDrawColor(pRenderer, 0, 0, 0, 160);
+        SDL_SetRenderDrawColor(pRenderer, 0, 0, 0, 175);
         SDL_FRect full = { 0, 0, t.fScreenW, t.fScreenH };
         SDL_RenderFillRect(pRenderer, &full);
 
-        SDL_SetRenderDrawColor(pRenderer, 22, 19, 16, 242);
+        SDL_SetRenderDrawColor(pRenderer, 18, 15, 13, 246);
         SDL_RenderFillRect(pRenderer, &t.tPickerPanel);
-        SDL_SetRenderDrawColor(pRenderer, 205, 168, 92, 240);
+        SDL_SetRenderDrawColor(pRenderer, 212, 174, 96, 245);
         SDL_RenderRect(pRenderer, &t.tPickerPanel);
 
-        char szTitle[64];
-        SDL_snprintf(szTitle, sizeof(szTitle), "Assign Skill to Quick Slot F%d", t.nPickerSlot + 1);
-        DrawCenteredText(pRenderer, t.tPickerPanel.x + t.tPickerPanel.w * 0.5f, t.tPickerPanel.y + 22.0f, szTitle, txtScale * 1.05f, 245, 215, 130, 255);
+        DrawCenteredText(pRenderer, t.tPickerPanel.x + t.tPickerPanel.w * 0.5f,
+                         t.tPickerPanel.y + (t.aPickerTabs[0].y - t.tPickerPanel.y) * 0.5f,
+                         "ASSIGN QUICK SKILLS", txtScale * 0.92f, 250, 218, 132, 255);
+
+        // 4 Slot Tabs (F1..F4)
+        for (int i = 0; i < 4; ++i)
+        {
+            const bool cur = (i == t.nPickerSlot);
+            const char* szBound = SkillNameById(t, t.aHotkeySkills[i]);
+            char szTab[32];
+            SDL_snprintf(szTab, sizeof(szTab), "F%d: %s", i + 1, szBound ? szBound : "(empty)");
+            szTab[16] = '\0';
+            SDL_SetRenderDrawColor(pRenderer, cur ? 128 : 34, cur ? 88 : 30, cur ? 30 : 26, 235);
+            SDL_RenderFillRect(pRenderer, &t.aPickerTabs[i]);
+            SDL_SetRenderDrawColor(pRenderer, cur ? 252 : 140, cur ? 212 : 116, cur ? 114 : 74, 235);
+            SDL_RenderRect(pRenderer, &t.aPickerTabs[i]);
+            DrawCenteredText(pRenderer, t.aPickerTabs[i].x + t.aPickerTabs[i].w * 0.5f,
+                             t.aPickerTabs[i].y + t.aPickerTabs[i].h * 0.5f,
+                             szTab, txtScale * 0.68f, 250, 238, 206, 255);
+        }
 
         if (t.aPickerItems.empty())
         {
-            DrawCenteredText(pRenderer, t.tPickerPanel.x + t.tPickerPanel.w * 0.5f, t.tPickerPanel.y + t.tPickerPanel.h * 0.5f,
-                             "No learnt active skills yet", txtScale, 200, 190, 175, 230);
+            DrawCenteredText(pRenderer, t.tPickerPanel.x + t.tPickerPanel.w * 0.5f,
+                             t.tPickerPanel.y + t.tPickerPanel.h * 0.55f,
+                             "No learnt active skills yet", txtScale * 0.85f, 210, 198, 180, 235);
         }
         else
         {
@@ -896,28 +1063,31 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
             for (const auto& item : t.aPickerItems)
             {
                 const bool sel = (item.nSkillId == nBound);
-                SDL_SetRenderDrawColor(pRenderer, sel ? 110 : 42, sel ? 78 : 36, sel ? 28 : 30, 230);
+                SDL_SetRenderDrawColor(pRenderer, sel ? 118 : 36, sel ? 82 : 31, sel ? 28 : 26, 238);
                 SDL_RenderFillRect(pRenderer, &item.rect);
-                SDL_SetRenderDrawColor(pRenderer, sel ? 250 : 150, sel ? 210 : 125, sel ? 110 : 75, 220);
+                SDL_SetRenderDrawColor(pRenderer, sel ? 252 : 152, sel ? 214 : 128, sel ? 116 : 78, 230);
                 SDL_RenderRect(pRenderer, &item.rect);
-                DrawCenteredText(pRenderer, item.rect.x + item.rect.w * 0.5f, item.rect.y + item.rect.h * 0.5f,
-                                 item.szName, txtScale * 0.85f, 245, 235, 210, 255);
+                DrawCenteredText(pRenderer, item.rect.x + item.rect.w * 0.5f,
+                                 item.rect.y + item.rect.h * 0.5f,
+                                 item.szName, txtScale * 0.74f, 250, 240, 212, 255);
             }
         }
 
-        // Clear & Cancel buttons
-        SDL_SetRenderDrawColor(pRenderer, 70, 32, 28, 225);
+        // Clear Slot & Done buttons
+        SDL_SetRenderDrawColor(pRenderer, 86, 30, 26, 235);
         SDL_RenderFillRect(pRenderer, &t.tPickerClear);
-        SDL_SetRenderDrawColor(pRenderer, 190, 110, 90, 220);
+        SDL_SetRenderDrawColor(pRenderer, 205, 115, 92, 235);
         SDL_RenderRect(pRenderer, &t.tPickerClear);
-        DrawCenteredText(pRenderer, t.tPickerClear.x + t.tPickerClear.w * 0.5f, t.tPickerClear.y + t.tPickerClear.h * 0.5f,
-                         "Clear", txtScale * 0.9f, 245, 220, 210, 255);
+        DrawCenteredText(pRenderer, t.tPickerClear.x + t.tPickerClear.w * 0.5f,
+                         t.tPickerClear.y + t.tPickerClear.h * 0.5f,
+                         "CLEAR SLOT", txtScale * 0.76f, 250, 224, 212, 255);
 
-        SDL_SetRenderDrawColor(pRenderer, 48, 44, 40, 225);
-        SDL_RenderFillRect(pRenderer, &t.tPickerCancel);
-        SDL_SetRenderDrawColor(pRenderer, 170, 150, 115, 220);
-        SDL_RenderRect(pRenderer, &t.tPickerCancel);
-        DrawCenteredText(pRenderer, t.tPickerCancel.x + t.tPickerCancel.w * 0.5f, t.tPickerCancel.y + t.tPickerCancel.h * 0.5f,
-                         "Cancel", txtScale * 0.9f, 240, 230, 210, 255);
+        SDL_SetRenderDrawColor(pRenderer, 46, 92, 42, 235);
+        SDL_RenderFillRect(pRenderer, &t.tPickerDone);
+        SDL_SetRenderDrawColor(pRenderer, 145, 215, 128, 235);
+        SDL_RenderRect(pRenderer, &t.tPickerDone);
+        DrawCenteredText(pRenderer, t.tPickerDone.x + t.tPickerDone.w * 0.5f,
+                         t.tPickerDone.y + t.tPickerDone.h * 0.5f,
+                         "DONE", txtScale * 0.80f, 240, 255, 232, 255);
     }
 }

@@ -238,8 +238,8 @@ void Pump()
         case SDL_EVENT_FINGER_MOTION:
         case SDL_EVENT_FINGER_UP:
         {
-            int nMx = 0, nMy = 0, bRight = 0;
-            if (IBLIS_TouchHandleEvent(&e, &nMx, &nMy, &bRight))
+            int nMx = 0, nMy = 0, nAction = 0;
+            if (IBLIS_TouchHandleEvent(&e, &nMx, &nMy, &nAction))
                 break;
             {
                 std::lock_guard<std::mutex> tGuard(gLock);
@@ -247,6 +247,12 @@ void Pump()
             }
             if (!p)
                 break;
+            if (nAction == 2)   // LOOK (hover-only): move cursor to inspect tooltips without clicking
+            {
+                Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
+                break;
+            }
+            const bool bRight = (nAction == 1);
             if (e.type == SDL_EVENT_FINGER_DOWN)
             {
                 Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
