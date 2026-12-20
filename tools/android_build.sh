@@ -36,7 +36,7 @@ mkdir -p "$OBJ"
 
 # ARM64 Android flags: -fPIC (required for Android shared libraries), Microsoft extensions, 2-byte wchar_t,
 # 32-bit D2_LONG, hidden visibility so game symbols stay inside libmain.so.
-COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fPIC -fdata-sections
+COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fPIC -fdata-sections -fsigned-char
         -fms-extensions -fdeclspec -fshort-wchar -w
         "-DD2_SIZE_T=unsigned long" "-DD2_INTPTR=long long" "-DD2_UINTPTR=unsigned long long"
         "-DD2_LONGPTR=long long" "-DD2_ULONGPTR=unsigned long long" -DD2_MEM_LAYOUT_CHECK_FAIL=1
@@ -90,7 +90,7 @@ TOOLS=()
 
 echo "compiling Win32 + platform layer for Android arm64-v8a..."
 for f in "$LINUX"/win32/*.cpp "${PLATFORM[@]}"; do
-  "$CXX" -std=c++17 -c -O1 -fPIC -fshort-wchar -I"$LINUX/include" -I"$SDL3/include" -o "$OBJ/w_$(basename "${f%.cpp}").o" "$f"
+  "$CXX" -std=c++17 -c -O1 -fPIC -fsigned-char -fshort-wchar -I"$LINUX/include" -I"$SDL3/include" -o "$OBJ/w_$(basename "${f%.cpp}").o" "$f"
 done
 
 # Run linux_link.py for ARM64 Android
