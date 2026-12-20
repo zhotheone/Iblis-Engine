@@ -307,6 +307,11 @@ struct Mod
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
     bool bShowLevelInfo = false;
+    bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
+    bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
+    bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
+    bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
+    bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
     std::shared_ptr<LootData> pLootFilter;   // "lootFilter": D2R's loot filter categories (IBLIS_LootFilterShows)
@@ -1182,6 +1187,22 @@ void ReadManifest(Mod& tMod)
         if (pInfo->eType != Json::Bool)
             Fail("The mod \"" + tMod.sId + "\": \"showLevelInfo\" in manifest.json is true or false.");
         tMod.bShowLevelInfo = pInfo->bValue;
+    }
+    struct { const char* szKey; bool* pField; } aGameplayFlags[] = {
+        { "quickCast", &tMod.bQuickCast },
+        { "autoGold", &tMod.bAutoGold },
+        { "showItemsToggle", &tMod.bShowItemsToggle },
+        { "autosave", &tMod.bAutosave },
+        { "offlineContent", &tMod.bOfflineContent },
+    };
+    for (const auto& tFlag : aGameplayFlags)
+    {
+        if (const Json* pVal = tManifest.Get(tFlag.szKey))
+        {
+            if (pVal->eType != Json::Bool)
+                Fail("The mod \"" + tMod.sId + "\": \"" + tFlag.szKey + "\" in manifest.json is true or false.");
+            *tFlag.pField = pVal->bValue;
+        }
     }
     if (const Json* pTerror = tManifest.Get("terrorZones"))
     {
@@ -3523,13 +3544,12 @@ extern "C" int IBLIS_ModAdvStashCube(int* pX, int* pY)
 }
 
 // A negative count hides the automap details. Zero is a valid unmodded game.
+extern "C" int IBLIS_GameplayOptionValue(int nOption);
 extern "C" int IBLIS_LevelInfoModCount()
 {
-    static const bool enabled = HasFlag("levelinfo");
-    const auto& mods = State().aMods;
-    if (!enabled && std::none_of(mods.begin(), mods.end(), [](const auto& mod) { return mod->bShowLevelInfo; }))
+    if (!IBLIS_GameplayOptionValue(5))
         return -1;
-    return (int)mods.size();
+    return (int)State().aMods.size();
 }
 
 // Whether a mod in the profile asks, with its manifest's "showItemLevel" (nWhich 0) or "showMaxSockets" (1), for the
@@ -5486,30 +5506,194 @@ extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault)
     return aValues[(size_t)nRecord];
 }
 
+namespace
+{
+enum GameplayOptionId
+{
+    kOptQuickCast = 0,
+    kOptAutoGold = 1,
+    kOptShowItemsToggle = 2,
+    kOptAutosave = 3,
+    kOptOfflineContent = 4,
+    kOptLevelInfo = 5,
+    kOptLanguage = 6,   // 0 = Auto, 1 = English, 2 = Ukrainian
+    kOptCount = 7
+};
+
+struct GameplaySettings
+{
+    bool bLoaded = false;
+    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1 };
+};
+
+GameplaySettings& GetGameplaySettings()
+{
+    static GameplaySettings sSettings;
+    if (sSettings.bLoaded)
+        return sSettings;
+    sSettings.bLoaded = true;
+
+    const std::string sPath = ExeFolder() + "IblisSettings.json";
+    HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return sSettings;
+    std::string sText;
+    char aBuf[4096];
+    DWORD nRead = 0;
+    while (sText.size() < 65536 && ReadFile(hFile, aBuf, sizeof(aBuf), &nRead, nullptr) && nRead)
+        sText.append(aBuf, nRead);
+    CloseHandle(hFile);
+
+    Json tJson;
+    JsonReader tReader(sText);
+    if (!tReader.Read(tJson) || tJson.eType != Json::Object)
+        return sSettings;
+
+    static const char* const kBoolKeys[6] = {
+        "quickCast", "autoGold", "showItemsToggle", "autosave", "offlineContent", "levelInfo"
+    };
+    for (int i = 0; i < 6; ++i)
+    {
+        if (const Json* p = tJson.Get(kBoolKeys[i]))
+        {
+            if (p->eType == Json::Bool)
+                sSettings.aVal[i] = p->bValue ? 1 : 0;
+        }
+    }
+    if (const Json* pLang = tJson.Get("language"))
+    {
+        if (pLang->eType == Json::String)
+        {
+            if (!_stricmp(pLang->sValue.c_str(), "english"))
+                sSettings.aVal[kOptLanguage] = 1;
+            else if (!_stricmp(pLang->sValue.c_str(), "ukrainian"))
+                sSettings.aVal[kOptLanguage] = 2;
+            else
+                sSettings.aVal[kOptLanguage] = 0;
+        }
+    }
+    return sSettings;
+}
+
+void SaveGameplaySettings()
+{
+    const GameplaySettings& tS = GetGameplaySettings();
+    static const char* const kBoolKeys[6] = {
+        "quickCast", "autoGold", "showItemsToggle", "autosave", "offlineContent", "levelInfo"
+    };
+    static const char* const kLangNames[3] = { "auto", "english", "ukrainian" };
+
+    std::string sOut = "{\n";
+    for (int i = 0; i < 6; ++i)
+    {
+        const int v = IBLIS_GameplayOptionValue(i);
+        sOut += "  \"";
+        sOut += kBoolKeys[i];
+        sOut += "\": ";
+        sOut += (v ? "true" : "false");
+        sOut += ",\n";
+    }
+    const int nLang = IBLIS_GameplayOptionValue(kOptLanguage);
+    sOut += "  \"language\": \"";
+    sOut += kLangNames[(nLang >= 0 && nLang < 3) ? nLang : 0];
+    sOut += "\"\n}\n";
+
+    const std::string sPath = ExeFolder() + "IblisSettings.json";
+    HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        DWORD nWritten = 0;
+        WriteFile(hFile, sOut.data(), (DWORD)sOut.size(), &nWritten, nullptr);
+        CloseHandle(hFile);
+    }
+}
+
+bool ModDefaultForOption(int nOption)
+{
+    for (const auto& pMod : State().aMods)
+    {
+        switch (nOption)
+        {
+        case kOptQuickCast: if (pMod->bQuickCast) return true; break;
+        case kOptAutoGold: if (pMod->bAutoGold) return true; break;
+        case kOptShowItemsToggle: if (pMod->bShowItemsToggle) return true; break;
+        case kOptAutosave: if (pMod->bAutosave) return true; break;
+        case kOptOfflineContent: if (pMod->bOfflineContent) return true; break;
+        case kOptLevelInfo: if (pMod->bShowLevelInfo) return true; break;
+        default: break;
+        }
+    }
+    return false;
+}
+}
+
+extern "C" int IBLIS_GameplayOptionValue(int nOption)
+{
+    if (nOption < 0 || nOption >= kOptCount)
+        return 0;
+    const GameplaySettings& tS = GetGameplaySettings();
+    if (nOption == kOptLanguage)
+    {
+        if (tS.aVal[kOptLanguage] >= 0)
+            return tS.aVal[kOptLanguage];
+        if (HasFlag("english"))
+            return 1;
+        if (HasFlag("ukrainian"))
+            return 2;
+        return 0;
+    }
+    if (tS.aVal[nOption] >= 0)
+        return tS.aVal[nOption];
+    static const char* const kFlags[6] = {
+        "quickcast", "autogold", "showitemstoggle", "autosave", "offlinecontent", "levelinfo"
+    };
+    if (HasFlag(kFlags[nOption]))
+        return 1;
+    return ModDefaultForOption(nOption) ? 1 : 0;
+}
+
+extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue)
+{
+    if (nOption < 0 || nOption >= kOptCount)
+        return;
+    GameplaySettings& tS = GetGameplaySettings();
+    if (nOption == kOptLanguage)
+        tS.aVal[nOption] = (nValue >= 0 && nValue <= 2) ? nValue : 0;
+    else
+        tS.aVal[nOption] = nValue ? 1 : 0;
+    SaveGameplaySettings();
+}
+
+extern "C" int IBLIS_QuickCastEnabled()
+{
+    return IBLIS_GameplayOptionValue(kOptQuickCast);
+}
+
+extern "C" int IBLIS_AutoGoldEnabled()
+{
+    return IBLIS_GameplayOptionValue(kOptAutoGold);
+}
+
 extern "C" int IBLIS_AutosaveEnabled()
 {
-    static const bool enabled = HasFlag("autosave");
-    return enabled;
+    return IBLIS_GameplayOptionValue(kOptAutosave);
 }
 
 extern "C" int IBLIS_OfflineContentEnabled()
 {
-    static const bool enabled = HasFlag("offlinecontent");
-    return enabled;
+    return IBLIS_GameplayOptionValue(kOptOfflineContent);
 }
 
 extern "C" int IBLIS_ForceEnglish()
 {
-    static const bool enabled = HasFlag("english");
-    return enabled;
+    return IBLIS_GameplayOptionValue(kOptLanguage) == 1;
 }
 
 // -showitemstoggle: D2R's "Item Name Display: Toggle", the Show Items key turning the ground labels on and off
-// (D2Client CMDTBL_HotkeyUiVarOff, engine/patches/0221). Read once.
+// (D2Client CMDTBL_HotkeyUiVarOff, engine/patches/0221).
 extern "C" int IBLIS_ShowItemsToggle()
 {
-    static const int bToggle = HasFlag("showitemstoggle") ? 1 : 0;
-    return bToggle;
+    return IBLIS_GameplayOptionValue(kOptShowItemsToggle);
 }
 
 // D2R's text columns the engine keeps beside a table, by record, as kIntColumns (engine/patches/0225): monpet.txt's
@@ -7109,7 +7293,7 @@ const ModStrings& Strings()
         for (const std::string& sFile : aFiles)
         {
             const bool ukrainian = sFile == "strings\\uk.json";
-            if (ukrainian && (IBLIS_ForceEnglish() || !HasFlag("ukrainian")))
+            if (ukrainian && IBLIS_GameplayOptionValue(kOptLanguage) != 2)
                 continue;
             std::string sText = ReadModFile(*pMod, sFile);
             if (sText.compare(0, 3, "\xEF\xBB\xBF") == 0)
