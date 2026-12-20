@@ -9,17 +9,16 @@
      IBLIS_ChrEdge(nLeft, nTop, nRight, nBottom, bLit ? IBLIS_CHR_GOLD : IBLIS_CHR_DIM);
  }
  
-@@ -3734,6 +3734,15 @@
+@@ -3734,6 +3734,14 @@
      IBLIS_ChrDraw(wszText, nCentre - IBLIS_ChrWidth(wszText) / 2, nY, nColor);
  }
  
 +// Vanilla MediumButtonBlank draws dark burned text directly on the stone face, shifted when pressed (D2WinButton.cpp).
++void __fastcall D2Win_10118_DrawBlendedText(const Unicode* wszText, int nX, int nY, int nColor, int bCentered, int eDrawMode);
 +static void IBLIS_ChrButtonText(const Unicode* wszText, int nCentre, int nY, int bPressed)
 +{
-+    Unicode wszCase[256];
-+    const Unicode* pText = IBLIS_ChrCase(wszText, wszCase, 256);
-+    const int nX = nCentre - D2Win_10121_GetTextWidth(pText) / 2 - (bPressed ? 2 : 0);
-+    D2Win_10118_DrawBlendedText(pText, nX, nY + (bPressed ? 2 : 0), 0, 0, 4);
++    const int nX = nCentre - D2Win_10121_GetTextWidth(wszText) / 2 - (bPressed ? 2 : 0);
++    D2Win_10118_DrawBlendedText(wszText, nX, nY + (bPressed ? 2 : 0), 0, 0, 4);
 +}
 +
  // Text cut to nWidth, with ".." where it was cut (a long set's name on its category).
