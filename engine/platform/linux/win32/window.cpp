@@ -42,6 +42,9 @@ std::vector<WindowClass> gaClasses;
 std::vector<Window*> gaWindows;
 std::deque<MSG> gaQueue;
 int gnCursorCount = 0;                 // ShowCursor's display count
+LONG gnVirtualCursorX = 0;             // Virtual cursor pos for touch / Android SetCursorPos
+LONG gnVirtualCursorY = 0;
+bool gbHasVirtualCursor = false;
 
 Window* Find(HWND h)
 {
@@ -97,7 +100,8 @@ int VirtualKey(SDL_Scancode n)
     {
     case SDL_SCANCODE_0: return '0';
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return 0x0D;
-    case SDL_SCANCODE_ESCAPE: return 0x1B;
+    case SDL_SCANCODE_ESCAPE:
+    case SDL_SCANCODE_AC_BACK: return 0x1B;
     case SDL_SCANCODE_BACKSPACE: return 0x08;
     case SDL_SCANCODE_TAB: return 0x09;
     case SDL_SCANCODE_SPACE: return 0x20;
@@ -247,16 +251,51 @@ void Pump()
             }
             if (!p)
                 break;
+            // Keep virtual cursor in sync so GetCursorPos / SendInput click at the exact touched/hovered spot
+            {
+                POINT tSc = { nMx, nMy };
+                ClientToScreen((HWND)p, &tSc);
+                gnVirtualCursorX = tSc.x;
+                gnVirtualCursorY = tSc.y;
+                gbHasVirtualCursor = true;
+            }
             if (nAction == 2)   // LOOK (hover-only): move cursor to inspect tooltips without clicking
             {
                 Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
                 break;
             }
+            if (nAction == 3)   // Synthetic complete LMB tap-click (e.g. quick tap in left thumbstick zone)
+            {
+                Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
+                Post((HWND)p, WM_LBUTTONDOWN, MouseFlags() | MK_LBUTTON, MAKELPARAM(nMx, nMy));
+                Post((HWND)p, WM_LBUTTONUP, MouseFlags(), MAKELPARAM(nMx, nMy));
+                break;
+            }
             const bool bRight = (nAction == 1);
             if (e.type == SDL_EVENT_FINGER_DOWN)
             {
+                static Uint64 snLastTapMs = 0;
+                static int snLastTapX = 0, snLastTapY = 0;
+                UINT nDownMsg = bRight ? WM_RBUTTONDOWN : WM_LBUTTONDOWN;
+                if (!bRight)
+                {
+                    const Uint64 nNow = SDL_GetTicks();
+                    const int dx = nMx - snLastTapX;
+                    const int dy = nMy - snLastTapY;
+                    if ((p->nClassStyle & CS_DBLCLKS) && (nNow - snLastTapMs) <= 380 && (dx * dx + dy * dy) <= 44 * 44)
+                    {
+                        nDownMsg = WM_LBUTTONDBLCLK;
+                        snLastTapMs = 0;
+                    }
+                    else
+                    {
+                        snLastTapMs = nNow;
+                        snLastTapX = nMx;
+                        snLastTapY = nMy;
+                    }
+                }
                 Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
-                Post((HWND)p, bRight ? WM_RBUTTONDOWN : WM_LBUTTONDOWN, MouseFlags() | (bRight ? MK_RBUTTON : MK_LBUTTON), MAKELPARAM(nMx, nMy));
+                Post((HWND)p, nDownMsg, MouseFlags() | (bRight ? MK_RBUTTON : MK_LBUTTON), MAKELPARAM(nMx, nMy));
             }
             else if (e.type == SDL_EVENT_FINGER_MOTION)
             {
@@ -271,7 +310,10 @@ void Pump()
         }
         case SDL_EVENT_MOUSE_MOTION:
             if ((p = FindSdl(e.motion.windowID)))
+            {
+                gbHasVirtualCursor = false;
                 Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM((int)e.motion.x, (int)e.motion.y));
+            }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -715,6 +757,12 @@ int ShowCursor(BOOL bShow)
 
 BOOL GetCursorPos(POINT* pPoint)
 {
+    if (gbHasVirtualCursor)
+    {
+        pPoint->x = gnVirtualCursorX;
+        pPoint->y = gnVirtualCursorY;
+        return TRUE;
+    }
     float x = 0, y = 0;
     if (SDL_WasInit(SDL_INIT_VIDEO))
         SDL_GetGlobalMouseState(&x, &y);
@@ -725,8 +773,19 @@ BOOL GetCursorPos(POINT* pPoint)
 
 BOOL SetCursorPos(int x, int y)
 {
+    gnVirtualCursorX = x;
+    gnVirtualCursorY = y;
+    gbHasVirtualCursor = true;
     if (SDL_WasInit(SDL_INIT_VIDEO))
+    {
         SDL_WarpMouseGlobal((float)x, (float)y);
+        if (HWND h = GetActiveWindow())
+        {
+            POINT tPt = { x, y };
+            ScreenToClient(h, &tPt);
+            Post(h, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(tPt.x, tPt.y));
+        }
+    }
     return TRUE;
 }
 

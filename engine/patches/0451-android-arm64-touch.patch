@@ -16,26 +16,192 @@ diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
      __builtin_va_start(iblis_args, szFormat);
      _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
 diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
---- a/Source/D2Client/UNIT/Player.cpp	2026-12-20 17:12:42.016083107 +0000
-+++ b/Source/D2Client/UNIT/Player.cpp	2026-12-20 15:45:03.981046744 +0000
-@@ -3182,6 +3182,71 @@
+--- a/Source/D2Client/UNIT/Player.cpp
++++ b/Source/D2Client/UNIT/Player.cpp
+@@ -2869,7 +2869,7 @@
+ // quests, waypoints, party, trade, messages, stash, cube, help and the hireling; or an item is on the cursor.
+ static int PLAYER_IblisPadPanelOpen(D2UnitStrc* pPlayer)
+ {
+-    static const unsigned char kPanels[] = { 1, 2, 3, 4, 5, 8, 9, 0x0B, 0x0C, 0x0E, 0x0F, 0x11, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1F, 0x21 };
++    static const unsigned char kPanels[] = { 1, 2, 3, 4, 5, 8, 9, 0x0B, 0x0C, 0x0E, 0x0F, 0x11, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1F, 0x21, 0x24 };
+     for (int i = 0; i < (int)(sizeof(kPanels) / sizeof(kPanels[0])); ++i)
+     {
+         if (GAME_GetUIVarState(kPanels[i]))
+@@ -3028,6 +3028,8 @@
+     return tBest.pUnit;
+ }
+ 
++static int gbIblisTouchStandStill = 0;
++
+ // A press of the mouse button nButton (0 left, 1 right) at the target, or, without one, at a point ahead of the player.
+ static void PLAYER_IblisPadPress(D2UnitStrc* pPlayer, D2UnitStrc* pTarget, int nButton, int nCommand)
+ {
+@@ -3045,7 +3047,10 @@
+         nY += (int)(gfIblisPadFaceY * 30);
+         SELECT_RefreshHoverUnit(0);
+     }
+-    PLAYER_PlayerCommand(nButton ? 3 + nCommand : nCommand, nX, nY, GAME_GetClickFlags());
++    int nFlags = GAME_GetClickFlags();
++    if (gbIblisTouchStandStill && (!pTarget || (pTarget->dwUnitType != UNIT_OBJECT && pTarget->dwUnitType != UNIT_ITEM && (pTarget->dwUnitType != UNIT_MONSTER || CUNIT_IsHostileTo(pPlayer, pTarget)))))
++        nFlags |= 4;
++    PLAYER_PlayerCommand(nButton ? 3 + nCommand : nCommand, nX, nY, nFlags);
+ }
+ 
+ // A hotkey's skill cast at once at what it aims at (PLAYER_IblisPadSkillAim) toward the stick, then the skill its mouse
+@@ -3182,6 +3187,263 @@
                            gnScreenWidth, gnScreenHeight);
  }
  
 +#include "D2Skills.h"
 +#include "D2Records.h"
 +
++enum
++{
++    IBLIS_TOUCH_PANEL_GRID        = 1 << 0,
++    IBLIS_TOUCH_PANEL_NPC_MENU    = 1 << 1,
++    IBLIS_TOUCH_PANEL_SKILL_TREE  = 1 << 2,
++    IBLIS_TOUCH_PANEL_STAT_SCREEN = 1 << 3,
++    IBLIS_TOUCH_PANEL_ESC_MENU    = 1 << 4,
++    IBLIS_TOUCH_PANEL_CHAT_BOX    = 1 << 5,
++    IBLIS_TOUCH_PANEL_CURSOR_ITEM = 1 << 6,
++    IBLIS_TOUCH_PANEL_IN_TOWN     = 1 << 7,
++    IBLIS_TOUCH_PANEL_NEW_STATS   = 1 << 8,
++    IBLIS_TOUCH_PANEL_NEW_SKILLS  = 1 << 9,
++};
++
++struct IblisTouchSync
++{
++    int bPanelOpen;
++    unsigned int nPanelFlags;
++    int aHotkeySkills[8];
++    int nLeftSkillId;
++    int nRightSkillId;
++    int aBeltType[4];
++    int aBeltCount[4];
++    int nInteractKind;
++    char szInteractName[32];
++    const int* pSkillIds;
++    const char (*pSkillNames)[32];
++    int nSkillCount;
++    int nBindSlotOut;
++    int nBindSkillIdOut;
++    int bInteractOut;
++    int bStandStillOut;
++};
++
 +extern "C" int IBLIS_TouchEnabled();
-+extern "C" void IBLIS_TouchSyncGameState(int bPanelOpen, const int aHotkeySkills[4],
-+                                         const int* pSkillIds, const char (*pSkillNames)[32], int nSkillCount,
-+                                         int* pBindSlotOut, int* pBindSkillIdOut);
++extern "C" void IBLIS_TouchSyncGameState(IblisTouchSync* pSync);
 +D2SkillDescTxt* __fastcall TEXT_GetSkillDescTxtRecord(int nSkillId); // 0x004A89D0
 +const Unicode* __fastcall D2LANG_GetStringFromTblIndex(unsigned short nIndex); // 0x00524A30
 +
-+static void PLAYER_IblisTouchSync(D2UnitStrc* pPlayer, int bPanel)
++static void PLAYER_IblisCopyWStr(char* pDst, int nMax, const unsigned short* pSrc)
 +{
++    int j = 0;
++    if (pSrc)
++    {
++        while (j < nMax - 1 && pSrc[j])
++        {
++            unsigned short ch = pSrc[j];
++            pDst[j] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
++            ++j;
++        }
++    }
++    pDst[j] = 0;
++}
++
++static D2UnitStrc* PLAYER_IblisTouchFindInteract(D2UnitStrc* pPlayer, int* pOutKind, char* pOutName, int nNameMax)
++{
++    if (pOutKind) *pOutKind = 0;
++    if (pOutName && nNameMax > 0) pOutName[0] = 0;
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++    if (!pRoom)
++        return 0;
++    const int nPlayerX = CLIENTS_GetUnitX(pPlayer);
++    const int nPlayerY = CLIENTS_GetUnitY(pPlayer);
++    float fWorldX = gfIblisPadFaceX / 2 + gfIblisPadFaceY;
++    float fWorldY = gfIblisPadFaceY - gfIblisPadFaceX / 2;
++    const float fLen = (float)sqrt(fWorldX * fWorldX + fWorldY * fWorldY);
++    if (fLen > 0.001f) { fWorldX /= fLen; fWorldY /= fLen; }
++
++    IblisPadTarget tBest = { 0, 0.0f };
++    int nBestKind = 0;
++    D2ActiveRoomStrc** ppRooms = 0;
++    int nRooms = 0;
++    DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++    for (int r = 0; r < nRooms; ++r)
++    {
++        int nCount = 0;
++        for (D2UnitStrc* pUnit = ppRooms[r]->pUnitFirst; pUnit && nCount < 4000; pUnit = pUnit->ptRoomNext, ++nCount)
++        {
++            if (pUnit == pPlayer || !CUNIT_IsUnitSelectable(pUnit, 0, 0, 0))
++                continue;
++            const float fDX = (float)(CLIENTS_GetUnitX(pUnit) - nPlayerX);
++            const float fDY = (float)(CLIENTS_GetUnitY(pUnit) - nPlayerY);
++            const float fDist = (float)sqrt(fDX * fDX + fDY * fDY);
++            D2UnitStrc* pPrev = tBest.pUnit;
++            if (pUnit->dwUnitType == UNIT_MONSTER && !CUNIT_IsDeadOrDying(pUnit) && !CUNIT_IsHostileTo(pPlayer, pUnit))
++            {
++                D2MonStatsTxt* pMon = DATATBLS_GetMonStatsTxtRecord(pUnit->dwClassId);
++                if (pMon && (pMon->nMonStatsFlags[1] & gdwBitMasks[1]))
++                {
++                    PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.5f, 360.0f, 0.85f);
++                    if (tBest.pUnit != pPrev) nBestKind = 1;
++                }
++            }
++            else if (pUnit->dwUnitType == UNIT_OBJECT)
++            {
++                PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.5f, 360.0f, 0.90f);
++                if (tBest.pUnit != pPrev) nBestKind = 2;
++            }
++            else if (pUnit->dwUnitType == UNIT_ITEM && pUnit->dwAnimMode == IBLIS_PAD_ITEM_ONGROUND)
++            {
++                PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.0f, 360.0f, 0.95f);
++                if (tBest.pUnit != pPrev) nBestKind = 3;
++            }
++        }
++    }
++    if (!tBest.pUnit)
++        return 0;
++    if (pOutKind) *pOutKind = nBestKind;
++    if (pOutName && nNameMax > 0)
++    {
++        if (nBestKind == 1)
++        {
++            D2MonStatsTxt* pMon = DATATBLS_GetMonStatsTxtRecord(tBest.pUnit->dwClassId);
++            if (pMon)
++                PLAYER_IblisCopyWStr(pOutName, nNameMax, (const unsigned short*)D2LANG_GetStringFromTblIndex(pMon->wNameStr));
++        }
++        else if (nBestKind == 2)
++        {
++            D2ObjectsTxt* pObj = DATATBLS_GetObjectsTxtRecord(tBest.pUnit->dwClassId);
++            if (pObj)
++            {
++                if (pObj->wszName[0])
++                    PLAYER_IblisCopyWStr(pOutName, nNameMax, pObj->wszName);
++                else
++                {
++                    int j = 0;
++                    while (j < nNameMax - 1 && pObj->szName[j]) { pOutName[j] = pObj->szName[j]; ++j; }
++                    pOutName[j] = 0;
++                }
++            }
++        }
++        else if (nBestKind == 3)
++        {
++            D2ItemsTxt* pIt = DATATBLS_GetItemsTxtRecord(tBest.pUnit->dwClassId);
++            if (pIt)
++                PLAYER_IblisCopyWStr(pOutName, nNameMax, (const unsigned short*)D2LANG_GetStringFromTblIndex(pIt->wNameStr));
++        }
++    }
++    return tBest.pUnit;
++}
++
++static int PLAYER_IblisTouchSync(D2UnitStrc* pPlayer, int bPanel, D2UnitStrc** ppInteractOut)
++{
++    if (ppInteractOut) *ppInteractOut = 0;
 +    if (!IBLIS_TouchEnabled())
-+        return;
++        return 0;
++
 +    int aIds[64];
 +    char aNames[64][32];
 +    int nCount = 0;
@@ -59,45 +225,143 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
 +            aNames[nCount][0] = 0;
 +            D2SkillDescTxt* pDesc = TEXT_GetSkillDescTxtRecord(nId);
 +            if (pDesc)
-+            {
-+                const unsigned short* pStr = (const unsigned short*)D2LANG_GetStringFromTblIndex(pDesc->wStrName);
-+                if (pStr)
-+                {
-+                    int j = 0;
-+                    while (j < 31 && pStr[j])
-+                    {
-+                        unsigned short ch = pStr[j];
-+                        aNames[nCount][j] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
-+                        ++j;
-+                    }
-+                    aNames[nCount][j] = 0;
-+                }
-+            }
++                PLAYER_IblisCopyWStr(aNames[nCount], 32, (const unsigned short*)D2LANG_GetStringFromTblIndex(pDesc->wStrName));
 +            ++nCount;
 +        }
 +    }
-+    int nBindSlot = -1;
-+    int nBindSkill = -1;
-+    IBLIS_TouchSyncGameState(bPanel, gaHotkeySkills, aIds, aNames, nCount, &nBindSlot, &nBindSkill);
-+    if (nBindSlot >= 0 && nBindSlot < 4)
++
++    IblisTouchSync tSync;
++    __builtin_memset(&tSync, 0, sizeof(tSync));
++    tSync.bPanelOpen = bPanel;
++    if (GAME_GetUIVarState(0x01) || GAME_GetUIVarState(0x0C) || GAME_GetUIVarState(0x17)
++        || GAME_GetUIVarState(0x19) || GAME_GetUIVarState(0x1A) || GAME_GetUIVarState(0x24))
++        tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_GRID;
++    if (GAME_GetUIVarState(0x08)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NPC_MENU;
++    if (GAME_GetUIVarState(0x04)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_SKILL_TREE;
++    if (GAME_GetUIVarState(0x02)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_STAT_SCREEN;
++    if (GAME_GetUIVarState(0x09)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_ESC_MENU;
++    if (GAME_GetUIVarState(0x05)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_CHAT_BOX;
++    if (pPlayer->pInventory && INVENTORY_GetCursorItem(pPlayer->pInventory))
++        tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_CURSOR_ITEM;
++    if (D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer))
++        if (DUNGEON_IsRoomInTown(pRoom))
++            tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_IN_TOWN;
++    if (GAME_GetUIVarState(0x06)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NEW_STATS;
++    if (GAME_GetUIVarState(0x07)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NEW_SKILLS;
++
++    for (int i = 0; i < 8; ++i)
++        tSync.aHotkeySkills[i] = gaHotkeySkills[i];
++    D2SkillStrc* pLeft = UNITS_GetLeftSkill(pPlayer);
++    D2SkillStrc* pRight = UNITS_GetRightSkill(pPlayer);
++    tSync.nLeftSkillId = pLeft ? SKILLS_GetSkillIdFromSkill(pLeft, __FILE__, __LINE__) : -1;
++    tSync.nRightSkillId = pRight ? SKILLS_GetSkillIdFromSkill(pRight, __FILE__, __LINE__) : -1;
++
++    if (pPlayer->pInventory)
 +    {
-+        gaHotkeySkills[nBindSlot] = nBindSkill;
-+        gaHotkeyOwners[nBindSlot] = -1;
-+        gaHotkeyLeft[nBindSlot] = 0;
++        for (int col = 0; col < 4; ++col)
++        {
++            int nColCount = 0;
++            int nColType = 0;
++            for (int row = 0; row < 4; ++row)
++            {
++                D2UnitStrc* pBeltItem = INVENTORY_GetItemFromBeltSlot(pPlayer->pInventory, col + row * 4);
++                if (!pBeltItem)
++                    continue;
++                ++nColCount;
++                if (row == 0)
++                {
++                    const int nType = ITEMS_GetItemType(pBeltItem);
++                    if (nType == 76) nColType = 1;       // HP
++                    else if (nType == 77) nColType = 2;  // MP
++                    else if (nType == 78) nColType = 3;  // Rejuv
++                    else if (nType == 79) nColType = 4;  // Stamina
++                    else if (nType == 80) nColType = 5;  // Antidote
++                    else if (nType == 81) nColType = 6;  // Thawing
++                    else if (nType == 22) nColType = 7;  // Scroll
++                    else nColType = 8;
++                }
++            }
++            tSync.aBeltType[col] = nColType;
++            tSync.aBeltCount[col] = nColCount;
++        }
 +    }
++
++    D2UnitStrc* pInteract = bPanel ? 0 : PLAYER_IblisTouchFindInteract(pPlayer, &tSync.nInteractKind, tSync.szInteractName, 32);
++    if (ppInteractOut) *ppInteractOut = pInteract;
++
++    tSync.pSkillIds = aIds;
++    tSync.pSkillNames = aNames;
++    tSync.nSkillCount = nCount;
++    tSync.nBindSlotOut = -1;
++    tSync.nBindSkillIdOut = -1;
++    tSync.bInteractOut = 0;
++    tSync.bStandStillOut = 0;
++
++    IBLIS_TouchSyncGameState(&tSync);
++
++    if (tSync.nBindSlotOut >= 0 && tSync.nBindSlotOut < 8)
++    {
++        gaHotkeySkills[tSync.nBindSlotOut] = tSync.nBindSkillIdOut;
++        gaHotkeyOwners[tSync.nBindSlotOut] = -1;
++        gaHotkeyLeft[tSync.nBindSlotOut] = 0;
++    }
++    gbIblisTouchStandStill = tSync.bStandStillOut ? 1 : 0;
++    return tSync.bInteractOut;
 +}
 +
  extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
  void __cdecl PLAYER_IblisControllerUpdate()
  {
-@@ -3213,6 +3278,7 @@
+@@ -3213,6 +3475,8 @@
          gbIblisPadCursor = !gbIblisPadCursor;
  
      const int bPanel = PLAYER_IblisPadPanelOpen(pPlayer);
-+    PLAYER_IblisTouchSync(pPlayer, bPanel);
++    D2UnitStrc* pTouchInteract = 0;
++    const int bDoTouchInteract = PLAYER_IblisTouchSync(pPlayer, bPanel, &pTouchInteract);
      if (bPanel || gbIblisPadCursor)
      {
          PLAYER_IblisPadStopWalking();
+@@ -3292,16 +3556,36 @@
+         s_bIblisPadHover = 0;
+     }
+ 
+-    // the skill slots: X, Y, LB, RB are F1 to F4, with RT F5 to F8
++    // Dedicated touch contextual interact (NPC / Object / Ground Item — never swings at enemies)
++    if (bDoTouchInteract && pTouchInteract)
++    {
++        PLAYER_IblisPadStopWalking();
++        PLAYER_IblisPadReleaseHeld(pPlayer);
++        PLAYER_ClearCommandPending();
++        PLAYER_IblisPadPress(pPlayer, pTouchInteract, 0, 0);
++        PLAYER_ClearCommandPending();
++        PLAYER_IblisPadPress(pPlayer, pTouchInteract, 0, 2);
++        return;
++    }
++
++    // the skill slots: X, Y, LB, RB are F1 to F4, with RT F5 to F8 (tap immediately, hold to repeat-cast)
++    static unsigned int s_nIblisPadLastSlotCast = 0;
+     static const unsigned int kSlots[4] = { IBLIS_PAD_X, IBLIS_PAD_Y, IBLIS_PAD_LB, IBLIS_PAD_RB };
+     for (int i = 0; i < 4; ++i)
+     {
+-        if (tPad.nPressed & kSlots[i])
++        const int bJustPressed = (tPad.nPressed & kSlots[i]) != 0;
++        const int bHeldRepeat = (tPad.nButtons & kSlots[i]) && (nIblisPadNow - s_nIblisPadLastSlotCast >= 220);
++        if (bJustPressed || bHeldRepeat)
+         {
++            const int nSlot = i + ((tPad.nButtons & IBLIS_PAD_RT) ? 4 : 0);
++            if (!bJustPressed && (nSlot < 0 || nSlot >= 16 || gaHotkeySkills[nSlot] < 0))
++                continue;
+             PLAYER_IblisPadStopWalking();
+             PLAYER_IblisPadReleaseHeld(pPlayer);
+-            PLAYER_IblisPadHotkey(pPlayer, i + ((tPad.nButtons & IBLIS_PAD_RT) ? 4 : 0));
+-            IBLIS_PadRumble(0.25f, 0.2f, 100);   // D2R's DefaultSkillUseRumble
++            PLAYER_IblisPadHotkey(pPlayer, nSlot);
++            s_nIblisPadLastSlotCast = nIblisPadNow;
++            if (bJustPressed)
++                IBLIS_PadRumble(0.25f, 0.2f, 100);   // D2R's DefaultSkillUseRumble
+             return;
+         }
+     }
 diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
 --- a/Source/D2Gfx/SRC/Window.cpp	2026-12-20 17:12:41.570505110 +0000
 +++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:43:44.265041356 +0000
