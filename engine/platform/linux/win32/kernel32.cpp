@@ -701,7 +701,9 @@ BOOL GetDiskFreeSpaceA(LPCSTR szRoot, LPDWORD pSectorsPerCluster, LPDWORD pBytes
                        LPDWORD pTotalClusters)
 {
     struct statvfs t;
-    if (statvfs(szRoot ? ToUnix(szRoot).c_str() : ".", &t) != 0)
+    const char* szData = getenv("IBLIS_DATA_DIR");
+    const std::string sPath = (szData && *szData) ? std::string(szData) : (szRoot ? ToUnix(szRoot) : std::string("."));
+    if (statvfs(sPath.c_str(), &t) != 0 && statvfs(".", &t) != 0)
         return FALSE;
     const unsigned long long nFree = (unsigned long long)t.f_bavail * t.f_frsize;
     const unsigned long long nTotal = (unsigned long long)t.f_blocks * t.f_frsize;

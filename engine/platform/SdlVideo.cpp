@@ -638,6 +638,7 @@ static void DrawCursorLayer()
 
 extern "C" void IBLIS_SDL_PresentScene()
 {
+    SDL_SetRenderDrawColor(gpRenderer, 0, 0, 0, 255);
     SDL_RenderClear(gpRenderer);
     SDL_RenderTexture(gpRenderer, gpScene, nullptr, &gtSceneRect);
     if (gpHud)
