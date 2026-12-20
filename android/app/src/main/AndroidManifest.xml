@@ -17,6 +17,7 @@
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true"
+        android:allowNativeHeapPointerTagging="false"
         android:theme="@style/IblisTheme">
 
         <activity

@@ -425,7 +425,9 @@ HWND CreateWindowExA(DWORD nExStyle, LPCSTR szClass, LPCSTR szTitle, DWORD nStyl
     }
     if (x >= 0 && y >= 0 && x != (int)0x80000000)
         SDL_SetWindowPosition(p->pSdl, x, y);
+#ifndef __ANDROID__
     SDL_StartTextInput(p->pSdl);
+#endif
     {
         std::lock_guard<std::mutex> tGuard(gLock);
         gaWindows.push_back(p);
