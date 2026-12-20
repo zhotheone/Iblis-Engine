@@ -181,11 +181,29 @@ extern "C" int IBLIS_SDL_GetDesktopSize(int* pWidth, int* pHeight)   // the game
 {
     if (!SDL_WasInit(SDL_INIT_VIDEO) && !SDL_InitSubSystem(SDL_INIT_VIDEO))
         return 0;
+#ifdef __ANDROID__
+    if (gpRenderer)
+    {
+        int rw = 0, rh = 0;
+        if (SDL_GetRenderOutputSize(gpRenderer, &rw, &rh) && rw > 0 && rh > 0)
+        {
+            if (rw < rh) { int tmp = rw; rw = rh; rh = tmp; }
+            *pWidth = rw;
+            *pHeight = rh;
+            return 1;
+        }
+    }
+#endif
     const SDL_DisplayMode* pMode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
     if (!pMode)
         return 0;
-    *pWidth = pMode->w;
-    *pHeight = pMode->h;
+    int w = pMode->w;
+    int h = pMode->h;
+#ifdef __ANDROID__
+    if (w < h) { int tmp = w; w = h; h = tmp; }
+#endif
+    *pWidth = w;
+    *pHeight = h;
     return 1;
 }
 

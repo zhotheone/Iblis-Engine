@@ -19,6 +19,9 @@
 
 extern "C" const char* IBLIS_CommandLine();   // Settings.cpp
 extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pButtons);   // TouchControls.cpp
+#ifdef __ANDROID__
+extern "C" SDL_Window* IblisWin_MainSdlWindow();
+#endif
 
 // What the client reads each frame. Buttons are bits of IblisPadButton; nPressed and nReleased hold the changes since
 // the last poll. Sticks are -1..1 after the dead zone (y down), triggers 0..1.
@@ -570,6 +573,24 @@ extern "C" void IBLIS_PadSetMenuEscape(int bAllowed)
 
 extern "C" void IBLIS_PadMenuUpdate(int bEditFocus)
 {
+#ifdef __ANDROID__
+    // Automatically open/close Android's native soft keyboard when a D2Win edit box gains or loses focus.
+    static int sbAndroidTextInput = 0;
+    if (bEditFocus && !sbAndroidTextInput)
+    {
+        if (SDL_Window* pWin = IblisWin_MainSdlWindow())
+        {
+            SDL_StartTextInput(pWin);
+            sbAndroidTextInput = 1;
+        }
+    }
+    else if (!bEditFocus && sbAndroidTextInput)
+    {
+        if (SDL_Window* pWin = IblisWin_MainSdlWindow())
+            SDL_StopTextInput(pWin);
+        sbAndroidTextInput = 0;
+    }
+#endif
     IblisPad tPad;
     if (!IBLIS_PadEnabled() || !IBLIS_PadPoll(&tPad))
         return;

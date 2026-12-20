@@ -24,6 +24,9 @@
 
 extern "C" const char* IBLIS_CommandLine();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
+#ifdef __ANDROID__
+extern "C" SDL_Window* IblisWin_MainSdlWindow();
+#endif
 
 // Must match IblisPadButton in Gamepad.cpp
 enum TouchPadButton : unsigned int
@@ -67,6 +70,7 @@ enum class ButtonKind
     UtilAlt,
     UtilEsc,
     UtilRmbToggle,
+    UtilKeyboard,
 };
 
 struct CircleBtn
@@ -226,7 +230,10 @@ void RebuildLayout(TouchState& t)
 
     if (!t.bInGame)
     {
-        // Main menu / character select: no HUD clutter; pure direct touch
+        // Main menu / character select: pure direct touch + a small KBD toggle pill in top-right for text fields
+#ifdef __ANDROID__
+        AddPill(ButtonKind::UtilKeyboard, "KBD", 1.15f);
+#endif
         return;
     }
 
@@ -683,6 +690,17 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
                     IBLIS_PadKey(0x09 /* VK_TAB */, 1);
                     IBLIS_PadKey(0x09 /* VK_TAB */, 0);
                     break;
+                case ButtonKind::UtilKeyboard:
+#ifdef __ANDROID__
+                    if (SDL_Window* pWin = IblisWin_MainSdlWindow())
+                    {
+                        if (SDL_TextInputActive(pWin))
+                            SDL_StopTextInput(pWin);
+                        else
+                            SDL_StartTextInput(pWin);
+                    }
+#endif
+                    break;
                 default:
                     t.nPulseButtons |= ButtonToPadBit(r.eKind, r.nIndex);
                     break;
@@ -753,7 +771,24 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
     RebuildLayout(t);
 
     if (!t.bInGame)
+    {
+        // Still render the small KBD pill on menus/character creation on Android
+        if (!t.aRects.empty())
+        {
+            SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
+            const float unit = std::min(t.fScreenW, t.fScreenH);
+            const float txtScale = std::clamp(unit / 520.0f, 1.0f, 2.2f);
+            for (const auto& r : t.aRects)
+            {
+                SDL_SetRenderDrawColor(pRenderer, 28, 24, 20, 175);
+                SDL_RenderFillRect(pRenderer, &r.rect);
+                SDL_SetRenderDrawColor(pRenderer, 195, 160, 90, 220);
+                SDL_RenderRect(pRenderer, &r.rect);
+                DrawCenteredText(pRenderer, r.rect.x + r.rect.w * 0.5f, r.rect.y + r.rect.h * 0.5f, r.szLabel, txtScale * 0.85f, 245, 232, 198, 240);
+            }
+        }
         return;
+    }
 
     SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
 

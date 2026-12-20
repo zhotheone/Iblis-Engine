@@ -375,6 +375,12 @@ SDL_Window* IblisWin_SdlWindow(HWND h)
     return p ? p->pSdl : nullptr;
 }
 
+SDL_Window* IblisWin_MainSdlWindow()
+{
+    std::lock_guard<std::mutex> tGuard(gLock);
+    return gaWindows.empty() ? nullptr : gaWindows.back()->pSdl;
+}
+
 ATOM RegisterClassA(const WNDCLASSA* p)
 {
     std::lock_guard<std::mutex> tGuard(gLock);
@@ -416,16 +422,20 @@ HWND CreateWindowExA(DWORD nExStyle, LPCSTR szClass, LPCSTR szTitle, DWORD nStyl
     p->nStyle = nStyle;
     p->nExStyle = nExStyle;
     const int w = nWidth > 0 ? nWidth : 800, h = nHeight > 0 ? nHeight : 600;
+#ifdef __ANDROID__
+    p->pSdl = SDL_CreateWindow(szTitle ? szTitle : "", w, h, SDL_WINDOW_FULLSCREEN);
+#else
     p->pSdl = SDL_CreateWindow(szTitle ? szTitle : "", w, h, SDL_WINDOW_HIDDEN | ((nStyle & WS_POPUP) ? SDL_WINDOW_BORDERLESS : 0));
+#endif
     if (!p->pSdl)
     {
         delete p;
         SetError(ERROR_NOT_SUPPORTED);
         return nullptr;
     }
+#ifndef __ANDROID__
     if (x >= 0 && y >= 0 && x != (int)0x80000000)
         SDL_SetWindowPosition(p->pSdl, x, y);
-#ifndef __ANDROID__
     SDL_StartTextInput(p->pSdl);
 #endif
     {
@@ -551,10 +561,12 @@ BOOL SetWindowPos(HWND h, HWND, int x, int y, int w, int nHeight, UINT nFlags)
     Window* p = Find(h);
     if (!p)
         return FALSE;
+#ifndef __ANDROID__
     if (!(nFlags & 0x0002))   // SWP_NOMOVE
         SDL_SetWindowPosition(p->pSdl, x, y);
     if (!(nFlags & 0x0001) && w > 0 && nHeight > 0)   // SWP_NOSIZE
         SDL_SetWindowSize(p->pSdl, w, nHeight);
+#endif
     if (nFlags & 0x0040)   // SWP_SHOWWINDOW
         SDL_ShowWindow(p->pSdl);
     if (nFlags & 0x0080)   // SWP_HIDEWINDOW
