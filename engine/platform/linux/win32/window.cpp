@@ -9,6 +9,8 @@
 
 #include <SDL3/SDL.h>
 
+extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, int* pOutMouseY, int* pOutRightButton);
+
 #include <deque>
 #include <mutex>
 #include <string>
@@ -232,6 +234,35 @@ void Pump()
         Window* p = nullptr;
         switch (e.type)
         {
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        {
+            int nMx = 0, nMy = 0, bRight = 0;
+            if (IBLIS_TouchHandleEvent(&e, &nMx, &nMy, &bRight))
+                break;
+            {
+                std::lock_guard<std::mutex> tGuard(gLock);
+                p = gaWindows.empty() ? nullptr : gaWindows.back();
+            }
+            if (!p)
+                break;
+            if (e.type == SDL_EVENT_FINGER_DOWN)
+            {
+                Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
+                Post((HWND)p, bRight ? WM_RBUTTONDOWN : WM_LBUTTONDOWN, MouseFlags() | (bRight ? MK_RBUTTON : MK_LBUTTON), MAKELPARAM(nMx, nMy));
+            }
+            else if (e.type == SDL_EVENT_FINGER_MOTION)
+            {
+                Post((HWND)p, WM_MOUSEMOVE, MouseFlags() | (bRight ? MK_RBUTTON : MK_LBUTTON), MAKELPARAM(nMx, nMy));
+            }
+            else
+            {
+                Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM(nMx, nMy));
+                Post((HWND)p, bRight ? WM_RBUTTONUP : WM_LBUTTONUP, MouseFlags(), MAKELPARAM(nMx, nMy));
+            }
+            break;
+        }
         case SDL_EVENT_MOUSE_MOTION:
             if ((p = FindSdl(e.motion.windowID)))
                 Post((HWND)p, WM_MOUSEMOVE, MouseFlags(), MAKELPARAM((int)e.motion.x, (int)e.motion.y));

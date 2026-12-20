@@ -18,6 +18,7 @@
 #include <cstdlib>
 
 extern "C" const char* IBLIS_CommandLine();   // Settings.cpp
+extern "C" int IBLIS_TouchPollPad(float* pLeftX, float* pLeftY, unsigned int* pButtons);   // TouchControls.cpp
 
 // What the client reads each frame. Buttons are bits of IblisPadButton; nPressed and nReleased hold the changes since
 // the last poll. Sticks are -1..1 after the dead zone (y down), triggers 0..1.
@@ -240,34 +241,51 @@ extern "C" int IBLIS_PadPoll(IblisPad* pPad)
         }
     }
     SDL_Gamepad* p = tState.pPad;
-    if (!p)
+    float fTouchX = 0.0f, fTouchY = 0.0f;
+    unsigned int nTouchButtons = 0;
+    const int bTouch = IBLIS_TouchPollPad(&fTouchX, &fTouchY, &nTouchButtons);
+    if (!p && !bTouch)
         return 0;
 
     pPad->bConnected = 1;
-    Stick(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY), pPad->fLeftX, pPad->fLeftY);
-    Stick(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTY), pPad->fRightX, pPad->fRightY);
-    pPad->fLeftTrigger = std::max(0, static_cast<int>(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER))) / 32767.0f;
-    pPad->fRightTrigger = std::max(0, static_cast<int>(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))) / 32767.0f;
-
-    static const struct { SDL_GamepadButton eButton; unsigned int nBit; } kButtons[] = {
-        { SDL_GAMEPAD_BUTTON_SOUTH, IBLIS_PAD_A }, { SDL_GAMEPAD_BUTTON_EAST, IBLIS_PAD_B },
-        { SDL_GAMEPAD_BUTTON_WEST, IBLIS_PAD_X }, { SDL_GAMEPAD_BUTTON_NORTH, IBLIS_PAD_Y },
-        { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, IBLIS_PAD_LB }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, IBLIS_PAD_RB },
-        { SDL_GAMEPAD_BUTTON_BACK, IBLIS_PAD_BACK }, { SDL_GAMEPAD_BUTTON_START, IBLIS_PAD_START },
-        { SDL_GAMEPAD_BUTTON_LEFT_STICK, IBLIS_PAD_LSTICK }, { SDL_GAMEPAD_BUTTON_RIGHT_STICK, IBLIS_PAD_RSTICK },
-        { SDL_GAMEPAD_BUTTON_DPAD_UP, IBLIS_PAD_UP }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, IBLIS_PAD_DOWN },
-        { SDL_GAMEPAD_BUTTON_DPAD_LEFT, IBLIS_PAD_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, IBLIS_PAD_RIGHT },
-    };
     unsigned int nButtons = 0;
-    for (const auto& t : kButtons)
+    if (p)
     {
-        if (SDL_GetGamepadButton(p, t.eButton))
-            nButtons |= t.nBit;
+        Stick(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY), pPad->fLeftX, pPad->fLeftY);
+        Stick(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTY), pPad->fRightX, pPad->fRightY);
+        pPad->fLeftTrigger = std::max(0, static_cast<int>(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER))) / 32767.0f;
+        pPad->fRightTrigger = std::max(0, static_cast<int>(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))) / 32767.0f;
+
+        static const struct { SDL_GamepadButton eButton; unsigned int nBit; } kButtons[] = {
+            { SDL_GAMEPAD_BUTTON_SOUTH, IBLIS_PAD_A }, { SDL_GAMEPAD_BUTTON_EAST, IBLIS_PAD_B },
+            { SDL_GAMEPAD_BUTTON_WEST, IBLIS_PAD_X }, { SDL_GAMEPAD_BUTTON_NORTH, IBLIS_PAD_Y },
+            { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, IBLIS_PAD_LB }, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, IBLIS_PAD_RB },
+            { SDL_GAMEPAD_BUTTON_BACK, IBLIS_PAD_BACK }, { SDL_GAMEPAD_BUTTON_START, IBLIS_PAD_START },
+            { SDL_GAMEPAD_BUTTON_LEFT_STICK, IBLIS_PAD_LSTICK }, { SDL_GAMEPAD_BUTTON_RIGHT_STICK, IBLIS_PAD_RSTICK },
+            { SDL_GAMEPAD_BUTTON_DPAD_UP, IBLIS_PAD_UP }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, IBLIS_PAD_DOWN },
+            { SDL_GAMEPAD_BUTTON_DPAD_LEFT, IBLIS_PAD_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, IBLIS_PAD_RIGHT },
+        };
+        for (const auto& t : kButtons)
+        {
+            if (SDL_GetGamepadButton(p, t.eButton))
+                nButtons |= t.nBit;
+        }
+        if (pPad->fLeftTrigger > 0.5f)
+            nButtons |= IBLIS_PAD_LT;
+        if (pPad->fRightTrigger > 0.5f)
+            nButtons |= IBLIS_PAD_RT;
     }
-    if (pPad->fLeftTrigger > 0.5f)
-        nButtons |= IBLIS_PAD_LT;
-    if (pPad->fRightTrigger > 0.5f)
-        nButtons |= IBLIS_PAD_RT;
+    if (bTouch)
+    {
+        if (fTouchX != 0.0f || fTouchY != 0.0f)
+        {
+            pPad->fLeftX = fTouchX;
+            pPad->fLeftY = fTouchY;
+        }
+        nButtons |= nTouchButtons;
+        if (nTouchButtons & IBLIS_PAD_LT)
+            pPad->fLeftTrigger = 1.0f;
+    }
     pPad->nButtons = nButtons;
     pPad->nPressed = nButtons & ~tState.nButtons;
     pPad->nReleased = tState.nButtons & ~nButtons;

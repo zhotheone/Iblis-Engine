@@ -235,11 +235,19 @@ UINT_PTR SHAppBarMessage(DWORD, void*) { return 0; }
 // $XDG_DATA_HOME/IblisEngine (~/.local/share/IblisEngine); the game adds "Diablo II" to it
 HRESULT SHGetKnownFolderPath(const void*, DWORD, HANDLE, WCHAR** ppPath)
 {
-    const char* pData = getenv("XDG_DATA_HOME");
-    const char* pHome = getenv("HOME");
-    std::string s = pData && *pData ? std::string(pData) : std::string(pHome && *pHome ? pHome : "/tmp") + "/.local/share";
-    mkdir(s.c_str(), 0755);
-    s += "/IblisEngine";
+    std::string s;
+    if (const char* pAndroid = getenv("IBLIS_DATA_DIR"); pAndroid && *pAndroid)
+    {
+        s = pAndroid;
+    }
+    else
+    {
+        const char* pData = getenv("XDG_DATA_HOME");
+        const char* pHome = getenv("HOME");
+        s = pData && *pData ? std::string(pData) : std::string(pHome && *pHome ? pHome : "/tmp") + "/.local/share";
+        mkdir(s.c_str(), 0755);
+        s += "/IblisEngine";
+    }
     mkdir(s.c_str(), 0755);
     const std::u16string w = Widen(ToWindows(s).c_str());
     WCHAR* p = (WCHAR*)malloc((w.size() + 1) * sizeof(WCHAR));
@@ -250,6 +258,12 @@ HRESULT SHGetKnownFolderPath(const void*, DWORD, HANDLE, WCHAR** ppPath)
 
 HRESULT SHGetFolderPathA(HWND, int nFolder, HANDLE, DWORD, LPSTR szPath)
 {
+    if (const char* pAndroid = getenv("IBLIS_DATA_DIR"); pAndroid && *pAndroid)
+    {
+        mkdir(pAndroid, 0755);
+        snprintf(szPath, MAX_PATH, "%s", ToWindows(pAndroid).c_str());
+        return 0;
+    }
     const char* pHome = getenv("HOME");
     std::string s = pHome && *pHome ? pHome : "/tmp";
     switch (nFolder & 0xFF)

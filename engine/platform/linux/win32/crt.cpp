@@ -224,6 +224,8 @@ extern "C" {
 // ---- printf -----------------------------------------------------------------------------------------------------------
 
 int IblisCrt_vsprintf(char* szDest, const char* szFormat, va_list args) { return CopyOut(Format(szFormat, args), szDest, 0, false); }
+int IblisCrt_vsprintf_ptr(char* szDest, const char* szFormat, va_list* pArgs) { return CopyOut(Format(szFormat, *pArgs), szDest, 0, false); }
+int IblisCrt_vsnprintf_ptr(char* szDest, size_t nCount, const char* szFormat, va_list* pArgs) { return CopyOut(Format(szFormat, *pArgs), szDest, nCount, true); }
 
 int IblisCrt_sprintf(char* szDest, const char* szFormat, ...)
 {

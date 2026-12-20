@@ -22,6 +22,7 @@
 #include <vector>
 
 extern "C" const char* IBLIS_CommandLine();
+extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer);
 
 namespace
 {
@@ -625,8 +626,11 @@ extern "C" void IBLIS_SDL_PresentScene()
         SDL_RenderTexture(gpRenderer, gpHud, nullptr, &gtFrameRect);
     if (gnCursorOwner)
         DrawCursorLayer();
+    IBLIS_TouchRender(gpRenderer);
     SDL_RenderPresent(gpRenderer);
+#ifndef __ANDROID__
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+#endif
 }
 
 // The frame: nWidth x nHeight palette indexes, rows packed; pColors: 256 entries of blue, green, red, unused

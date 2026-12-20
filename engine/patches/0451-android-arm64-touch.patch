@@ -1,0 +1,142 @@
+diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
+--- a/Source/D2BNClient/BnDownload.cpp	2026-12-20 15:49:23.744307476 +0000
++++ b/Source/D2BNClient/BnDownload.cpp	2026-12-20 15:45:37.497031246 +0000
+@@ -574,7 +574,12 @@
+ {
+     char szBuffer[0x200];
+     gtBnLogLock.Enter();
+-#ifdef __linux__   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
++#ifdef __aarch64__
++    __builtin_va_list iblis_args;
++    __builtin_va_start(iblis_args, szFormat);
++    IblisCrt_vsnprintf_ptr(szBuffer, sizeof(szBuffer), szFormat, &iblis_args);
++    __builtin_va_end(iblis_args);
++#elif defined(__linux__)   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
+     __builtin_va_list iblis_args;
+     __builtin_va_start(iblis_args, szFormat);
+     _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
+diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
+--- a/Source/D2Client/UNIT/Player.cpp	2026-12-20 15:49:27.015232310 +0000
++++ b/Source/D2Client/UNIT/Player.cpp	2026-12-20 15:45:03.981046744 +0000
+@@ -3182,6 +3182,71 @@
+                           gnScreenWidth, gnScreenHeight);
+ }
+ 
++#include "D2Skills.h"
++#include "D2Records.h"
++
++extern "C" int IBLIS_TouchEnabled();
++extern "C" void IBLIS_TouchSyncGameState(int bPanelOpen, const int aHotkeySkills[4],
++                                         const int* pSkillIds, const char (*pSkillNames)[32], int nSkillCount,
++                                         int* pBindSlotOut, int* pBindSkillIdOut);
++D2SkillDescTxt* __fastcall TEXT_GetSkillDescTxtRecord(int nSkillId); // 0x004A89D0
++const Unicode* __fastcall D2LANG_GetStringFromTblIndex(unsigned short nIndex); // 0x00524A30
++
++static void PLAYER_IblisTouchSync(D2UnitStrc* pPlayer, int bPanel)
++{
++    if (!IBLIS_TouchEnabled())
++        return;
++    int aIds[64];
++    char aNames[64][32];
++    int nCount = 0;
++    D2SkillListStrc* pList = pPlayer->pSkills;
++    if (pList)
++    {
++        for (D2SkillStrc* pSkill = pList->pFirstSkill; pSkill && nCount < 64; pSkill = pSkill->pNextSkill)
++        {
++            const D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecordFromSkill(pSkill);
++            if (!pTxt || (pTxt->nFlags[0] & gdwBitMasks[4]))   // skip passive skills
++                continue;
++            if (SKILLS_GetSkillLevel(pPlayer, pSkill, 1) <= 0)
++                continue;
++            const int nId = pTxt->nSkillId;
++            int bDup = 0;
++            for (int k = 0; k < nCount; ++k)
++                if (aIds[k] == nId) { bDup = 1; break; }
++            if (bDup)
++                continue;
++            aIds[nCount] = nId;
++            aNames[nCount][0] = 0;
++            D2SkillDescTxt* pDesc = TEXT_GetSkillDescTxtRecord(nId);
++            if (pDesc)
++            {
++                const unsigned short* pStr = (const unsigned short*)D2LANG_GetStringFromTblIndex(pDesc->wStrName);
++                if (pStr)
++                {
++                    int j = 0;
++                    while (j < 31 && pStr[j])
++                    {
++                        unsigned short ch = pStr[j];
++                        aNames[nCount][j] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
++                        ++j;
++                    }
++                    aNames[nCount][j] = 0;
++                }
++            }
++            ++nCount;
++        }
++    }
++    int nBindSlot = -1;
++    int nBindSkill = -1;
++    IBLIS_TouchSyncGameState(bPanel, gaHotkeySkills, aIds, aNames, nCount, &nBindSlot, &nBindSkill);
++    if (nBindSlot >= 0 && nBindSlot < 4)
++    {
++        gaHotkeySkills[nBindSlot] = nBindSkill;
++        gaHotkeyOwners[nBindSlot] = -1;
++        gaHotkeyLeft[nBindSlot] = 0;
++    }
++}
++
+ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
+ void __cdecl PLAYER_IblisControllerUpdate()
+ {
+@@ -3213,6 +3278,7 @@
+         gbIblisPadCursor = !gbIblisPadCursor;
+ 
+     const int bPanel = PLAYER_IblisPadPanelOpen(pPlayer);
++    PLAYER_IblisTouchSync(pPlayer, bPanel);
+     if (bPanel || gbIblisPadCursor)
+     {
+         PLAYER_IblisPadStopWalking();
+diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
+--- a/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:49:26.812843508 +0000
++++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:43:44.265041356 +0000
+@@ -2057,7 +2057,9 @@
+     va_list va;
+ 
+     va_start(va, szFormat);
+-#ifdef __linux__   // Linux build: the va_list state as the interface's char* (docs/LINUX.md)
++#ifdef __aarch64__
++    return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)&va);
++#elif defined(__linux__)   // Linux build: the va_list state as the interface's char* (docs/LINUX.md)
+     return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)va);
+ #else
+     return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
+diff -ruN a/Source/Storm/SOURCE/SERR.CPP b/Source/Storm/SOURCE/SERR.CPP
+--- a/Source/Storm/SOURCE/SERR.CPP	2026-12-20 15:49:22.457728527 +0000
++++ b/Source/Storm/SOURCE/SERR.CPP	2026-12-20 15:45:37.677031191 +0000
+@@ -489,7 +489,12 @@
+ int __cdecl SErrDisplayErrorFmt(int code, const char* file, int line, int recoverable, int exitCode, const char* format, ...)
+ {
+     char buffer[0x400];
+-#ifdef __linux__   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
++#ifdef __aarch64__
++    va_list args;
++    __builtin_va_start(args, format);
++    IblisCrt_vsprintf_ptr(buffer, format, &args);
++    __builtin_va_end(args);
++#elif defined(__linux__)   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
+     va_list args;
+     __builtin_va_start(args, format);
+     vsprintf(buffer, format, (char*)args);
+@@ -560,7 +565,9 @@
+     char szText[0x400];
+     va_list args;
+     va_start(args, szFormat);
+-#ifdef __linux__   // Linux build: vsprintf takes the va_list state's pointer (docs/LINUX.md)
++#ifdef __aarch64__
++    IblisCrt_vsprintf_ptr(szText, szFormat, &args);
++#elif defined(__linux__)   // Linux build: vsprintf takes the va_list state's pointer (docs/LINUX.md)
+     vsprintf(szText, szFormat, (char*)args);
+ #else
+     vsprintf(szText, szFormat, args);

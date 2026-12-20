@@ -1233,7 +1233,9 @@ BOOL CreateProcessA(LPCSTR szApplication, LPSTR szCommandLine, void*, void*, BOO
     if (nPid == 0)
     {
         // Only async-signal-safe calls here: every file but the standard ones and the pipe closes on exec
+#ifdef SYS_close_range
         if (syscall(SYS_close_range, 3u, ~0u, 4u /* CLOSE_RANGE_CLOEXEC */) != 0)
+#endif
             for (int i = 3; i < 4096; ++i)
                 if (i != aPipe[1])
                     fcntl(i, F_SETFD, FD_CLOEXEC);
@@ -1363,12 +1365,21 @@ DWORD GetModuleFileNameA(HMODULE hModule, LPSTR szName, DWORD nSize)
 {
     if (hModule && hModule != (HMODULE)&gszExeBase)
         return 0;
-    char a[PATH_MAX];
-    const ssize_t n = readlink("/proc/self/exe", a, sizeof(a) - 1);
-    if (n <= 0)
-        return 0;
-    a[n] = 0;
-    const std::string s = ToWindows(a);
+    std::string sUnix;
+    if (const char* szData = getenv("IBLIS_DATA_DIR"); szData && *szData)
+    {
+        sUnix = std::string(szData) + "/IblisEngine";
+    }
+    else
+    {
+        char a[PATH_MAX];
+        const ssize_t n = readlink("/proc/self/exe", a, sizeof(a) - 1);
+        if (n <= 0)
+            return 0;
+        a[n] = 0;
+        sUnix = a;
+    }
+    const std::string s = ToWindows(sUnix.c_str());
     if (!nSize)
         return 0;
     const size_t nCopy = std::min<size_t>(s.size(), nSize - 1);

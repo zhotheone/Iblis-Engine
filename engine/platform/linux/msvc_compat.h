@@ -5,7 +5,22 @@
 // No C library headers here: like the Windows build, a game file sees only the declarations it makes itself
 // (with its own FILE, va_list, SOCKET ...). The Linux build's Win32 library and the renames below meet them.
 #ifdef __cplusplus
+#ifdef __ANDROID__
+// On Android (libc++), <typeinfo> pulls in <cstdint> and <type_traits> which fail under -fms-compatibility.
+namespace std {
+class type_info {
+public:
+    virtual ~type_info();
+    const char* name() const noexcept { return __type_name; }
+    bool operator==(const type_info& o) const noexcept { return __type_name == o.__type_name; }
+    bool operator!=(const type_info& o) const noexcept { return __type_name != o.__type_name; }
+protected:
+    const char* __type_name;
+};
+}
+#else
 #include <typeinfo>     // typeid
+#endif
 #endif
 
 // Structured exception handling: Linux has none. A __try block runs once (its __leave leaves it), an __except
@@ -65,3 +80,43 @@
 #define vfprintf IblisCrt_vfprintf
 #define vsprintf IblisCrt_vsprintf
 #define wcsrchr IblisCrt_wcsrchr
+
+// ARM64 (aarch64) equivalents for the x86 MSVC intrinsics the game sources call directly (Fog/ErrorManager.cpp,
+// D2Client/UI/automap.cpp, D2CMP/SRC/CelCmp.cpp).
+#ifdef __aarch64__
+#ifdef __cplusplus
+extern "C" {
+#endif
+static inline void __cpuid(int aRegs[4], int nLeaf)
+{
+    aRegs[0] = aRegs[1] = aRegs[2] = aRegs[3] = 0;
+    if (nLeaf == 0)
+    {
+        // "GenuineIntel" (ebx, edx, ecx)
+        aRegs[0] = 1;
+        aRegs[1] = 0x756e6547;
+        aRegs[3] = 0x49656e69;
+        aRegs[2] = 0x6c65746e;
+    }
+    else if (nLeaf == 1)
+    {
+        aRegs[0] = 0x00000600;   // family 6
+        aRegs[3] = (1 << 4) | (1 << 23) | (1 << 25) | (1 << 26);   // TSC, MMX, SSE, SSE2
+    }
+}
+static inline unsigned long long __rdtsc(void)
+{
+    unsigned long long nVal;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(nVal));
+    return nVal;
+}
+static inline void _mm_pause(void)
+{
+    __asm__ volatile("yield" ::: "memory");
+}
+int IblisCrt_vsprintf_ptr(char*, const char*, __builtin_va_list*);
+int IblisCrt_vsnprintf_ptr(char*, unsigned long, const char*, __builtin_va_list*);
+#ifdef __cplusplus
+}
+#endif
+#endif
