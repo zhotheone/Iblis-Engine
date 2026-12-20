@@ -14,9 +14,14 @@ if [ "${SKIP_NATIVE:-0}" != 1 ]; then
   "$ROOT/tools/android_build.sh" "$OUT"
 fi
 
-# Stage arm64-v8a native libraries for Gradle
+# Stage arm64-v8a native libraries for Gradle (strip debug symbols so APK stays small for fast Wi-Fi ADB installs)
 mkdir -p "$OUT/jniLibs/arm64-v8a"
 cp "$OUT/libmain.so" "$OUT/libSDL3.so" "$OUT/libc++_shared.so" "$OUT/jniLibs/arm64-v8a/"
+NDK=${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1)}
+STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+if [ -x "$STRIP" ]; then
+  "$STRIP" --strip-unneeded "$OUT/jniLibs/arm64-v8a/libmain.so" "$OUT/jniLibs/arm64-v8a/libSDL3.so" "$OUT/jniLibs/arm64-v8a/libc++_shared.so"
+fi
 
 # Write local.properties for Gradle
 cat > "$ROOT/android/local.properties" <<EOF
