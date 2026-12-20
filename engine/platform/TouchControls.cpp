@@ -34,6 +34,12 @@
 #include <string>
 #include <vector>
 
+template <typename T>
+static inline T ClampVal(T v, T lo, T hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 extern "C" const char* IBLIS_CommandLine();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
 extern "C" void IBLIS_PadMouseButton(int bRight, int bDown);
@@ -327,16 +333,16 @@ void RebuildLayout(TouchState& t)
     const float w = t.fScreenW;
     const float h = t.fScreenH;
     const float unit = std::min(w, h);
-    const float safeX = std::clamp(w * 0.028f, 20.0f, 76.0f);
-    const float safeTop = std::clamp(h * 0.024f, 14.0f, 34.0f);
-    const float safeBot = std::clamp(h * 0.036f, 20.0f, 44.0f);
+    const float safeX = ClampVal(w * 0.028f, 20.0f, 76.0f);
+    const float safeTop = ClampVal(h * 0.024f, 14.0f, 34.0f);
+    const float safeBot = ClampVal(h * 0.036f, 20.0f, 44.0f);
 
-    t.fStickRadius = std::clamp(unit * 0.140f, 74.0f, 150.0f);
+    t.fStickRadius = ClampVal(unit * 0.140f, 74.0f, 150.0f);
     t.fStickRestX = safeX + t.fStickRadius * 1.12f;
     t.fStickRestY = h - safeBot - t.fStickRadius * 1.05f;
 
     // Generous mobile-friendly top-right pill buttons
-    const float pillH = std::clamp(unit * 0.068f, 42.0f, 74.0f);
+    const float pillH = ClampVal(unit * 0.068f, 42.0f, 74.0f);
     const float pillW = pillH * 1.42f;
     const float gap = pillH * 0.18f;
     float rx = w - safeX;
@@ -374,7 +380,7 @@ void RebuildLayout(TouchState& t)
         // In LOOK (inspect) mode: Precision Action Dock on bottom-right + Cell-Step D-Pad on bottom-left (for grids)
         if (t.nPanelMouseMode == TOUCH_MOUSE_HOVER)
         {
-            const float actR = std::clamp(unit * 0.088f, 48.0f, 94.0f);
+            const float actR = ClampVal(unit * 0.088f, 48.0f, 94.0f);
             const float actX = w - safeX - actR * 1.10f;
             const float actY = h - safeBot - actR * 1.08f;
             t.aCircles.push_back({ ButtonKind::PanelActClick, 0, actX, actY, actR, "CLICK" });
@@ -385,7 +391,7 @@ void RebuildLayout(TouchState& t)
 
             if (t.nPanelFlags & TOUCH_PANEL_GRID)
             {
-                const float dpBtn = std::clamp(unit * 0.080f, 44.0f, 82.0f);
+                const float dpBtn = ClampVal(unit * 0.080f, 44.0f, 82.0f);
                 const float dpGap = dpBtn * 0.14f;
                 const float dpCx = safeX + dpBtn * 1.65f;
                 const float dpCy = h - safeBot - dpBtn * 1.60f;
@@ -424,7 +430,7 @@ void RebuildLayout(TouchState& t)
     }
 
     // Right-side ARPG combat cluster
-    const float atkR = std::clamp(unit * 0.106f, 56.0f, 114.0f);
+    const float atkR = ClampVal(unit * 0.106f, 56.0f, 114.0f);
     const float atkX = w - safeX - atkR * 1.10f;
     const float atkY = h - safeBot - atkR * 1.06f;
     t.aCircles.push_back({ ButtonKind::Attack, 0, atkX, atkY, atkR, "ATK" });
@@ -465,7 +471,7 @@ void RebuildLayout(TouchState& t)
     }
 
     // 4 Live Belt Potion flasks along the bottom, left of the skill arc
-    const float potR = std::clamp(unit * 0.050f, 29.0f, 54.0f);
+    const float potR = ClampVal(unit * 0.050f, 29.0f, 54.0f);
     const float potGap = potR * 2.26f;
     const float potY = h - safeBot - potR * 1.04f;
     const float rightEdgeOfPots = atkX - arcR - qR * 1.12f - potR * 0.55f;
@@ -484,13 +490,13 @@ void RebuildPicker(TouchState& t)
     const float ph = std::min(h * 0.84f, 780.0f);
     t.tPickerPanel = { (w - pw) * 0.5f, (h - ph) * 0.5f, pw, ph };
 
-    const float pad = std::clamp(ph * 0.030f, 14.0f, 26.0f);
-    const float headerH = std::clamp(ph * 0.095f, 46.0f, 66.0f);
-    const float tabH = std::clamp(ph * 0.098f, 46.0f, 66.0f);
-    const float footerH = std::clamp(ph * 0.112f, 54.0f, 74.0f);
+    const float pad = ClampVal(ph * 0.030f, 14.0f, 26.0f);
+    const float headerH = ClampVal(ph * 0.095f, 46.0f, 66.0f);
+    const float tabH = ClampVal(ph * 0.098f, 46.0f, 66.0f);
+    const float footerH = ClampVal(ph * 0.112f, 54.0f, 74.0f);
 
     // Bar toggle button (F1-F4 vs F5-F8) in top-right of modal header
-    const float barBtnW = std::clamp(pw * 0.19f, 130.0f, 210.0f);
+    const float barBtnW = ClampVal(pw * 0.19f, 130.0f, 210.0f);
     const float barBtnH = headerH - 12.0f;
     t.tPickerBarToggle = { t.tPickerPanel.x + pw - pad - barBtnW, t.tPickerPanel.y + 6.0f, barBtnW, barBtnH };
 
@@ -504,8 +510,8 @@ void RebuildPicker(TouchState& t)
     // Footer buttons: CLEAR, PREV, NEXT, DONE
     const float btnH = footerH - 12.0f;
     const float btnY = t.tPickerPanel.y + ph - footerH + 4.0f;
-    const float btnW = std::clamp(pw * 0.20f, 128.0f, 210.0f);
-    const float navW = std::clamp(pw * 0.13f, 92.0f, 140.0f);
+    const float btnW = ClampVal(pw * 0.20f, 128.0f, 210.0f);
+    const float navW = ClampVal(pw * 0.13f, 92.0f, 140.0f);
     t.tPickerClear = { t.tPickerPanel.x + pad, btnY, btnW, btnH };
     t.tPickerDone = { t.tPickerPanel.x + pw - btnW - pad, btnY, btnW, btnH };
     const float midX = t.tPickerPanel.x + pw * 0.5f;
@@ -520,13 +526,13 @@ void RebuildPicker(TouchState& t)
     const float gridH = (btnY - pad * 0.55f) - gridY;
     const float cellGap = 10.0f;
     const float cellW = (gridW - cellGap * (cols - 1)) / cols;
-    const float cellH = std::clamp(gridH / 5.0f - cellGap, 46.0f, 74.0f);
+    const float cellH = ClampVal(gridH / 5.0f - cellGap, 46.0f, 74.0f);
 
     int rows = std::max(1, static_cast<int>((gridH + cellGap) / (cellH + cellGap)));
     int perPage = std::max(1, cols * rows);
     int total = static_cast<int>(t.aLearntSkills.size());
     t.nPickerTotalPages = std::max(1, (total + perPage - 1) / perPage);
-    t.nPickerPage = std::clamp(t.nPickerPage, 0, t.nPickerTotalPages - 1);
+    t.nPickerPage = ClampVal(t.nPickerPage, 0, t.nPickerTotalPages - 1);
 
     int startIdx = t.nPickerPage * perPage;
     int endIdx = std::min(total, startIdx + perPage);
@@ -1054,7 +1060,7 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
         if (nAct == TOUCH_MOUSE_HOVER)
         {
             // Finger-offset hover cursor in LOOK mode so your fingertip never hides small items/tooltips
-            const float fOffset = std::clamp(t.fScreenH * 0.055f, 36.0f, 64.0f);
+            const float fOffset = ClampVal(t.fScreenH * 0.055f, 36.0f, 64.0f);
             const float cy = std::max(8.0f, y - fOffset);
             t.fLookCursorX = x;
             t.fLookCursorY = cy;
@@ -1196,8 +1202,8 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
             t.bStickPendingTap = !bInsideRest;
             t.nStickFinger = fid;
             t.nStickDownMs = SDL_GetTicks();
-            t.fStickOriginX = bInsideRest ? t.fStickRestX : std::clamp(x, margin, t.fScreenW * 0.40f);
-            t.fStickOriginY = bInsideRest ? t.fStickRestY : std::clamp(y, t.fScreenH * 0.26f, t.fScreenH - margin);
+            t.fStickOriginX = bInsideRest ? t.fStickRestX : ClampVal(x, margin, t.fScreenW * 0.40f);
+            t.fStickOriginY = bInsideRest ? t.fStickRestY : ClampVal(y, t.fScreenH * 0.26f, t.fScreenH - margin);
             t.fStickCurX = t.fStickOriginX;
             t.fStickCurY = t.fStickOriginY;
             t.fStickX = t.fStickY = 0.0f;
@@ -1209,7 +1215,7 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
         t.nMouseFingerAction = (t.bInGame && t.bPanelOpen) ? t.nPanelMouseMode : TOUCH_MOUSE_LEFT;
         if (t.nMouseFingerAction == TOUCH_MOUSE_HOVER)
         {
-            const float fOffset = std::clamp(t.fScreenH * 0.055f, 36.0f, 64.0f);
+            const float fOffset = ClampVal(t.fScreenH * 0.055f, 36.0f, 64.0f);
             const float cy = std::max(8.0f, y - fOffset);
             t.fLookCursorX = x;
             t.fLookCursorY = cy;
@@ -1251,7 +1257,7 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
 
     SDL_SetRenderDrawBlendMode(pRenderer, SDL_BLENDMODE_BLEND);
     const float unit = std::min(t.fScreenW, t.fScreenH);
-    const float txtScale = std::clamp(unit / 430.0f, 1.35f, 2.9f);
+    const float txtScale = ClampVal(unit / 430.0f, 1.35f, 2.9f);
 
     // Menus / Character Select: only render the KEYBOARD pill
     if (!t.bInGame)
@@ -1447,7 +1453,7 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
         {
             const float bx = r.rect.x + r.rect.w - 7.0f;
             const float by = r.rect.y + 7.0f;
-            DrawFilledCircle(pRenderer, bx, by, std::clamp(r.rect.h * 0.19f, 6.0f, 11.0f), { 0.98f, 0.22f, 0.16f, 0.98f }, 14);
+            DrawFilledCircle(pRenderer, bx, by, ClampVal(r.rect.h * 0.19f, 6.0f, 11.0f), { 0.98f, 0.22f, 0.16f, 0.98f }, 14);
             DrawCenteredText(pRenderer, bx, by, "+", txtScale * 0.50f, 255, 250, 225, 255);
         }
     }
@@ -1458,8 +1464,8 @@ extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer)
         if (t.nPanelFlags & TOUCH_PANEL_CURSOR_ITEM)
         {
             const float bw = std::min(t.fScreenW * 0.44f, 520.0f);
-            const float bh = std::clamp(unit * 0.050f, 32.0f, 48.0f);
-            SDL_FRect banner = { (t.fScreenW - bw) * 0.5f, std::clamp(t.fScreenH * 0.024f, 14.0f, 34.0f), bw, bh };
+            const float bh = ClampVal(unit * 0.050f, 32.0f, 48.0f);
+            SDL_FRect banner = { (t.fScreenW - bw) * 0.5f, ClampVal(t.fScreenH * 0.024f, 14.0f, 34.0f), bw, bh };
             SDL_SetRenderDrawColor(pRenderer, 120, 74, 18, 225);
             SDL_RenderFillRect(pRenderer, &banner);
             SDL_SetRenderDrawColor(pRenderer, 252, 206, 98, 245);

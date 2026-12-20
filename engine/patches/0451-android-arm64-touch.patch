@@ -48,7 +48,7 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
  }
  
  // A hotkey's skill cast at once at what it aims at (PLAYER_IblisPadSkillAim) toward the stick, then the skill its mouse
-@@ -3182,6 +3187,263 @@
+@@ -3182,6 +3187,262 @@
                            gnScreenWidth, gnScreenHeight);
  }
  
@@ -230,8 +230,7 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
 +        }
 +    }
 +
-+    IblisTouchSync tSync;
-+    __builtin_memset(&tSync, 0, sizeof(tSync));
++    IblisTouchSync tSync = {};
 +    tSync.bPanelOpen = bPanel;
 +    if (GAME_GetUIVarState(0x01) || GAME_GetUIVarState(0x0C) || GAME_GetUIVarState(0x17)
 +        || GAME_GetUIVarState(0x19) || GAME_GetUIVarState(0x1A) || GAME_GetUIVarState(0x24))
@@ -312,7 +311,7 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
  extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
  void __cdecl PLAYER_IblisControllerUpdate()
  {
-@@ -3213,6 +3475,8 @@
+@@ -3213,6 +3474,8 @@
          gbIblisPadCursor = !gbIblisPadCursor;
  
      const int bPanel = PLAYER_IblisPadPanelOpen(pPlayer);
@@ -321,7 +320,7 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
      if (bPanel || gbIblisPadCursor)
      {
          PLAYER_IblisPadStopWalking();
-@@ -3292,16 +3556,36 @@
+@@ -3292,16 +3555,36 @@
          s_bIblisPadHover = 0;
      }
  
