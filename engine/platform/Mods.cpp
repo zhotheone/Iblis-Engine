@@ -7102,10 +7102,12 @@ const ModStrings& Strings()
         std::sort(aFiles.begin(), aFiles.end());
         for (const std::string& sFile : aFiles)
         {
+            const bool ukrainian = sFile == "strings\\uk.json";
+            if (ukrainian && !HasFlag("ukrainian"))
+                continue;
             std::string sText = ReadModFile(*pMod, sFile);
             if (sText.compare(0, 3, "\xEF\xBB\xBF") == 0)
                 sText.erase(0, 3);
-            const bool ukrainian = sFile == "strings\\uk.json";
             sStrings.ukrainian |= ukrainian;
             Json tJson;
             JsonReader tReader(sText);
