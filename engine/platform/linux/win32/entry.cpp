@@ -21,17 +21,29 @@ HMODULE GetModuleHandleA(LPCSTR);
 int main(int argc, char** argv)
 {
 #ifdef __ANDROID__
-    // Android: store MPQs, saves, mods, and registry in the app's external files directory
-    // (/sdcard/Android/data/<package>/files/), falling back to internal storage.
-    const char* szDir = SDL_GetAndroidExternalStoragePath();
-    if (!szDir || !*szDir)
-        szDir = SDL_GetAndroidInternalStoragePath();
-    if (szDir && *szDir)
+    // Android: prefer /sdcard/IblisEngine (user-accessible in any file manager once All Files Access is granted),
+    // falling back to the app's external or internal storage directory.
+    std::string sDataDir;
+    const char* kSharedDir = "/sdcard/IblisEngine";
+    mkdir(kSharedDir, 0755);
+    if (access(kSharedDir, R_OK | W_OK) == 0)
     {
-        mkdir(szDir, 0755);
-        chdir(szDir);
-        setenv("IBLIS_DATA_DIR", szDir, 1);
-        std::string sReg = std::string(szDir) + "/registry.txt";
+        sDataDir = kSharedDir;
+    }
+    else
+    {
+        const char* szDir = SDL_GetAndroidExternalStoragePath();
+        if (!szDir || !*szDir)
+            szDir = SDL_GetAndroidInternalStoragePath();
+        if (szDir && *szDir)
+            sDataDir = szDir;
+    }
+    if (!sDataDir.empty())
+    {
+        mkdir(sDataDir.c_str(), 0755);
+        chdir(sDataDir.c_str());
+        setenv("IBLIS_DATA_DIR", sDataDir.c_str(), 1);
+        std::string sReg = sDataDir + "/registry.txt";
         setenv("IBLIS_REGISTRY", sReg.c_str(), 0);
     }
     // We handle touch-to-mouse conversion ourselves in window.cpp / TouchControls.cpp so touches on
