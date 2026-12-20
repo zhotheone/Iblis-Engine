@@ -5498,6 +5498,12 @@ extern "C" int IBLIS_OfflineContentEnabled()
     return enabled;
 }
 
+extern "C" int IBLIS_ForceEnglish()
+{
+    static const bool enabled = HasFlag("english");
+    return enabled;
+}
+
 // -showitemstoggle: D2R's "Item Name Display: Toggle", the Show Items key turning the ground labels on and off
 // (D2Client CMDTBL_HotkeyUiVarOff, engine/patches/0221). Read once.
 extern "C" int IBLIS_ShowItemsToggle()
@@ -7103,7 +7109,7 @@ const ModStrings& Strings()
         for (const std::string& sFile : aFiles)
         {
             const bool ukrainian = sFile == "strings\\uk.json";
-            if (ukrainian && !HasFlag("ukrainian"))
+            if (ukrainian && (IBLIS_ForceEnglish() || !HasFlag("ukrainian")))
                 continue;
             std::string sText = ReadModFile(*pMod, sFile);
             if (sText.compare(0, 3, "\xEF\xBB\xBF") == 0)

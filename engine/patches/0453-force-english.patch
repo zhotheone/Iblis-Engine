@@ -1,0 +1,21 @@
+diff -ruN a/Source/D2Lang/StrTable/strtable.cpp b/Source/D2Lang/StrTable/strtable.cpp
+--- a/Source/D2Lang/StrTable/strtable.cpp	2026-12-20 21:45:25.351619538 +0000
++++ b/Source/D2Lang/StrTable/strtable.cpp	2026-12-20 21:43:19.923793960 +0000
+@@ -502,11 +502,17 @@
+ }
+ 
+ // 0x00525150
++extern "C" int IBLIS_ForceEnglish();
+ int __cdecl STRTABLE_GetLanguage()
+ {
+     if (!gbTableLanguageInitialized)
+     {
+         gbTableLanguageInitialized = true;
++        if (IBLIS_ForceEnglish())
++        {
++            gnTableLanguage = 0;
++            return 0;
++        }
+         unsigned char* pBuffer = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(ghD2DataMpq, "data\\local\\use", 0, ".\\StrTable\\strtable.cpp", 0x44B);
+         if (pBuffer)
+         {
