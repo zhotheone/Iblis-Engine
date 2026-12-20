@@ -1,0 +1,78 @@
+--- a/Source/D2Client/UNIT/Item.cpp
++++ b/Source/D2Client/UNIT/Item.cpp
+@@ -1738,11 +1738,12 @@
+         }
+         else
+         {
+-            // Iblis Engine (0458): only clear the cursor when pItem itself was the item on the cursor.
+-            // Switching stash tabs sends PUTINCONTAINER for the destination page's items while another item
+-            // may be held on the cursor; clearing unconditionally hid the cursor item and desynced client/server.
++            // Iblis Engine (0458/0459): clear the cursor when placing the cursor item itself (or when
++            // hInventory->pCursorItem was already cleared by CUNIT_RemoveClientSideUnit so the visual
++            // cursor still needs to be synced), while preserving a *different* item held on the cursor
++            // during stash tab switches.
+             D2UnitStrc* pCursor = INVENTORY_GetCursorItem(hInventory);
+-            if (pCursor && pCursor->dwUnitId == pItem->dwUnitId)
++            if (!pCursor || pCursor->dwUnitId == pItem->dwUnitId)
+             {
+                 INVENTORY_SetCursorItem(hInventory, NULL);
+                 CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(hInventory));
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -10936,7 +10936,17 @@
+     }
+     if (INV_IsInStashRect(nX, nY))
+     {
+-        INV_HandlePanelClick(pMsg);
++        // Iblis Engine (0459): never let regular grid placement run on the Gems/Materials/Runes tabs.
++        if (INV_IblisAdvTab() >= 0)
++        {
++            D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++            if (pPlayer && pPlayer->pInventory && INVENTORY_GetCursorItem(pPlayer->pInventory))
++                UNITSND_PlayPlayerSpeech(pPlayer, 0x13);
++        }
++        else
++        {
++            INV_HandlePanelClick(pMsg);
++        }
+         pMsg->bReturn = 1;
+         pMsg->lResult = 0;
+         SMsgBreakHandlerChain(pMsg);
+--- a/Source/D2Game/PLAYER/PlrSave.cpp
++++ b/Source/D2Game/PLAYER/PlrSave.cpp
+@@ -3544,6 +3544,14 @@
+     return nSlots > IBLIS_ADV_MAX_SLOTS ? IBLIS_ADV_MAX_SLOTS : nSlots;
+ }
+ 
++static int IBLIS_AdvSlotTab(int nSlot)
++{
++    char szCode[5] = {};
++    int nTab = -1;
++    int aRect[4];
++    return IBLIS_ModAdvStashSlot(nSlot, szCode, &nTab, aRect) ? nTab : -1;
++}
++
+ // The slot's item code as items.txt keeps it (four bytes, padded with spaces).
+ static unsigned int IBLIS_AdvSlotCode(int nSlot)
+ {
+@@ -3683,12 +3691,18 @@
+         if (!pItem || pItem->dwAnimMode != 0 || ITEMS_GetInvPage(pItem) != 0)
+             return 0;
+     }
+-    if (!pItem || !IBLIS_AdvCanStore(pItem))
++    if (!pItem)
++        return 0;
++    if (!IBLIS_AdvCanStore(pItem))
++    {
++        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
+         return 0;
++    }
+     D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
+     const int nSlots = IBLIS_AdvSlots(), nLimit = IBLIS_ModAdvStashLimit();
++    const int nCurAdvTab = pEntry->nTab - IBLIS_StashPages(pGame) - 1;
+     int nSlot = 0;
+-    while (nSlot < nSlots && pTxt && IBLIS_AdvSlotCode(nSlot) != pTxt->dwCode)
++    while (nSlot < nSlots && pTxt && (IBLIS_AdvSlotCode(nSlot) != pTxt->dwCode || (!nMode && IBLIS_AdvSlotTab(nSlot) != nCurAdvTab)))
+         ++nSlot;
+     IblisAdvStash* pStash = IBLIS_AdvStash(pEntry->bHardcore);
+     if (!pTxt || nSlot == nSlots || pStash->aCount[nSlot] >= nLimit)
