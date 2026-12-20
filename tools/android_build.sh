@@ -111,7 +111,7 @@ sh "$OUT/lists/objcopy_layout.sh"
 
 echo "linking $OUT/libmain.so..."
 LINKARGS="$(sed 's/^/-Wl,/' "$OUT/lists/link.args") -Wl,-T,$OUT/lists/layout.ld"
-"$CXX" -shared -fuse-ld=lld -Wl,-soname,libmain.so \
+"$CXX" -shared -fuse-ld=lld -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
   -o "$OUT/libmain.so" "$OBJ"/*.o $LINKARGS \
   "$SDL3/lib/libSDL3.so" -llog -landroid -lm -ldl
 

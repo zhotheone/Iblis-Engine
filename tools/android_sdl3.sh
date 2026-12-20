@@ -35,6 +35,8 @@ echo "Configuring SDL $TAG for Android arm64-v8a (API $API)..."
   -DANDROID_ABI=arm64-v8a \
   -DANDROID_PLATFORM="android-$API" \
   -DANDROID_STL=c++_shared \
+  -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DSDL_SHARED=ON -DSDL_STATIC=OFF \

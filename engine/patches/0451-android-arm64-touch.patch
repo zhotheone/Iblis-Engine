@@ -1,5 +1,5 @@
 diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
---- a/Source/D2BNClient/BnDownload.cpp	2026-12-20 15:49:23.744307476 +0000
+--- a/Source/D2BNClient/BnDownload.cpp	2026-12-20 17:00:26.667251506 +0000
 +++ b/Source/D2BNClient/BnDownload.cpp	2026-12-20 15:45:37.497031246 +0000
 @@ -574,7 +574,12 @@
  {
@@ -16,7 +16,7 @@ diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
      __builtin_va_start(iblis_args, szFormat);
      _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
 diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
---- a/Source/D2Client/UNIT/Player.cpp	2026-12-20 15:49:27.015232310 +0000
+--- a/Source/D2Client/UNIT/Player.cpp	2026-12-20 17:00:38.163020322 +0000
 +++ b/Source/D2Client/UNIT/Player.cpp	2026-12-20 15:45:03.981046744 +0000
 @@ -3182,6 +3182,71 @@
                            gnScreenWidth, gnScreenHeight);
@@ -99,7 +99,7 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
      {
          PLAYER_IblisPadStopWalking();
 diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
---- a/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:49:26.812843508 +0000
+--- a/Source/D2Gfx/SRC/Window.cpp	2026-12-20 17:00:37.598446877 +0000
 +++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:43:44.265041356 +0000
 @@ -2057,7 +2057,9 @@
      va_list va;
@@ -112,8 +112,78 @@ diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)va);
  #else
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
+diff -ruN a/Source/Fog/Src/System/system.cpp b/Source/Fog/Src/System/system.cpp
+--- a/Source/Fog/Src/System/system.cpp	2026-12-20 17:00:21.995826781 +0000
++++ b/Source/Fog/Src/System/system.cpp	2026-12-20 16:59:32.687123657 +0000
+@@ -113,11 +113,40 @@
+     }
+ }
+ #else
++#ifdef __aarch64__
++static volatile int gnIblisAtomic64Lock;
++static inline void IblisAtomic64Lock()
++{
++    while (__atomic_exchange_n(&gnIblisAtomic64Lock, 1, __ATOMIC_ACQUIRE))
++        __asm__ volatile("yield" ::: "memory");
++}
++static inline void IblisAtomic64Unlock()
++{
++    __atomic_store_n(&gnIblisAtomic64Lock, 0, __ATOMIC_RELEASE);
++}
++#endif
++
+ void __fastcall SYSTEM_AtomicStore64(void* pDest, const void* pSource)
+ {
+     __int64* pDest64 = static_cast<__int64*>(pDest);
+     const __int64* pSource64 = static_cast<const __int64*>(pSource);
+-#ifdef __linux__   // Linux build: Clang's _InterlockedExchange64 takes LP64's long (docs/LINUX.md)
++#ifdef __aarch64__
++    // ARM64 hardware-traps (SIGBUS BUS_ADRALN) on 64-bit atomic ops if pDest is only 4-byte aligned.
++    if ((((unsigned long)pDest) & 7u) == 0 && (((unsigned long)pSource) & 7u) == 0)
++    {
++        __atomic_store_n(pDest64, *pSource64, __ATOMIC_SEQ_CST);
++    }
++    else
++    {
++        unsigned int lo, hi;
++        __builtin_memcpy(&lo, pSource, 4);
++        __builtin_memcpy(&hi, (const char*)pSource + 4, 4);
++        IblisAtomic64Lock();
++        __builtin_memcpy(pDest, &lo, 4);
++        __builtin_memcpy((char*)pDest + 4, &hi, 4);
++        IblisAtomic64Unlock();
++    }
++#elif defined(__linux__)   // Linux build: Clang's _InterlockedExchange64 takes LP64's long (docs/LINUX.md)
+     __atomic_store_n(pDest64, *pSource64, __ATOMIC_SEQ_CST);
+ #else
+     _InterlockedExchange64(pDest64, *pSource64);
+@@ -149,7 +178,24 @@
+ {
+     __int64* pDest64 = static_cast<__int64*>(pDest);
+     __int64* pSource64 = static_cast<__int64*>(const_cast<void*>(pSource));
++#ifdef __aarch64__
++    if ((((unsigned long)pSource) & 7u) == 0 && (((unsigned long)pDest) & 7u) == 0)
++    {
++        *pDest64 = __atomic_load_n(pSource64, __ATOMIC_SEQ_CST);
++    }
++    else
++    {
++        unsigned int lo, hi;
++        IblisAtomic64Lock();
++        __builtin_memcpy(&lo, pSource, 4);
++        __builtin_memcpy(&hi, (const char*)pSource + 4, 4);
++        IblisAtomic64Unlock();
++        __builtin_memcpy(pDest, &lo, 4);
++        __builtin_memcpy((char*)pDest + 4, &hi, 4);
++    }
++#else
+     *pDest64 = _InterlockedCompareExchange64(pSource64, 0, 0);
++#endif
+ }
+ #endif
+ 
 diff -ruN a/Source/Storm/SOURCE/SERR.CPP b/Source/Storm/SOURCE/SERR.CPP
---- a/Source/Storm/SOURCE/SERR.CPP	2026-12-20 15:49:22.457728527 +0000
+--- a/Source/Storm/SOURCE/SERR.CPP	2026-12-20 17:00:22.010824931 +0000
 +++ b/Source/Storm/SOURCE/SERR.CPP	2026-12-20 15:45:37.677031191 +0000
 @@ -489,7 +489,12 @@
  int __cdecl SErrDisplayErrorFmt(int code, const char* file, int line, int recoverable, int exitCode, const char* format, ...)
