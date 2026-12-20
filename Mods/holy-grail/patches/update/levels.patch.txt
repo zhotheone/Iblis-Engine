@@ -1,0 +1,13 @@
+Name	MonLvl3Ex
+Act 2 - Tomb 1 Treasure	85
+Act 2 - Tomb 2 Treasure	85
+Act 3 - Spider 2	85
+Act 3 - Dungeon 1 A	85
+Act 3 - Dungeon 1 B	85
+Act 3 - Dungeon 2 A	85
+Act 3 - Sewer 1	85
+Act 5 - Hell 1	85
+Act 5 - Hell 2	85
+Act 5 - Hell 3	85
+Act 5 - Ice Cave 3A	85
+Act 5 - Ice Cave 4	85

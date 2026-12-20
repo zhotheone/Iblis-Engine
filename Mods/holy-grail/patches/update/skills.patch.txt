@@ -1,0 +1,13 @@
+skill	delay	localdelay
+Meteor	*clear	30
+Blizzard	*clear	45
+Frozen Orb	*clear	25
+Hydra	*clear	50
+Fire Wall	*clear	35
+Fissure	*clear	50
+Volcano	*clear	100
+Armageddon	*clear	150
+Fist of the Heavens	*clear	10
+Valkyrie	*clear	150
+Shadow Warrior	*clear	150
+Shadow Master	*clear	150

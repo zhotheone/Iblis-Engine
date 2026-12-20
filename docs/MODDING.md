@@ -1396,8 +1396,9 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Gold:** these tabs have no gold.
 - **Art:** the mod's `ui\panel\AdvStashTabs` (five tabs, 63x31: active frames 0-4, inactive 5-9),
   `AdvStashGems`, `AdvStashMats` and `AdvStashRunes` (the pages, in the stash panel's four pieces) and `AdvStashCube`
-  (the cube cover). When AdvStashTabs is absent, patch 0450 fits the game's shop tabs to the stash,
-  uses the shop arrows for shared pages and draws black slots against the quest log stone.
+  (the cube cover). When AdvStashTabs is absent, patch 0450 fits the game's native shop tabs (`buyselltabs.dc6`)
+  directly to the stash with no black text-box overlay, uses the shop arrows for shared pages and draws black slots
+  against the quest log stone.
 - **Names:** the tab names are the mod's strings `gems`, `materials` and `runes`, else English.
 - **The Horadric Cube** (engine/patches/0211): as in D2R's Reign of the Warlock, a player who has the cube sees its
   grid on these pages, where the manifest's `cube` puts it, with D2R's Transmute button under it (`ui\panel\MiniConvert`,
@@ -1456,19 +1457,27 @@ X closes it.
   a listed item shows its inventory picture (engine/patches/0237).
 - **Saving:** each edit saves at once, in D2R's profile code.
 
-### Chronicle mod
+### D2:R (Resurrection) mod (formerly Chronicle)
 
 Copy `Mods/holy-grail` next to the other mods in your game folder and enable it in a profile.
-The displayed name is **Chronicle**. The folder ID and `chronicle.holyGrail` setting keep existing profiles
-and collection progress working. Use an x64 engine with patches through 0450. The mod includes five offline shared
-pages and 80 advanced slots for gems, skulls, materials and runes, with up to 99 of each.
-**L** opens the loot filter when unbound. **Less clutter** hides ammunition and gold below 1,000.
-**Keep socket bases** hides low and normal quality weapons and armor except socketed or ethereal ones.
-Select a preset to activate it. The Show Items toggle controls when labels appear. The selected filter
-controls which labels appear in both toggle and hold modes. Quest items stay visible.
-Press **J** in game with J unbound. **Remaining** hides collected entries. The counter follows the selected category.
-Both search fields use black backgrounds with a gold border when focused. Long searches scroll to
-keep the end of the text visible. The Chronicle search accepts Latin keyboard input.
+The displayed name is **D2:R (Resurrection)**. The folder ID (`holy-grail`) and `chronicle.holyGrail` setting keep
+existing profiles, shared stashes and `Chronicle.json` progress working. Use an x64 engine with patches through 0450.
+
+- **D2:R gameplay & conveniences:** enables `d2rMode: "rotw"`, offline **Terror Zones** (`terrorZones: true` with
+  `data/hd/global/excel/desecratedzones.json` and 5 **Worldstone Shards** `ws1`-`ws5` for Acts I-V), **Sunder Charms**
+  (6 unique Grand Charms with `sunderfull` state flags), offline **Diablo Clone** (`diablocloneweight` on The Stone of
+  Jordan) and **Pandemonium** (`events: ["pandemonium"]`), the **Advanced Stats** page (`8` key and character sheet
+  button via `itemstatcost` `advdisplay`), **Item Level** & **Max Sockets** tooltips (`showItemLevel`, `showMaxSockets`),
+  **Area Level** & **Loaded Mods** on the automap (`showLevelInfo`), offline Ladder & D2R 2.6 **Runewords** with D2R 2.4
+  weapon base expansions, **Set Item Upgrade** cube recipes, D2R 2.4 **Hell Area Level 85** zones, and independent
+  `localdelay` skill cooldowns.
+- **Stash:** includes five offline shared pages and **88 advanced slots** (up to 99 of each): 35 gems/skulls, 20
+  materials (3 Uber Keys, 3 Organs, 4 Essences, Token of Absolution, Standard of Heroes, 5 Worldstone Shards `ws1`-`ws5`,
+  Rejuvenation Potions `rvs`/`rvl` and Skeleton Key `key`), and 33 runes, plus the Horadric Cube panel.
+- **Loot Filter & Chronicle:** **L** opens the loot filter when unbound (`Less clutter` and `Keep socket bases` presets;
+  quest items stay visible). **J** opens the Chronicle when unbound, with Runeword categories, **Remaining** filter,
+  high-contrast white titles and vanilla stone tabs (no black text-box overlays). Both search fields use opaque black
+  backgrounds with a gold focus border and scroll long queries.
 
 - **Unique, Sets and Runewords** show names even before discovery. The Grail includes enabled uniques,
   set pieces and complete runewords, including rows excluded by another mod's Chronicle settings.

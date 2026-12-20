@@ -1,0 +1,113 @@
+{
+  "desecrated_zones": [
+    {
+      "seed": 1337202601,
+      "start_time_utc": "2026-01-01 00:00:00",
+      "zone_duration_minutes": 30,
+      "break_duration_minutes": 0,
+      "game_difficulties": {
+        "expansion": {
+          "normal": {
+            "defaults": {
+              "bound_incl_min": 2,
+              "bound_incl_max": 45,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          },
+          "nightmare": {
+            "defaults": {
+              "bound_incl_min": 36,
+              "bound_incl_max": 71,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          },
+          "hell": {
+            "defaults": {
+              "bound_incl_min": 67,
+              "bound_incl_max": 96,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          }
+        },
+        "rotw": {
+          "normal": {
+            "defaults": {
+              "bound_incl_min": 2,
+              "bound_incl_max": 45,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          },
+          "nightmare": {
+            "defaults": {
+              "bound_incl_min": 36,
+              "bound_incl_max": 71,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          },
+          "hell": {
+            "defaults": {
+              "bound_incl_min": 67,
+              "bound_incl_max": 96,
+              "boost_level": 2,
+              "difficulty_scale": 100,
+              "boost_experience_percent": 25
+            }
+          }
+        }
+      },
+      "zones": [
+        { "id": "Blood Moor and Den of Evil", "levels": [ { "level_id": 2 }, { "level_id": 8 } ] },
+        { "id": "Cold Plains and The Cave", "levels": [ { "level_id": 3 }, { "level_id": 9 }, { "level_id": 13 } ] },
+        { "id": "Burial Grounds, Crypt and Mausoleum", "levels": [ { "level_id": 17 }, { "level_id": 18 }, { "level_id": 19 } ] },
+        { "id": "Stony Field", "levels": [ { "level_id": 4 } ] },
+        { "id": "Dark Wood and Underground Passage", "levels": [ { "level_id": 5 }, { "level_id": 10 }, { "level_id": 14 } ] },
+        { "id": "Black Marsh and The Hole", "levels": [ { "level_id": 6 }, { "level_id": 11 }, { "level_id": 15 } ] },
+        { "id": "Forgotten Tower", "levels": [ { "level_id": 20 }, { "level_id": 21 }, { "level_id": 22 }, { "level_id": 23 }, { "level_id": 24 }, { "level_id": 25 } ] },
+        { "id": "The Pit", "levels": [ { "level_id": 12 }, { "level_id": 16 } ] },
+        { "id": "Jail and Barracks", "levels": [ { "level_id": 28 }, { "level_id": 29 }, { "level_id": 30 }, { "level_id": 31 } ] },
+        { "id": "Cathedral and Catacombs", "levels": [ { "level_id": 33 }, { "level_id": 34 }, { "level_id": 35 }, { "level_id": 36 }, { "level_id": 37 } ] },
+        { "id": "Tristram", "levels": [ { "level_id": 38 } ] },
+        { "id": "Moo Moo Farm", "levels": [ { "level_id": 39 } ] },
+        { "id": "Lut Gholein Sewers", "levels": [ { "level_id": 47 }, { "level_id": 48 }, { "level_id": 49 } ] },
+        { "id": "Rocky Waste and Stony Tomb", "levels": [ { "level_id": 41 }, { "level_id": 55 }, { "level_id": 59 } ] },
+        { "id": "Dry Hills and Halls of the Dead", "levels": [ { "level_id": 42 }, { "level_id": 56 }, { "level_id": 57 }, { "level_id": 60 } ] },
+        { "id": "Far Oasis", "levels": [ { "level_id": 43 } ] },
+        { "id": "Lost City, Valley of Snakes and Claw Viper Temple", "levels": [ { "level_id": 44 }, { "level_id": 45 }, { "level_id": 58 }, { "level_id": 61 } ] },
+        { "id": "Ancient Tunnels", "levels": [ { "level_id": 65 } ] },
+        { "id": "Arcane Sanctuary", "levels": [ { "level_id": 74 } ] },
+        { "id": "Tal Rasha's Tombs", "levels": [ { "level_id": 66 }, { "level_id": 67 }, { "level_id": 68 }, { "level_id": 69 }, { "level_id": 70 }, { "level_id": 71 }, { "level_id": 72 }, { "level_id": 73 } ] },
+        { "id": "Spider Forest and Spider Cavern", "levels": [ { "level_id": 76 }, { "level_id": 85 } ] },
+        { "id": "Flayer Jungle and Flayer Dungeon", "levels": [ { "level_id": 78 }, { "level_id": 88 }, { "level_id": 89 }, { "level_id": 91 } ] },
+        { "id": "Kurast Bazaar and Ruined Temple", "levels": [ { "level_id": 80 }, { "level_id": 94 }, { "level_id": 95 } ] },
+        { "id": "Travincal", "levels": [ { "level_id": 83 } ] },
+        { "id": "Durance of Hate", "levels": [ { "level_id": 100 }, { "level_id": 101 }, { "level_id": 102 } ] },
+        { "id": "Outer Steppes and Plains of Despair", "levels": [ { "level_id": 104 }, { "level_id": 105 } ] },
+        { "id": "City of the Damned and River of Flame", "levels": [ { "level_id": 106 }, { "level_id": 107 } ] },
+        { "id": "Chaos Sanctuary", "levels": [ { "level_id": 108 } ] },
+        { "id": "Bloody Foothills, Frigid Highlands and Abaddon", "levels": [ { "level_id": 110 }, { "level_id": 111 }, { "level_id": 125 } ] },
+        { "id": "Glacial Trail and Drifter Cavern", "levels": [ { "level_id": 115 }, { "level_id": 116 } ] },
+        { "id": "Crystalline Passage and Frozen River", "levels": [ { "level_id": 113 }, { "level_id": 114 } ] },
+        { "id": "Nihlathak's Temple and Halls", "levels": [ { "level_id": 121 }, { "level_id": 122 }, { "level_id": 123 }, { "level_id": 124 } ] },
+        { "id": "Ancient's Way and Icy Cellar", "levels": [ { "level_id": 118 }, { "level_id": 119 } ] },
+        { "id": "Worldstone Keep, Throne of Destruction and Worldstone Chamber", "levels": [ { "level_id": 128 }, { "level_id": 129 }, { "level_id": 130 }, { "level_id": 131 }, { "level_id": 132 } ] }
+      ],
+      "manual_zones": [
+        { "group_id": 1, "zones": [ { "levels": [ { "level_id": 2 }, { "level_id": 3 }, { "level_id": 4 }, { "level_id": 5 }, { "level_id": 6 }, { "level_id": 8 }, { "level_id": 12 }, { "level_id": 16 }, { "level_id": 17 }, { "level_id": 20 }, { "level_id": 21 }, { "level_id": 22 }, { "level_id": 23 }, { "level_id": 24 }, { "level_id": 25 }, { "level_id": 33 }, { "level_id": 34 }, { "level_id": 35 }, { "level_id": 36 }, { "level_id": 37 }, { "level_id": 38 }, { "level_id": 39 } ] } ] },
+        { "group_id": 2, "zones": [ { "levels": [ { "level_id": 41 }, { "level_id": 42 }, { "level_id": 43 }, { "level_id": 44 }, { "level_id": 47 }, { "level_id": 48 }, { "level_id": 49 }, { "level_id": 55 }, { "level_id": 59 }, { "level_id": 65 }, { "level_id": 66 }, { "level_id": 67 }, { "level_id": 68 }, { "level_id": 69 }, { "level_id": 70 }, { "level_id": 71 }, { "level_id": 72 }, { "level_id": 73 }, { "level_id": 74 } ] } ] },
+        { "group_id": 3, "zones": [ { "levels": [ { "level_id": 76 }, { "level_id": 78 }, { "level_id": 80 }, { "level_id": 83 }, { "level_id": 85 }, { "level_id": 88 }, { "level_id": 89 }, { "level_id": 91 }, { "level_id": 94 }, { "level_id": 95 }, { "level_id": 100 }, { "level_id": 101 }, { "level_id": 102 } ] } ] },
+        { "group_id": 4, "zones": [ { "levels": [ { "level_id": 104 }, { "level_id": 105 }, { "level_id": 106 }, { "level_id": 107 }, { "level_id": 108 } ] } ] },
+        { "group_id": 5, "zones": [ { "levels": [ { "level_id": 110 }, { "level_id": 111 }, { "level_id": 113 }, { "level_id": 114 }, { "level_id": 115 }, { "level_id": 116 }, { "level_id": 118 }, { "level_id": 119 }, { "level_id": 121 }, { "level_id": 122 }, { "level_id": 123 }, { "level_id": 124 }, { "level_id": 125 }, { "level_id": 128 }, { "level_id": 129 }, { "level_id": 130 }, { "level_id": 131 }, { "level_id": 132 } ] } ] }
+      ]
+    }
+  ]
+}

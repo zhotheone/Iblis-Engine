@@ -22,6 +22,11 @@ void IBLIS_LootEdSelect(int);
 int IBLIS_ShowItemsToggle();
 int IBLIS_HolyGrail();
 int IBLIS_ModAdvStashSlotCount();
+int IBLIS_ModShowItemInfo(int);
+int IBLIS_ModEvent(const char*);
+int IBLIS_ModRotw();
+int IBLIS_TerrorZonesEnabled();
+int IBLIS_ModStatAdvDisplay(int);
 int IBLIS_StashSelectTab(D2GameStrc*, D2UnitStrc*, int);
 int IBLIS_StashAdvDeposit(D2GameStrc*, D2UnitStrc*, int, unsigned int);
 int IBLIS_StashAdvWithdraw(D2GameStrc*, D2UnitStrc*, int);
@@ -36,6 +41,8 @@ static void Check()
     const auto& f = gFunctions;
     assert(Level2(f));
     assert(IBLIS_HolyGrail() && IBLIS_ShowItemsToggle());
+    assert(IBLIS_ModShowItemInfo(0) && IBLIS_ModShowItemInfo(1));
+    assert(IBLIS_ModEvent("pandemonium") && IBLIS_ModRotw() && IBLIS_TerrorZonesEnabled());
     assert(IBLIS_LootEdProfileCount() == 2);
     IblisLootItem axe = {' xah', ' exa', 2};
     IBLIS_LootEdSelect(1);
@@ -61,7 +68,8 @@ static void Check()
     auto client = f.ClientAddToGame(game, 1, 0, "Replay", "", 0, 0, 0, 0);
     D2UnitStrc* player = nullptr;
     assert(client && !f.D2GAME_SAVE_GetUnitDataFromFile(game, client, "Replay", 0, &player, 0, 0, 0));
-    assert(player && IBLIS_ModAdvStashSlotCount() == 80);
+    assert(player && IBLIS_ModAdvStashSlotCount() == 88);
+    assert(IBLIS_ModStatAdvDisplay(93) == 2);
     const int rune = DATATBLS_GetItemIdFromItemCode(' 10r');
     const int second = DATATBLS_GetItemIdFromItemCode(' 20r');
     auto first = [&](int id) -> D2UnitStrc* {
@@ -80,8 +88,8 @@ static void Check()
     assert(IBLIS_StashAdvDeposit(game, player, 1, first(rune)->dwUnitId) && first(rune));
     assert(IBLIS_StashAdvDeposit(game, player, 2, first(rune)->dwUnitId) && !first(rune));
     assert(!IBLIS_StashAdvWithdraw(game, player, 256));
-    assert(IBLIS_StashAdvWithdraw(game, player, 47) == 1 && first(rune));
-    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 47) == 2);
+    assert(IBLIS_StashAdvWithdraw(game, player, 55) == 1 && first(rune));
+    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 55) == 2);
     int status = 0;
     assert(ITEMMODE_RemoveStoredItem(game, player, first(rune)->dwUnitId, &status, 1, 0, 0, 0));
     assert(IBLIS_StashAdvDeposit(game, player, 0, 0));
@@ -89,12 +97,12 @@ static void Check()
     int filled = 0;
     while (filled < 40 && IBLIS_GiveItemFlat(game, player, "r02", 1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0))
         ++filled;
-    assert(filled && !IBLIS_StashAdvWithdraw(game, player, 0x10000 | 47));
+    assert(filled && !IBLIS_StashAdvWithdraw(game, player, 0x10000 | 55));
     assert(first(second) && IBLIS_StashAdvDeposit(game, player, 1, first(second)->dwUnitId));
-    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 47) == 1);
+    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 55) == 1);
     assert(IBLIS_StashAdvDeposit(game, player, 2, first(second)->dwUnitId));
-    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 47) == 2);
-    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 48) == filled - 3);
+    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 55) == 2);
+    assert(IBLIS_StashAdvWithdraw(game, player, 0x10000 | 56) == filled - 3);
     assert(IBLIS_StashSelectTab(game, player, 0));
     f.SrvFreeGame(gnLevel4Guid, game);
 }

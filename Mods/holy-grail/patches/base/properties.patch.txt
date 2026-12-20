@@ -1,0 +1,7 @@
+code	*done	func1	stat1
+pierce-immunity-cold	1	1	item_pierce_cold_immunity
+pierce-immunity-fire	1	1	item_pierce_fire_immunity
+pierce-immunity-ltng	1	1	item_pierce_light_immunity
+pierce-immunity-pois	1	1	item_pierce_poison_immunity
+pierce-immunity-dmg	1	1	item_pierce_damage_immunity
+pierce-immunity-mag	1	1	item_pierce_magic_immunity

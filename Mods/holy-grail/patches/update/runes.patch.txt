@@ -1,0 +1,25 @@
+Name	server	itype2	itype3
+Runeword10	*clear		
+Runeword20	*clear		
+Runeword25	*clear		
+Runeword27	*clear		
+Runeword29	*clear		
+Runeword31	*clear		
+Runeword36		miss	
+Runeword38	*clear		
+Runeword41	*clear		
+Runeword47	*clear		
+Runeword49	*clear		
+Runeword59	*clear		
+Runeword60	*clear	spea	
+Runeword62	*clear		miss
+Runeword69	*clear		
+Runeword71	*clear		
+Runeword91	*clear		
+Runeword92	*clear	spea	
+Runeword99	*clear		
+Runeword103	*clear		
+Runeword109	*clear	spea	
+Runeword121	*clear		
+Runeword130	*clear		
+Runeword168	*clear		
