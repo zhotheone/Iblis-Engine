@@ -89,7 +89,7 @@ foreach(_module IN LISTS IBLIS_MODULES)
   if(Python3_Interpreter_FOUND)
     add_custom_command(TARGET ${_module} PRE_LINK
       COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/comdat_any.py ${CMAKE_SOURCE_DIR}/x64/link/comdat_any.txt
-              ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${_module}.dir
+              ${CMAKE_CURRENT_BINARY_DIR}/${_module}.dir
       VERBATIM)
   endif()
 endforeach()
@@ -121,7 +121,7 @@ endforeach()
 if(Python3_Interpreter_FOUND)
   add_custom_command(TARGET Game PRE_LINK
     COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/comdat_any.py ${CMAKE_SOURCE_DIR}/x64/link/comdat_any.txt
-            ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/Game.dir
+            ${CMAKE_CURRENT_BINARY_DIR}/Game.dir
     VERBATIM)
 endif()
 
@@ -150,7 +150,7 @@ if(IBLIS_REPLAY)
   if(Python3_Interpreter_FOUND)
     add_custom_command(TARGET replay_engine PRE_LINK
       COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/comdat_any.py ${CMAKE_SOURCE_DIR}/x64/link/comdat_any.txt
-              ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/replay_engine.dir
+              ${CMAKE_CURRENT_BINARY_DIR}/replay_engine.dir
       VERBATIM)
   endif()
   target_link_options(replay_engine PRIVATE /SUBSYSTEM:CONSOLE /MANIFEST:NO /OPT:NOREF /OPT:NOICF /MAP)

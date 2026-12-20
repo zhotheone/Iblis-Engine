@@ -404,6 +404,32 @@ def layout(path, va_of, next_of):
     return changed
 
 
+def source_key(path):
+    """List source name or compiler object path -> (module, stem).
+
+    VS puts objects at <target>.dir/<config>/<file>.obj, losing the source folders that the list and other generators
+    keep; its module name and the file's stem are enough to match them.
+    """
+    s = path.replace(os.sep, "/")
+    module = ""
+    if ".dir/" in s:
+        prefix, s = s.split(".dir/", 1)
+        module = prefix.rsplit("/", 1)[-1]
+        if module == "Game":                       # VS compiles Source/Main into Game.dir
+            module = "Main"
+    if s.startswith(("Release/", "Debug/", "RelWithDebInfo/", "MinSizeRel/")):
+        s = s.split("/", 1)[1]
+    if s.endswith(".obj"):
+        s = s[:-4]
+    parts = [p for p in s.split("/") if p and p != "."]
+    if "Source" in parts:
+        parts = parts[parts.index("Source") + 1:]
+        if parts:
+            module = parts[0]
+    stem = os.path.splitext(parts[-1])[0] if parts else ""
+    return module, stem
+
+
 def main():
     lst, args = sys.argv[1], sys.argv[2:]
     wanted, drops, exports, locals_ = set(), {}, {}, {}
@@ -457,6 +483,11 @@ def main():
     for n, offs in seen.items():
         if len(offs) == 1 and n not in retargets:
             retargets[n] = ("_iblis_bss_image", next(iter(offs)))
+    drops = {source_key(k): v for k, v in drops.items()}
+    exports = {source_key(k): v for k, v in exports.items()}
+    locals_ = {source_key(k): v for k, v in locals_.items()}
+    bss_src = {source_key(k): v for k, v in bss_src.items()}
+    va_src = {source_key(k): v for k, v in va_src.items()}
     objs = []
     for a in args:
         if os.path.isdir(a):
@@ -465,23 +496,21 @@ def main():
         else:
             objs.append(a)
     for o in objs:
-        src = o.replace(os.sep, "/")
-        src = src.split(".dir/", 1)[1][:-4] if ".dir/" in src else src
-        src = src[len("x64/tree/"):] if src.startswith("x64/tree/") else src   # the x64 build compiles x64/tree
-        if src in drops:
-            drop(o, drops[src])
-        if src in exports:
+        key = source_key(o)
+        if key in drops:
+            drop(o, drops[key])
+        if key in exports:
             # a copy dropped for the definition Codex places isn't exported too (static_export.py can ask for both)
-            export(o, exports[src] - drops.get(src, set()))
-        if src in locals_:
-            localize(o, locals_[src])
-        own = bss_src.get(src, {})
+            export(o, exports[key] - drops.get(key, set()))
+        if key in locals_:
+            localize(o, locals_[key])
+        own = bss_src.get(key, {})
         if bss or own:
             drop(o, set(bss) | set(own))           # this object's own copy: its references now go to the name
         if retargets or own:
             retarget(o, dict(retargets, **{n: ("_iblis_bss_image", off) for n, off in own.items()}))
-        if va_of or src in va_src:
-            layout(o, dict(va_of, **va_src.get(src, {})), next_of)
+        if va_of or key in va_src:
+            layout(o, dict(va_of, **va_src.get(key, {})), next_of)
         mark(o, wanted)
     return 0
 

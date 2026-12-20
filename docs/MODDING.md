@@ -11,9 +11,11 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   per line, in load order; `#` starts a comment. Each id is a folder `Mods/<id>/`, laid out as in the MPQs. Every
   file the game opens through Storm (`SFileOpenFileEx`, and `SFileFileExistsEx` for existence checks) is looked up
   in those folders first, the last mod first, then in the MPQs as 1.14d does. Only opens that search every archive
-  are redirected; one naming a single archive reads that archive. A profile that names a missing mod, an id
-  with other characters than letters, digits, `-`, `_` and `.`, or the same mod twice stops the game with a message
-  naming it. `-modlog` writes `ModLog.txt` next to the exe: the mods in load order, then each file served from a
+  are redirected; one naming a single archive reads that archive. If the profile file or a listed mod is missing, the
+  client warns once and starts without mods, using the vanilla save folder. It leaves the settings, profile and
+  profile saves unchanged. In **Mods**, remove missing entries or choose another profile and select **Apply**.
+  Restoring the missing files and restarting also works. A dedicated server stops on missing content.
+  Invalid ids and duplicate entries still stop startup. `-modlog` writes `ModLog.txt` next to the exe: the mods in load order, then each file served from a
   mod, once, with the folder it came from (engine/platform/Mods.cpp; the Storm hook is in engine/patches/0001-mod-hooks.patch).
 - **E1, second step (saves per profile):** with `-profile NAME`, characters are listed from, created in and saved
   to `Profiles\NAME\` inside 1.14d's save folder (`FOG_GetSavePath`, engine/patches/0001-mod-hooks.patch), created when first
@@ -132,6 +134,10 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   height]`, where tab 0 is gems, 1 materials and 2 runes, and the square is on the stash panel. It also holds `limit`
   (the most a slot keeps, 99 if not given) and `cube` (`[x, y]`, where the cube cover goes). The first mod in the
   profile that has it wins.
+- `showLevelInfo` (true or false) enables item levels in tooltips and adds the area level and loaded mod count
+  under the automap version. Chronicle enables it. The launch flag `-levelinfo` works with any profile or none.
+  The area level comes from the current difficulty and Classic or Expansion column of levels.txt. Terror Zone
+  bonuses to individual monsters are separate. The count includes only mods loaded in this process.
 - `showItemLevel` and `showMaxSockets` (true or false) add lines to item tooltips (engine/patches/0209):
   - `showItemLevel`: "Item Level: N" on every item;
   - `showMaxSockets`: "Max Sockets: N" on an item with no sockets yet whose type and level allow some.
@@ -172,11 +178,22 @@ mod can bring, shown next to its details.
   version); the mods it can't load with; its `description` (scrolling) and its folder. At the bottom, whether
   the profile loads: the screen checks the order as loading does (requirements and their versions, incompatible
   mods, cycles), and says what stops it.
+- **Characters** copies a local character into the profile shown after **To** (0446). Use **Next profile**
+  to choose a destination, including **No mods**. Select a character by name and source folder and press **Copy**.
+  The list scans the save folders, so a deleted profile text file does not hide its characters. Apply any new
+  profile or mod changes before copying. **Copy** writes immediately and keeps the original. **Apply** switches
+  to the destination. **Back to mods** returns to the mod list.
+  - The importer checks the save header, name, size and checksum, rejects conflicting destination names, and
+    copies the character's key bindings, maps, mod record and per-mod state before publishing the save.
+    Shared stash and Chronicle files stay in their own profiles.
+  - Custom classes need matching class providers in order. Copying preserves the source data and mod record.
+    The normal compatibility warning still applies on load. Different mod tables or profile row numbers can
+    change items or skills. The importer does not remap those IDs. Saving the copy records its new mod set.
 - **Apply** (Enter) refuses a profile that wouldn't load, naming why. Otherwise it writes `Profiles\<name>.txt`
   (one id a line, with two comment lines at the top; a hand-written profile's comments aren't kept), sets
   `-profile <name>` in IblisEngine.ini (taking out any other `-profile`, keeping every other flag and comment; for
   "No mods" the `-profile` is only taken out) and, when that isn't what the game started with, starts the game again
-  with the same command line and the new `-profile`, and closes this one. **Cancel** (Esc) changes nothing.
+  with the same command line and the new `-profile`, and closes this one. **Cancel** (Esc) discards menu edits. Characters already copied remain in the destination.
 - The screen reads manifests with the loader's own code, so it agrees with what loading would say. An `.mpq` mod's
   archive is opened only to read its manifest and icon, then closed; a `.zip` mod's manifest and icon are unpacked
   into its cache folder as when it loads.
@@ -1219,8 +1236,7 @@ A mod adds or replaces the game's text with `strings/*.json`, read in file-name 
 - one object of `"key": "text"` pairs.
 
 A key is looked up in the mods' strings before the game's three string tables, so a mod can name its own skills,
-items and monsters (the keys its table rows give) and replace a stock text that the game finds by key. Text the
-game finds by number (most of the menus) is not replaced. Each mod string gets a number from 30000 up, past the
+items and monsters (the keys its table rows give) and replace a stock text that the game finds by key. Numeric lookups use the original text unless a translation pack supplies its ID (below). Each mod string gets a number from 30000 up, past the
 tables' ranges, for the table fields that keep a string by number; 35,535 strings fit.
 
 A mod's text replaces a stock key only when it takes the same arguments as the game's, in order (a number for `%d`,
@@ -1234,6 +1250,33 @@ Skill descriptions: skilldesc lines 76 (a synergy: textA filled with the skill n
 with the string textB) and 79 (as 76, calcA divided by calcB) are D2R's; 136 is D2R's 36 (calcA divided by calcB into
 textA, or into textB when that is given and the value isn't 1), since 1.14d's 36 is another line. 74 and 75 are the
 same in both. 79 and 136 write a value that isn't whole with one decimal ("+0.2 seconds per level"), as D2R does.
+
+### Ukrainian localization
+
+Open `build/Ukrainian.html` locally. Search by English text, Ukrainian text, table key or numeric ID.
+The editor keeps a draft in this browser. **Export uk.json** saves a portable UTF-8 file and
+**Import JSON** merges a backup, asking before replacing existing translations. Empty fields use
+the game's original language. Keep the order of format codes, line breaks, dialogue timing numbers
+and color markers. Use a straight apostrophe. Check long translations in the game for clipping.
+
+Put the export in `Mods/ukrainian/strings/uk.json` and enable `ukrainian` last in the profile.
+For an existing Chronicle profile, `Mods/holy-grail/strings/uk.json` works without changing the
+load order and switching shared stashes. Restart the game to reload it. A standalone translation
+folder can use a manifest with `"kind": "visual"`. The filename selects the Cyrillic fonts.
+Patch 0449 checks all 14 font pairs and supplies the missing Ukrainian letter shapes in memory
+for stock CYR fonts whose rows point at placeholder frames. The archives stay unchanged.
+
+The editor reads all three English string tables and selected engine labels. It omits blank rows.
+A key like `@10001` identifies an original row, even when multiple entries share a name.
+The base, patch and expansion tables start at 0, 10000 and 20000. Both numeric and named
+lookups retain their IDs. A translation with incompatible format arguments falls back to the
+original. Named mod strings like `ChronicleEligibilityNotice` use the usual key lookup.
+Text embedded in artwork, unkeyed engine literals and other mods' own text need separate work.
+
+To regenerate the page after applying the x64 patches, extract `string.tbl`, `patchstring.tbl`
+and `expansionstring.tbl` from `data/local/lng/eng` in your own archives to one directory, then run
+`python3 tools/ukrainian.py DIRECTORY build/Ukrainian.html`. Keep the generated page and extracted
+game data local.
 
 ## Animation data
 
@@ -1341,14 +1384,20 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
   nothing.
 - **Taking out:** clicking a slot takes one item out into the inventory, where it fits. As D2R's withdraw does, the
   item is made anew from its code.
-- **Saving:** every change saves the counts and the character together.
-- **Messages:** the client sends button 0x62 (put in) and 0x63 (take out, with the slot) of message 0x4F, and the
+- **Shortcuts (0448)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
+  one. Shift-click to deposit every matching item from the backpack up to the slot limit. The slot is
+  chosen by item code. Click or Ctrl-click a slot to withdraw one. Shift-click withdraws as many as fit.
+  The cube, belt and equipped items stay untouched. Shift takes priority when both keys are down.
+- **Saving:** each transfer saves the counts and the character once.
+- **Messages:** message 0x4F uses 0x65 for cursor deposits, 0x66 and 0x67 for one or all (item ID),
+  and 0x63 for withdrawals (slot in the low word, high word 1 for a stack). 0x62 belongs to ground drops. The
   server sends the counts with event 0x5A type 112 (the slot << 16 | the count; 0xFFFFFFFF first, to clear them).
   1.14d uses none of these.
 - **Gold:** these tabs have no gold.
 - **Art:** the mod's `ui\panel\AdvStashTabs` (five tabs, 63x31: active frames 0-4, inactive 5-9),
   `AdvStashGems`, `AdvStashMats` and `AdvStashRunes` (the pages, in the stash panel's four pieces) and `AdvStashCube`
-  (the cube cover).
+  (the cube cover). When AdvStashTabs is absent, patch 0450 fits the game's shop tabs to the stash,
+  uses the shop arrows for shared pages and draws black slots against the quest log stone.
 - **Names:** the tab names are the mod's strings `gems`, `materials` and `runes`, else English.
 - **The Horadric Cube** (engine/patches/0211): as in D2R's Reign of the Warlock, a player who has the cube sees its
   grid on these pages, where the manifest's `cube` puts it, with D2R's Transmute button under it (`ui\panel\MiniConvert`,
@@ -1406,6 +1455,39 @@ X closes it.
   for an item of an equipment category, `itemCode` for another. Keys go to the box as on the Chronicle's. The mouse over
   a listed item shows its inventory picture (engine/patches/0237).
 - **Saving:** each edit saves at once, in D2R's profile code.
+
+### Chronicle mod
+
+Copy `Mods/holy-grail` next to the other mods in your game folder and enable it in a profile.
+The displayed name is **Chronicle**. The folder ID and `chronicle.holyGrail` setting keep existing profiles
+and collection progress working. Use an x64 engine with patches through 0450. The mod includes five offline shared
+pages and 80 advanced slots for gems, skulls, materials and runes, with up to 99 of each.
+**L** opens the loot filter when unbound. **Less clutter** hides ammunition and gold below 1,000.
+**Keep socket bases** hides low and normal quality weapons and armor except socketed or ethereal ones.
+Select a preset to activate it. The Show Items toggle controls when labels appear. The selected filter
+controls which labels appear in both toggle and hold modes. Quest items stay visible.
+Press **J** in game with J unbound. **Remaining** hides collected entries. The counter follows the selected category.
+Both search fields use black backgrounds with a gold border when focused. Long searches scroll to
+keep the end of the text visible. The Chronicle search accepts Latin keyboard input.
+
+- **Unique, Sets and Runewords** show names even before discovery. The Grail includes enabled uniques,
+  set pieces and complete runewords, including rows excluded by another mod's Chronicle settings.
+  Rainbow Facets use separate row numbers. Runewords show the rune sequence, socket count and an example
+  nonmagical base where one fits. Ladder restrictions still apply. For offline ladder recipes and events,
+  use `-offlinecontent`.
+- **Items** counts one per base code across qualities. It covers spawnable and quest rows plus special
+  items such as keys, organs, essences and rejuvenation potions. The Legacy category lists the other base rows
+  separately so they do not block completion. Random affix combinations share a base.
+  Each tab uses the Chronicle's 1,024-entry limit.
+- **Sources** show an example from the expansion act bosses' ordinary treasure classes at a sufficient
+  level, vendor availability, quest guidance or a cube recipe. The boss search checks Normal through Hell.
+  These are leads, not drop probabilities. Scripted sources assume stock rules. Custom tables, event conditions
+  and game mode can change availability. Some table entries have no ordinary source.
+- **Progress** uses the profile's `Chronicle.json`. Existing Chronicle events still count. Every quarter
+  second during play and when opening the list, the mod also checks the local player's inventory, equipped
+  gear, belt and loaded stash, including starter gear and trades. Unidentified items count toward their
+  base only. Items disposed of before a scan can be missed. Open each character to register existing gear.
+  Previously discarded items cannot be recovered from a save. No changes to drop rates or character format.
 
 ### Chronicle
 

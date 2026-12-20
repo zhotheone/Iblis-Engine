@@ -306,10 +306,12 @@ struct Mod
     struct AdvStashSlot { char szCode[5]; int nTab, nX, nY, nWidth, nHeight; };
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
+    bool bShowLevelInfo = false;
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
     std::shared_ptr<LootData> pLootFilter;   // "lootFilter": D2R's loot filter categories (IBLIS_LootFilterShows)
     bool bTerrorZones = false;          // "terrorZones": Terror Zones on without -terrorzones (D2R's offline Terror Zones)
+    bool bHolyGrail = false;
     bool bChronicle = false;            // "chronicle": D2R's Chronicle (IBLIS_ModChronicle, engine/patches/0215)
     std::set<std::string> aChronicleExcluded[2];   // its "exclude": the set items [0] and uniques [1] it leaves out
     std::map<std::string, std::string> aChronicleCategoryNames;   // its "categoryNames": item category -> its name (0216)
@@ -1175,6 +1177,12 @@ void ReadManifest(Mod& tMod)
             (std::string(szKey) == "showItemLevel" ? tMod.bShowItemLevel : tMod.bShowMaxSockets) = pShow->bValue;
         }
     }
+    if (const Json* pInfo = tManifest.Get("showLevelInfo"))
+    {
+        if (pInfo->eType != Json::Bool)
+            Fail("The mod \"" + tMod.sId + "\": \"showLevelInfo\" in manifest.json is true or false.");
+        tMod.bShowLevelInfo = pInfo->bValue;
+    }
     if (const Json* pTerror = tManifest.Get("terrorZones"))
     {
         if (pTerror->eType != Json::Bool)
@@ -1188,6 +1196,12 @@ void ReadManifest(Mod& tMod)
         if (pChronicle->eType != Json::Object)
             Fail(sBad);
         tMod.bChronicle = true;
+        if (const Json* pGrail = pChronicle->Get("holyGrail"))
+        {
+            if (pGrail->eType != Json::Bool)
+                Fail("The mod \"" + tMod.sId + "\": chronicle.holyGrail must be true or false.");
+            tMod.bHolyGrail = pGrail->bValue;
+        }
         if (const Json* pExclude = pChronicle->Get("exclude"))
         {
             if (pExclude->eType != Json::Object)
@@ -3201,9 +3215,26 @@ const ModState& State()
     sState.sBase = ExeFolder();
     const std::string sFile = sState.sBase + "Profiles\\" + sProfile + ".txt";
 
+    auto missing = [](const std::string& sProblem) -> const ModState& {
+        if (HasFlag("server"))
+            Fail(sProblem);
+        // Never expose a profile's saves to a partially loaded mod list.
+        sState = ModState{};
+        std::string sMessage = sProblem + "\n\nStarting without mods. Your profile and its saves are unchanged.";
+        if (!HasFlag("nomodmenu"))
+            sMessage += "\nOpen Mods on the main menu to fix the profile or choose another one.";
+        MessageBoxA(nullptr, sMessage.c_str(), "Iblis Engine: mods", MB_OK | MB_ICONWARNING);
+        return sState;
+    };
+
     HANDLE hFile = CreateFileA(sFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (hFile == INVALID_HANDLE_VALUE)
-        Fail("Profile \"" + sProfile + "\" not found: " + sFile);
+    {
+        const DWORD nError = GetLastError();
+        if (nError == ERROR_FILE_NOT_FOUND || nError == ERROR_PATH_NOT_FOUND)
+            return missing("Profile file not found: " + sFile);
+        Fail("Can't open " + sFile + " (error " + std::to_string(nError) + ").");
+    }
     std::string sText;
     char aBuffer[4096];
     DWORD nRead = 0;
@@ -3239,7 +3270,7 @@ const ModState& State()
         if (bFolder + bMpq + bZip > 1)
             Fail("The mod \"" + sLine + "\" is in " + sMods + " more than once (as a folder, an .mpq or a .zip): keep one.");
         if (!bFolder && !bMpq && !bZip)
-            Fail("Profile \"" + sProfile + "\" loads the mod \"" + sLine + "\", which isn't in " + sMods + " (as a folder, an .mpq or a .zip).");
+            return missing("Profile \"" + sProfile + "\" needs the missing mod \"" + sLine + "\" in " + sMods);
         auto pMod = std::make_unique<Mod>();
         pMod->sId = sLine;
         if (bFolder)
@@ -3491,10 +3522,22 @@ extern "C" int IBLIS_ModAdvStashCube(int* pX, int* pY)
     return 1;
 }
 
+// A negative count hides the automap details. Zero is a valid unmodded game.
+extern "C" int IBLIS_LevelInfoModCount()
+{
+    static const bool enabled = HasFlag("levelinfo");
+    const auto& mods = State().aMods;
+    if (!enabled && std::none_of(mods.begin(), mods.end(), [](const auto& mod) { return mod->bShowLevelInfo; }))
+        return -1;
+    return (int)mods.size();
+}
+
 // Whether a mod in the profile asks, with its manifest's "showItemLevel" (nWhich 0) or "showMaxSockets" (1), for the
 // item tooltip's item level or most sockets line (D2Client UI/inv.cpp, engine/patches/0209)
 extern "C" int IBLIS_ModShowItemInfo(int nWhich)
 {
+    if (nWhich == 0 && IBLIS_LevelInfoModCount() >= 0)
+        return 1;
     for (const auto& pMod : State().aMods)
         if (nWhich == 0 ? pMod->bShowItemLevel : pMod->bShowMaxSockets)
             return 1;
@@ -5443,6 +5486,12 @@ extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault)
     return aValues[(size_t)nRecord];
 }
 
+extern "C" int IBLIS_AutosaveEnabled()
+{
+    static const bool enabled = HasFlag("autosave");
+    return enabled;
+}
+
 extern "C" int IBLIS_OfflineContentEnabled()
 {
     static const bool enabled = HasFlag("offlinecontent");
@@ -7007,6 +7056,8 @@ const int kModStringBase = 30000;
 
 struct ModStrings
 {
+    bool ukrainian = false;
+    std::map<int, IblisWideString> byTableId;
     std::map<std::string, int> aByKey;
     std::vector<IblisWideString> aText;
 };
@@ -7054,6 +7105,8 @@ const ModStrings& Strings()
             std::string sText = ReadModFile(*pMod, sFile);
             if (sText.compare(0, 3, "\xEF\xBB\xBF") == 0)
                 sText.erase(0, 3);
+            const bool ukrainian = sFile == "strings\\uk.json";
+            sStrings.ukrainian |= ukrainian;
             Json tJson;
             JsonReader tReader(sText);
             if (!tReader.Read(tJson) || (tJson.eType != Json::Array && tJson.eType != Json::Object))
@@ -7061,8 +7114,22 @@ const ModStrings& Strings()
             if (tJson.eType == Json::Object)
             {
                 for (const auto& tMember : tJson.aMembers)
-                    if (tMember.second.eType == Json::String)
-                        Set(*pMod, sFile, tMember.first, tMember.second.sValue);
+                {
+                    if (tMember.second.eType != Json::String)
+                        continue;
+                    const auto& key = tMember.first;
+                    const auto& value = tMember.second.sValue;
+                    if (ukrainian && !key.empty() && key[0] == '@')
+                    {
+                        if (key.size() < 2 || key.size() > 6 || key.find_first_not_of("0123456789", 1) != std::string::npos)
+                            Fail("Invalid translation ID in uk.json: " + key);
+                        const int id = atoi(key.c_str() + 1);
+                        if (id < kModStringBase && !value.empty())
+                            sStrings.byTableId[id] = Widen(value);
+                    }
+                    else
+                        Set(*pMod, sFile, key, value);
+                }
                 continue;
             }
             for (const Json& tItem : tJson.aItems)
@@ -7125,6 +7192,29 @@ static std::string FormatArguments(const wchar_t* pText)
 extern "C" int IBLIS_StringArgumentsMatch(const wchar_t* pModText, const wchar_t* pGameText)
 {
     return FormatArguments(pModText) == FormatArguments(pGameText);
+}
+
+extern "C" int IBLIS_Ukrainian()
+{
+    return !State().aMods.empty() && Strings().ukrainian;
+}
+
+// Keep the table ID even for key lookups. Several rows share the same key.
+extern "C" const wchar_t* IBLIS_Translate(int id, const wchar_t* original)
+{
+    if (!original || !*original || id >= kModStringBase || !IBLIS_Ukrainian())
+        return original;
+    const auto& rows = Strings().byTableId;
+    const auto it = rows.find(id);
+    if (it == rows.end())
+        return original;
+    const wchar_t* text = IblisWidePtr(it->second);
+    if (!*text || !IBLIS_StringArgumentsMatch(text, original))
+        return original;
+    for (const wchar_t* p = original; *p; ++p)
+        if (*p == L'\\')
+            return original;
+    return text;
 }
 
 // A mod's string by the index IBLIS_ModStringByKey gave, or null.
@@ -10733,8 +10823,15 @@ struct MenuProfile
     bool bNew = false;
 };
 
+struct MenuCharacter
+{
+    std::string folder, name, label;
+};
+
 struct MenuState
 {
+    std::vector<MenuCharacter> aCharacters;
+    std::string sDestination;
     std::string sBase;
     std::vector<MenuMod> aMods;            // by id, alphabetical
     std::vector<MenuProfile> aProfiles;    // [0] is "No mods"
@@ -10980,7 +11077,7 @@ int MenuRowOf(const std::string& sId)
 }
 
 // The current profile's load order checked as loading checks it: "" when it loads.
-std::string MenuCheck()
+std::string MenuCheck(std::vector<std::string>* classOwners = nullptr)
 {
     MenuState& tMenu = Menu();
     const MenuProfile& tProfile = MenuCurrent();
@@ -11006,6 +11103,9 @@ std::string MenuCheck()
     try
     {
         SortMods(tState);
+        if (classOwners)
+            for (const auto& mod : tState.aMods)
+                classOwners->insert(classOwners->end(), mod->aClasses.size(), mod->sId);
     }
     catch (const ModProblem& tProblem)
     {
@@ -11620,11 +11720,168 @@ extern "C" int IBLIS_ModMenuOpen()
     return static_cast<int>(tMenu.aRows.size());
 }
 
+// List saves independently of the installed profiles. A deleted .txt must not hide its characters.
+extern "C" int IBLIS_ModMenuCharacters()
+{
+    MenuState& menu = Menu();
+    menu.aCharacters.clear();
+    menu.sDestination.clear();
+    char path[MAX_PATH] = {};
+    if (!FOG_GetSavePath(path, sizeof(path)) || !*path)
+        return 0;
+    std::string root = path;
+    if (!State().sProfile.empty())
+    {
+        const std::string suffix = "Profiles\\" + State().sProfile + "\\";
+        if (root.size() <= suffix.size() || root.compare(root.size() - suffix.size(), suffix.size(), suffix))
+            return 0;
+        root.resize(root.size() - suffix.size());
+    }
+    const std::string profiles = root + "Profiles\\";
+    menu.sDestination = menu.nProfile ? profiles + MenuCurrent().sName + "\\" : root;
+    auto scan = [&](const std::string& folder, const std::string& profile) {
+        if (!_stricmp(folder.c_str(), menu.sDestination.c_str()))
+            return;
+        WIN32_FIND_DATAA file;
+        HANDLE find = FindFirstFileA((folder + "*.d2s").c_str(), &file);
+        if (find == INVALID_HANDLE_VALUE)
+            return;
+        do
+        {
+            std::string name = file.cFileName;
+            if ((file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || name.size() <= 4 || name.size() > 19)
+                continue;
+            name.resize(name.size() - 4);
+            if (ValidName(name) && name.find('.') == std::string::npos)
+                menu.aCharacters.push_back({folder, name, name + "  (" + profile + ")"});
+        } while (FindNextFileA(find, &file));
+        FindClose(find);
+    };
+    scan(root, kMenuNoMods);
+    WIN32_FIND_DATAA dir;
+    HANDLE find = FindFirstFileA((profiles + "*").c_str(), &dir);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if ((dir.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && ValidName(dir.cFileName))
+                scan(profiles + dir.cFileName + "\\", dir.cFileName);
+        } while (FindNextFileA(find, &dir));
+        FindClose(find);
+    }
+    return static_cast<int>(menu.aCharacters.size());
+}
+
+extern "C" const char* IBLIS_ModMenuCharacter(int row)
+{
+    const auto& chars = Menu().aCharacters;
+    return row >= 0 && row < (int)chars.size() ? chars[row].label.c_str() : "";
+}
+
+int __stdcall FOG_ComputeChecksum(unsigned char* pData, int nSize);
+
+// Keep the source .mods record for the normal compatibility check on first load.
+// Publish the .d2s last, and on failure remove only files created by this import.
+extern "C" const char* IBLIS_ModMenuImport(int row)
+{
+    MenuState& menu = Menu();
+    if (row < 0 || row >= (int)menu.aCharacters.size() || menu.sDestination.empty())
+        return "Select a character first.";
+    const auto& target = MenuCurrent();
+    if (target.bNew || target.aMods != target.aSaved)
+        return "Apply the profile changes first, then reopen Characters.";
+    std::vector<std::string> classOwners;
+    if (!MenuCheck(&classOwners).empty() || (menu.nProfile && !IsFile(menu.sBase + "Profiles\\" + target.sName + ".txt")))
+        return "Fix the destination profile before importing.";
+    const auto& source = menu.aCharacters[row];
+    const std::string from = source.folder + source.name;
+    const std::string to = menu.sDestination + source.name;
+    if (to.size() + 9 >= MAX_PATH || !MakeFolders(to))
+        return "Cannot create the destination save folder.";
+    WIN32_FIND_DATAA file;
+    HANDLE find = FindFirstFileA((to + ".*").c_str(), &file);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        FindClose(find);
+        return "That name is already in use here. No files changed.";
+    }
+    std::string save = ReadDiskFile(from + ".d2s");
+    auto* data = reinterpret_cast<unsigned char*>(&save[0]);
+    if (save.size() < 0x14F || save.size() > 0x3F00 || U32(data) != 0xAA55AA55 || U32(data + 8) != save.size()
+        || U32(data + 4) < 92 || U32(data + 4) > 96 || save[0x14 + source.name.size()]
+        || _stricmp(save.c_str() + 0x14, source.name.c_str()))
+        return "Invalid or unsupported character save.";
+    const auto checksum = U32(data + 12);
+    std::memset(data + 12, 0, 4);
+    if ((unsigned int)FOG_ComputeChecksum(data, (int)save.size()) != checksum)
+        return "The character save failed its checksum.";
+    std::memcpy(data + 12, &checksum, 4);
+    // Custom class numbers depend on the order of the mods that add them.
+    if (data[0x28] >= 7)
+    {
+        std::vector<std::string> savedOwners;
+        for (const auto& saved : ParseModsFile(ReadDiskFile(from + ".mods")))
+        {
+            const int index = MenuFind(saved.first);
+            if (index < 0 || !menu.aMods[index].sProblem.empty())
+                return "Install the original class mods before copying this character.";
+            const Mod& mod = *menu.aMods[index].pMod;
+            savedOwners.insert(savedOwners.end(), mod.aClasses.size(), mod.sId);
+        }
+        if (savedOwners != classOwners || data[0x28] - 7u >= classOwners.size())
+            return "The destination needs the same custom classes in the same order.";
+    }
+
+    std::vector<std::string> created;
+    auto writeNew = [&](const std::string& suffix, const std::string& bytes) {
+        const std::string path = to + suffix;
+        if (path.size() >= MAX_PATH)
+            return false;
+        HANDLE out = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+        if (out == INVALID_HANDLE_VALUE)
+            return false;
+        created.push_back(path);
+        DWORD written = 0;
+        const bool ok = bytes.empty() || (WriteFile(out, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size());
+        return CloseHandle(out) && ok;
+    };
+    find = FindFirstFileA((from + ".*").c_str(), &file);
+    if (find == INVALID_HANDLE_VALUE)
+        return "Cannot read the source folder.";
+    bool ok = true;
+    do
+    {
+        const std::string name = file.cFileName;
+        if (file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || name.size() <= source.name.size())
+            continue;
+        const std::string suffix = Lower(name.substr(source.name.size()));
+        if (suffix != ".key" && suffix != ".map" && suffix != ".mods"
+            && !(suffix.size() == 4 && suffix.compare(0, 3, ".ma") == 0 && suffix[3] >= '0' && suffix[3] <= '9')
+            && !(suffix.size() > 7 && suffix.compare(suffix.size() - 6, 6, ".state") == 0)
+            && !(suffix.size() > 9 && suffix.compare(suffix.size() - 8, 8, ".automap") == 0))
+            continue;
+        const std::string bytes = ReadDiskFile(source.folder + name);
+        ok = !file.nFileSizeHigh && bytes.size() == file.nFileSizeLow && writeNew(name.substr(source.name.size()), bytes);
+    } while (ok && FindNextFileA(find, &file));
+    ok = ok && GetLastError() == ERROR_NO_MORE_FILES;
+    FindClose(find);
+    if (ok && writeNew(".d2s.part", save) && MoveFileExA((to + ".d2s.part").c_str(), (to + ".d2s").c_str(), 0))
+        return nullptr;
+    bool cleaned = true;
+    for (const auto& path : created)
+        if (!DeleteFileA(path.c_str()))
+            cleaned = false;
+    if (!cleaned)
+        return "Copy failed. Some new files remain in the destination folder.";
+    return "Copy failed. Check available space and file permissions.";
+}
+
 extern "C" void IBLIS_ModMenuClose()
 {
     MenuState& tMenu = Menu();
     tMenu.aMods.clear();
     tMenu.aProfiles.clear();
+    tMenu.aCharacters.clear();
     tMenu.aRows.clear();
 }
 
@@ -11654,6 +11911,7 @@ extern "C" void IBLIS_ModMenuSetProfile(int nProfile)
     if (tMenu.aProfiles.empty())
         return;
     const int nCount = static_cast<int>(tMenu.aProfiles.size());
+    tMenu.aCharacters.clear();
     tMenu.nProfile = ((nProfile % nCount) + nCount) % nCount;
     MenuLayRows();
 }
@@ -12006,7 +12264,7 @@ extern "C" int IBLIS_ModMenuApply(const char** pszProblem)
         SettingChoices()[tChoice.first] = tChoice.second;
     tMenu.aSettings.clear();
     // The game reads its mods once, at start: the same profile listing the same mods in the same order needs no restart.
-    bool bSame = _stricmp(ProfileArgument().c_str(), sName.c_str()) == 0;
+    bool bSame = _stricmp(State().sProfile.c_str(), sName.c_str()) == 0;
     if (bSame && !sName.empty())
     {
         const std::vector<std::string>& aStarted = State().aListed;
@@ -12969,10 +13227,20 @@ extern "C" int IBLIS_ModChronicle()
     return ChronicleMod() != nullptr;
 }
 
+extern "C" int IBLIS_HolyGrail()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bHolyGrail)
+            return 1;
+    return 0;
+}
+
 // Whether the Chronicle leaves out a set item (0) or a unique (1), by its index name (D2R's disableChronicle).
 extern "C" int IBLIS_ModChronicleExcluded(int nType, const char* szName)
 {
     const Mod* pMod = ChronicleMod();
+    if (IBLIS_HolyGrail())
+        return !szName || !*szName || strncmp(szName, "iblis-unused-", 13) == 0;
     return pMod && szName && nType >= 0 && nType < 2 && pMod->aChronicleExcluded[nType].count(szName) != 0;
 }
 
@@ -13208,8 +13476,8 @@ extern "C" int IBLIS_ChronicleEntryParts(int nType, const char* szKey, char* szW
 // nMax x nMax (0 for no limit), as a one-frame DC6 (0244: the Chronicle screen's item pictures, which D2R shows shrunk
 // to its rows, and its stone, a piece of the quest log's). Each pixel is the source pixel nearest its centre; none is
 // made larger. nMirror: 1 flips it left to right, 2 top to bottom (0247: mirrored tiles of the stone meet without seams). Writes the file to pOut and gives its size, or 0 when the input isn't a DC6 or pOut is too small.
-extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
-                             unsigned char* pOut, int nOutMax, int nMirror)
+static int Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
+                             unsigned char* pOut, int nOutMax, int nMirror, int accent)
 {
     auto Le32 = [&](long long nAt) -> unsigned int {
         return nAt >= 0 && nAt + 4 <= nIn ? (unsigned int)pIn[nAt] | (unsigned int)pIn[nAt + 1] << 8 | (unsigned int)pIn[nAt + 2] << 16 | (unsigned int)pIn[nAt + 3] << 24 : 0;
@@ -13217,11 +13485,11 @@ extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex,
     if (!pIn || nIn < 28 || Le32(0) != 6 || nFrameIndex < 0 || (unsigned int)nFrameIndex >= Le32(16) * Le32(20))
         return 0;
     const unsigned int nFrame = Le32(24 + 4LL * nFrameIndex);
-    if (nFrame + 32 > (unsigned int)nIn)
+    if (nIn < 32 || nFrame > (unsigned int)nIn - 32)
         return 0;
     const int nFullWidth = (int)Le32(nFrame + 4), nFullHeight = (int)Le32(nFrame + 8);
     const unsigned int nLength = Le32(nFrame + 28);
-    if (nFullWidth <= 0 || nFullHeight <= 0 || nFullWidth > 1024 || nFullHeight > 1024 || nFrame + 32 + nLength > (unsigned int)nIn)
+    if (nFullWidth <= 0 || nFullHeight <= 0 || nFullWidth > 1024 || nFullHeight > 1024 || nLength > (unsigned int)nIn - nFrame - 32)
         return 0;
     std::vector<int> aPixels(static_cast<size_t>(nFullWidth) * nFullHeight, -1);   // -1 see-through
     {
@@ -13237,6 +13505,37 @@ extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex,
                 for (int i = 0; i < c && p < pEnd; ++i, ++x, ++p)
                     if (x < nFullWidth) aPixels[static_cast<size_t>(y) * nFullWidth + x] = *p;
         }
+    }
+    // Stock CYR maps Ukrainian letters to placeholder frames. Add the upturn
+    // or diaeresis above the ink, keeping the original baseline.
+    if (accent)
+    {
+        int top = 0;
+        while (top < nFullHeight && *std::max_element(aPixels.begin() + top*nFullWidth,
+                                                     aPixels.begin() + (top+1)*nFullWidth) < 0)
+            ++top;
+        const int dot = nWidth >= 9 ? 2 : 1;
+        if (nWidth < 3 || nWidth > nFullWidth || top >= nFullHeight)
+            return 0;
+        if (accent == 2 && nFrameIndex == 'i')
+        {
+            // Remove the existing single dot where the font uses lowercase.
+            for (int y = top+1; y < (top+nFullHeight)/2; ++y)
+                if (*std::max_element(aPixels.begin()+y*nFullWidth, aPixels.begin()+(y+1)*nFullWidth) < 0)
+                {
+                    std::fill(aPixels.begin(), aPixels.begin()+y*nFullWidth, -1);
+                    top = y+1;
+                    break;
+                }
+        }
+        const int y0 = std::max(0, top-dot-1);
+        for (int y = y0; y < (accent == 1 ? top+1 : y0+dot); ++y)
+            for (int x = 0; x < dot; ++x)
+            {
+                aPixels[y*nFullWidth+nWidth-2-x] = 31;
+                if (accent == 2)
+                    aPixels[y*nFullWidth+x] = 31;
+            }
     }
     if (nWidth <= 0 || nHeight <= 0)
         nX = nY = 0, nWidth = nFullWidth, nHeight = nFullHeight;
@@ -13292,6 +13591,35 @@ extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex,
         return 0;
     memcpy(pOut, sFile.data(), sFile.size());
     return (int)sFile.size();
+}
+
+extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
+                             unsigned char* pOut, int nOutMax, int nMirror)
+{
+    return Dc6Part(pIn, nIn, nFrameIndex, nX, nY, nWidth, nHeight, nMax, pOut, nOutMax, nMirror, 0);
+}
+
+// The 1.14d CYR files have 256 frames. Replace only the six placeholders
+// in the in-memory copy. The other two letters use Latin I and i directly.
+extern "C" int IBLIS_UkrainianFont(unsigned char* file, int size, const unsigned char* widths)
+{
+    if (size < 24+256*4 || memcmp(file+16, "\1\0\0\0\0\1\0\0", 8))
+        return 0;
+    const int targets[] = {4, 20, 16, 17, 7, 23};
+    const int sources[] = {221, 253, 195, 227, 'I', 'i'};
+    int used = 0;
+    for (int i = 0; i < 6; ++i)
+    {
+        unsigned char frame[4096];
+        const int n = Dc6Part(file, size, sources[i], 0, 0, widths[i], 64, 0, frame, sizeof(frame), i < 2, i/2);
+        if (n <= 28)
+            return 0;
+        const unsigned int offset = size + used;
+        memcpy(file+24+targets[i]*4, &offset, 4);
+        memcpy(file+offset, frame+28, n-28);
+        used += n-28;
+    }
+    return 1;
 }
 
 // ---- D2R's loot filter screen's edits (engine/patches/0217) ----

@@ -79,7 +79,9 @@ entry's callbacks and value drawing in D2Client's Unknown_0047CC90.cpp.
 Flags for `IblisEngine.ini`, all off unless listed (docs/DIFFERENCES.md):
 
 ```
+-autosave         # save the character every minute of active single-player gameplay
 -offlinecontent   # ladder runewords, the Uber portals and their bosses, Diablo Clone in single player
 -autogold         # gold within reach is picked up on its own
+-levelinfo        # item levels in tooltips, area level and loaded mod count under the automap version
 -showitemstoggle  # Alt toggles the item labels; Ctrl+Alt shows them only while held
 ```

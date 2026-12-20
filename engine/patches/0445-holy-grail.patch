@@ -1,0 +1,610 @@
+--- a/Source/D2Client/UI/text.cpp
++++ b/Source/D2Client/UI/text.cpp
+@@ -2243,7 +2243,7 @@
+ extern "C" void IBLIS_InvChronicleEligible(unsigned int nItemId);   // UI/inv.cpp
+ D2RuneDataTbl* __fastcall DATATBLS_GetRuneDataTables(); // 0x00639CB0
+ 
+-static void IBLIS_TextUtf8(const Unicode* pText, char* szOut, int nOut)
++extern "C" void IBLIS_TextUtf8(const Unicode* pText, char* szOut, int nOut)
+ {
+     int n = 0;
+     for (; pText && pText->wChar && n < nOut - 4; ++pText)
+@@ -2266,6 +2266,7 @@
+     szOut[n] = 0;
+ }
+ 
++extern "C" const char* IBLIS_ChrUniqueKey(int i);
+ static void IBLIS_TextChronicleRecorded(unsigned int dwParam, Unicode* wszBuffer)
+ {
+     const int nType = (int)(dwParam >> 30);
+@@ -2275,7 +2276,7 @@
+     const Unicode* pName = 0;
+     if (nType == 1 && nRow < sgptDataTables->nUniqueItemsTxtRecordCount)
+     {
+-        szKey = sgptDataTables->pUniqueItemsTxt[nRow].szName;
++        szKey = IBLIS_ChrUniqueKey(nRow);
+         pName = D2LANG_GetStringFromTblIndex(sgptDataTables->pUniqueItemsTxt[nRow].wTblIndex);
+     }
+     else if (nType == 0 && nRow < sgptDataTables->nSetItemsTxtRecordCount)
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -2823,6 +2823,150 @@
+ extern "C" int IBLIS_ChronicleEntry(int nType, const char* szKey, long long* pTime, char* szOut, int nOut);
+ D2RuneDataTbl* __fastcall DATATBLS_GetRuneDataTables(); // 0x00639CB0
+ 
++#include "D2ItemsWorld.h"
++#include "D2ItemTypes.h"
++extern "C" int IBLIS_ChronicleHas(int nType, const char* szKey);
++extern "C" int IBLIS_HolyGrail();
++extern "C" int IBLIS_GrailDrop(unsigned short nClass, int nItem);
++extern "C" int IBLIS_ChronicleRecord(int, const char*, const char*, const char*, const char*);
++extern "C" void IBLIS_TextUtf8(const Unicode*, char*, int);
++
++static const char* IBLIS_GrailCode(const D2ItemsTxt* pItem)
++{
++    static char szCode[5];
++    memcpy(szCode, &pItem->dwCode, 4);
++    return szCode;
++}
++
++// Scripted rewards and cube ingredients can have spawnable=0.
++static const char* IBLIS_GrailSpecial(unsigned int dwCode)
++{
++    switch (dwCode)
++    {
++    case ' gel': return "Tristram - Wirt's body";
++    case ' mdh': return "Barracks - the Smith's forge";
++    case ' skb': case ' dkb': return "Dark Wood - Tree of Inifuss, then Akara";
++    case ' ssa': return "Sewers level 3 - Radament";
++    case ' xob': return "Halls of the Dead level 3";
++    case ' 1rt': return "Sewers level 3 - chest near Radament";
++    case ' fsm': return "Maggot Lair level 3";
++    case ' piv': return "Claw Viper Temple level 2";
++    case ' tsh': return "Cube the Staff of Kings with the Viper Amulet";
++    case ' 33g': return "Flayer Jungle - Gidbinn altar";
++    case ' bbb': return "Ruined Temple - Lam Esen's Tome";
++    case ' 43j': return "Act III - unique monsters";
++    case ' 43g': return "Give the Jade Figurine to Meshif";
++    case ' zyx': return "Give the Golden Bird to Alkor";
++    case ' yeq': return "Spider Cavern";
++    case ' rbq': return "Flayer Dungeon level 3";
++    case ' rhq': return "Kurast Sewers level 2";
++    case ' 1fq': return "Travincal - High Council";
++    case ' 2fq': return "Cube Khalim's flail, eye, brain and heart";
++    case ' ssm': return "Mephisto or Cain in Act IV";
++    case ' hfh': return "Hellforge - Hephasto";
++    case ' eci': case ' 2rt': return "Malah - Rescue Anya in the Frozen River";
++    case ' svr': return "Monster drops or cube potions with a chipped gem";
++    case ' lvr': return "Cube three Rejuvenation Potions";
++    case ' rae': return "Defeat a hostile player";
++    case ' 1kp': return "Hell - Countess";
++    case ' 2kp': return "Hell - Summoner";
++    case ' 3kp': return "Hell - Nihlathak";
++    case ' nhd': return "Hell - Lilith";
++    case ' yeb': return "Hell - Uber Duriel";
++    case ' rbm': return "Hell - Uber Izual";
++    case ' aot': return "Cube all four essences";
++    case ' set': return "Hell - Andariel or Duriel";
++    case ' hec': return "Hell - Mephisto";
++    case ' teb': return "Hell - Diablo";
++    case ' def': return "Hell - Baal";
++    case ' dts': return "Uber Tristram (Hell)";
++    case ' kbt': case ' kbi': return "Town vendors";
++    default: return 0;
++    }
++}
++
++static int IBLIS_GrailCollectible(const D2ItemsTxt& t)
++{
++    // Legacy quest and misc rows with no standard source in the expansion.
++    if (t.dwCode == ' 33d' || t.dwCode == ' vul' || t.dwCode == ' xle' || t.dwCode == ' cs0')
++        return 0;
++    return t.nSpawnable || t.nQuest || IBLIS_GrailSpecial(t.dwCode);
++}
++
++// The eight Rainbow Facets share a name. Preserve their separate table rows.
++extern "C" const char* IBLIS_ChrUniqueKey(int i)
++{
++    const char* szKey = sgptDataTables->pUniqueItemsTxt[i].szName;
++    if (!IBLIS_HolyGrail() || strcmp(szKey, "Rainbow Facet"))
++        return szKey;
++    static char szVariant[48];
++    wsprintfA(szVariant, "Rainbow Facet #%d", i);
++    return szVariant;
++}
++
++static const Unicode* IBLIS_GrailName(int nName)
++{
++    const Unicode* p = D2LANG_GetStringFromTblIndex(nName);
++    if (p && p[0].wChar == '[' && p[1].wChar && p[2].wChar && p[3].wChar == ']')
++        return p + 4;   // grammatical gender marker in localized item strings
++    return p;
++}
++
++static void IBLIS_GrailRecord(int nType, const char* szKey, int nName, const char* szPlayer)
++{
++    if (IBLIS_ChronicleHas(nType, szKey))
++        return;
++    char szName[256];
++    IBLIS_TextUtf8(IBLIS_GrailName(nName), szName, sizeof(szName));
++    IBLIS_ChronicleRecord(nType, szKey, szName, szPlayer, "");
++}
++
++static void IBLIS_GrailInventory()
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pPlayer || !pPlayer->pInventory || !pPlayer->pPlayerData)
++        return;
++    char szPlayer[16] = {};
++    memcpy(szPlayer, pPlayer->pPlayerData, 15);
++    if (STATLIST_UnitGetStatValue(pPlayer, STAT_GOLD, 0) > 0 || STATLIST_UnitGetStatValue(pPlayer, STAT_GOLDBANK, 0) > 0)
++    {
++        int nGold = -1;
++        if (const D2ItemsTxt* pGold = DATATBLS_GetItemRecordFromItemCode(' dlg', &nGold))
++            IBLIS_GrailRecord(3, IBLIS_GrailCode(pGold), pGold->wNameStr, szPlayer);
++    }
++    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pPlayer->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
++    {
++        D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
++        if (!pItem)
++            continue;
++        const D2ItemsTxt* pBase = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
++        if (!pBase)
++            continue;
++        IBLIS_GrailRecord(3, IBLIS_GrailCode(pBase), pBase->wNameStr, szPlayer);
++        const unsigned int nFlags = ITEMS_GetItemFlags(pItem);
++        if (!(nFlags & 0x10))   // identification still matters
++            continue;
++        const int nQuality = ITEMS_GetItemQuality(pItem);
++        const int i = ITEMS_GetFileIndex(pItem);
++        if (nQuality == ITEMQUAL_UNIQUE && i >= 0 && i < sgptDataTables->nUniqueItemsTxtRecordCount)
++        {
++            const D2UniqueItemsTxt& t = sgptDataTables->pUniqueItemsTxt[i];
++            if (t.nUniqueItemFlags[0] & 1)
++                IBLIS_GrailRecord(1, IBLIS_ChrUniqueKey(i), t.wTblIndex, szPlayer);
++        }
++        else if (nQuality == ITEMQUAL_SET && i >= 0 && i < sgptDataTables->nSetItemsTxtRecordCount)
++        {
++            const D2SetItemsTxt& t = sgptDataTables->pSetItemsTxt[i];
++            IBLIS_GrailRecord(0, t.szName, t.wTblIndex, szPlayer);
++        }
++        else if (nFlags & 0x4000000)
++        {
++            if (const D2RunesTxt* pWord = ITEMS_GetRunesTxtRecordFromItem(pItem))
++                IBLIS_GrailRecord(2, pWord->szName, pWord->wStringId, szPlayer);
++        }
++    }
++}
++
+ #define IBLIS_CHR_W 640   // D2R's layout (0244)
+ #define IBLIS_CHR_H 476
+ #define IBLIS_CHR_ENTRY_ROWS 7
+@@ -2838,6 +2982,7 @@
+     int nParent;     // uniques: that category's parent
+     int bFound;
+     long long nTime;
++    int nSource;   // -2 until the row is visible, -1 if no example
+ };
+ 
+ struct IblisChrCategory
+@@ -2866,7 +3011,7 @@
+ static int gaIblisChrShown[IBLIS_CHR_MAX];
+ static int gnIblisChrShown;
+ 
+-static const int gaIblisChrType[3] = { 1, 0, 2 };   // each tab's Chronicle entry type (0215): 1 unique, 0 set item, 2 runeword
++static const int gaIblisChrType[4] = { 1, 0, 2, 3 };   // each tab's Chronicle entry type (0215): 1 unique, 0 set item, 2 runeword
+ 
+ static void IBLIS_ChrFromUtf8(const char* sz, Unicode* wszOut, int nOut)
+ {
+@@ -2909,9 +3054,11 @@
+ static const char* IBLIS_ChrKey(int nRow)
+ {
+     if (gnIblisChrTab == 0)
+-        return sgptDataTables->pUniqueItemsTxt[nRow].szName;
++        return IBLIS_ChrUniqueKey(nRow);
+     if (gnIblisChrTab == 1)
+         return sgptDataTables->pSetItemsTxt[nRow].szName;
++    if (gnIblisChrTab == 3)
++        return IBLIS_GrailCode(DATATBLS_GetItemsTxtRecord(nRow));
+     return DATATBLS_GetRuneDataTables()->pRunesTxt[nRow].szName;
+ }
+ 
+@@ -2921,6 +3068,8 @@
+         return D2LANG_GetStringFromTblIndex(sgptDataTables->pUniqueItemsTxt[nRow].wTblIndex);
+     if (gnIblisChrTab == 1)
+         return D2LANG_GetStringFromTblIndex(sgptDataTables->pSetItemsTxt[nRow].wTblIndex);
++    if (gnIblisChrTab == 3)
++        return IBLIS_GrailName(DATATBLS_GetItemsTxtRecord(nRow)->wNameStr);
+     return D2LANG_GetStringFromTblIndex(DATATBLS_GetRuneDataTables()->pRunesTxt[nRow].wStringId);
+ }
+ 
+@@ -2937,7 +3086,7 @@
+ {
+     switch (tCategory.nKind)
+     {
+-    case 0: return 1;
++    case 0: return gnIblisChrTab != 3 || tEntry.nCategory != 6;
+     case 1: return tEntry.nParent == tCategory.nId;
+     case 3: return tEntry.nCategory < 0;
+     default:
+@@ -2999,6 +3148,20 @@
+             tEntry.nParent = -1;
+         }
+     }
++    else if (gnIblisChrTab == 3)
++    {
++        const D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
++        for (int i = 0; i < pItems->nItemsTxtRecordCount && gnIblisChrEntries < IBLIS_CHR_MAX; ++i)
++        {
++            const D2ItemsTxt& t = pItems->pItemsTxt[i];
++            IblisChrEntry& tEntry = gaIblisChrEntries[gnIblisChrEntries++];
++            tEntry.nRow = i;
++            tEntry.nTier = IBLIS_ChrTier(t.dwCode);
++            tEntry.nCategory = !IBLIS_GrailCollectible(t) ? 6 : t.nQuest ? 4 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_WEAPON) ? 0
++                : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_ANY_ARMOR) ? 1
++                : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_RUNE) ? 2 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_GEM) ? 3 : 5;
++        }
++    }
+     else if (D2RuneDataTbl* pRunes = DATATBLS_GetRuneDataTables())
+     {
+         for (int i = 0; i < pRunes->nRunesTxtRecordCount && gnIblisChrEntries < IBLIS_CHR_MAX; ++i)
+@@ -3013,6 +3176,7 @@
+     }
+     for (int i = 0; i < gnIblisChrEntries; ++i)
+     {
++        gaIblisChrEntries[i].nSource = -2;
+         gaIblisChrEntries[i].nTime = 0;
+         gaIblisChrEntries[i].bFound = IBLIS_ChronicleEntry(nType, IBLIS_ChrKey(gaIblisChrEntries[i].nRow), &gaIblisChrEntries[i].nTime, 0, 0);
+     }
+@@ -3024,6 +3188,8 @@
+         pAll = L"All";
+     for (int n = 0; n < 47 && (wszName[n].wChar = pAll[n]) != 0; ++n) {}
+     wszName[47].wChar = 0;
++    if (gnIblisChrTab == 3)
++        IBLIS_ChrAscii("Collectible", wszName, 48);
+     IBLIS_ChrAddCategory(0, 0, wszName);
+     char szName[96];
+     if (gnIblisChrTab == 0)
+@@ -3056,7 +3222,7 @@
+         int bOther = 0;
+         for (int i = 0; i < gnIblisChrEntries && !bOther; ++i)
+             bOther = gaIblisChrEntries[i].nCategory < 0;
+-        if (bOther)
++        if (bOther && (!IBLIS_HolyGrail() || gnIblisChrCategories > 1))
+         {
+             IBLIS_ChrAscii("Other", wszName, 48);
+             IBLIS_ChrAddCategory(3, 0, wszName);
+@@ -3073,6 +3239,15 @@
+                 IBLIS_ChrAddCategory(2, nSet, D2LANG_GetStringFromTblIndex(sgptDataTables->pSetsTxt[nSet].wStringId));
+         }
+     }
++    else if (gnIblisChrTab == 3)
++    {
++        static const char* const aNames[] = { "Weapons", "Armor", "Runes", "Gems", "Quest", "Other", "Legacy" };
++        for (int j = 0; j < 7; ++j)
++        {
++            IBLIS_ChrAscii(aNames[j], wszName, 48);
++            IBLIS_ChrAddCategory(2, j, wszName);
++        }
++    }
+     else
+     {
+         for (int nCategory = 0; nCategory < IBLIS_ChronicleRunewordCategoryCount(); ++nCategory)
+@@ -3091,7 +3266,7 @@
+             }
+     if (gnIblisChrCategory >= gnIblisChrCategories)
+         gnIblisChrCategory = 0;
+-    gnIblisChrBuiltFound = IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2);
++    gnIblisChrBuiltFound = IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2);
+ }
+ 
+ // Iblis Engine: the search box (0231), as D2R's Chronicle has one: an entry shows when its name holds the text, case
+@@ -3269,7 +3444,7 @@
+             const D2UniqueItemsTxt& tUnique = sgptDataTables->pUniqueItemsTxt[i];
+             if (!(tUnique.nUniqueItemFlags[0] & 1) || IBLIS_ModChronicleExcluded(1, tUnique.szName))
+                 continue;
+-            nFound += IBLIS_ChronicleHas(1, tUnique.szName) != 0;
++            nFound += IBLIS_ChronicleHas(1, IBLIS_ChrUniqueKey(i)) != 0;
+             ++nTotal;
+         }
+     }
+@@ -3502,6 +3677,8 @@
+ // picture); not found, its base item's; a runeword, its first rune's.
+ static const char* IBLIS_ChrPictureFile(const IblisChrEntry& tEntry)
+ {
++    if (gnIblisChrTab == 3)
++        return DATATBLS_GetItemsTxtRecord(tEntry.nRow)->szInvFile;
+     int nItemId = -1;
+     if (gnIblisChrTab == 2)
+     {
+@@ -3766,8 +3943,159 @@
+     IBLIS_ChrEdge(nLeft, nTop, nRight - 1, nBottom - 1, IBLIS_CHR_GOLD);
+ }
+ 
++static int IBLIS_GrailExample(const D2RunesTxt& tWord, int nSockets)
++{
++    const D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
++    for (int i = 0; i < pItems->nItemsTxtRecordCount; ++i)
++    {
++        const D2ItemsTxt& t = pItems->pItemsTxt[i];
++        if (!t.nSpawnable || t.nQuest || t.nGemSockets < nSockets || t.wType[0] < 0
++            || t.wType[0] >= sgptDataTables->nItemTypesTxtRecordCount
++            || sgptDataTables->pItemTypesTxt[t.wType[0]].nMaxSock40 < nSockets)
++            continue;
++        int bAllowed = 0;
++        for (int j = 0; j < 6 && tWord.wIType[j] > 0; ++j)
++            bAllowed |= ITEMS_CheckItemTypeIdByItemId(i, tWord.wIType[j]);
++        for (int j = 0; j < 3 && tWord.wEType[j] > 0; ++j)
++            if (ITEMS_CheckItemTypeIdByItemId(i, tWord.wEType[j]))
++                bAllowed = 0;
++        if (bAllowed)
++            return i;
++    }
++    return -1;
++}
++
++static void IBLIS_GrailSource(IblisChrEntry& tEntry, int nX, int nY, int nWidth)
++{
++    const int i = tEntry.nRow;
++    char szLine[128];
++    Unicode wszLine[128];
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    const char* szStatus = tEntry.bFound ? "Collected" : "Not collected";
++    IBLIS_ChrDrawA(szStatus, nX + nWidth - 91, nY + 15, tEntry.bFound ? 2 : 0);
++    if (gnIblisChrTab == 2)
++    {
++        const D2RunesTxt& tWord = DATATBLS_GetRuneDataTables()->pRunesTxt[i];
++        int n = 0, k = 0;
++        for (; n < 6 && tWord.nRune[n] > 0; ++n)
++        {
++            const D2ItemsTxt* pRune = DATATBLS_GetItemsTxtRecord(tWord.nRune[n]);
++            const D2GemsTxt* pGem = pRune && pRune->dwGemOffset >= 0 ? DATATBLS_GetGemsTxtRecord(pRune->dwGemOffset) : 0;
++            if (n)
++                szLine[k++] = '-';
++            if (pGem && pGem->szLetter[0])
++            {
++                for (int j = 0; j < 6 && pGem->szLetter[j]; ++j)
++                    szLine[k++] = pGem->szLetter[j];
++            }
++            else
++                szLine[k++] = '?';
++        }
++        szLine[k] = 0;
++        IBLIS_ChrDrawA(szLine, nX, nY + 30, 0);
++        if (tEntry.nSource == -2)
++            tEntry.nSource = IBLIS_GrailExample(tWord, n);
++        if (tWord.nServer)
++            IBLIS_ChrDrawA("Ladder / offline content", nX + nWidth - 154, nY + 30, 4);
++        wsprintfA(szLine, "%d sockets, nonmagic", n);
++        if (tEntry.nSource >= 0)
++        {
++            const D2ItemsTxt* pBase = DATATBLS_GetItemsTxtRecord(tEntry.nSource);
++            IBLIS_ChrFormat("GrailBase", L"%s, e.g. ", szLine, wszLine, 128);
++            int j = 0;
++            while (j < 127 && wszLine[j].wChar)
++                ++j;
++            IBLIS_ChrCopy(IBLIS_GrailName(pBase->wNameStr), wszLine + j, 128 - j);
++            IBLIS_ChrDrawFit(wszLine, nX, nY + 43, 0, nWidth);
++        }
++        else
++            IBLIS_ChrDrawA(szLine, nX, nY + 43, 0);
++        return;
++    }
++
++    int nItem = i, nLevel = 0;
++    const D2ItemsTxt* pBase;
++    if (gnIblisChrTab == 3)
++        pBase = DATATBLS_GetItemsTxtRecord(i);
++    else
++    {
++        const int bUnique = gnIblisChrTab == 0;
++        const unsigned int dwCode = bUnique ? sgptDataTables->pUniqueItemsTxt[i].dwCode : sgptDataTables->pSetItemsTxt[i].dwItemCode;
++        pBase = DATATBLS_GetItemRecordFromItemCode(dwCode, &nItem);
++        nLevel = bUnique ? sgptDataTables->pUniqueItemsTxt[i].nLevel : sgptDataTables->pSetItemsTxt[i].wLvl;
++    }
++    if (!pBase)
++        return;
++    if (gnIblisChrTab != 3)
++    {
++        if (gnIblisChrTab == 0 && !strcmp(sgptDataTables->pUniqueItemsTxt[i].szName, "Rainbow Facet"))
++            IBLIS_ChrDrawA(IBLIS_ChrUniqueKey(i), nX, nY + 30, 0);
++        else
++            IBLIS_ChrDrawFit(IBLIS_GrailName(pBase->wNameStr), nX, nY + 30, 0, nWidth);
++    }
++    else
++    {
++        int bVendor = pBase->nPermStoreItem;
++        for (int j = 0; j < 17; ++j)
++            bVendor |= pBase->nVendorMax[j] | pBase->nVendorMagicMax[j];
++        wsprintfA(szLine, "Base level %d%s", pBase->nLevel, bVendor && tEntry.nCategory != 6 ? " - vendor stock" : "");
++        IBLIS_ChrDrawA(szLine, nX, nY + 30, 0);
++    }
++
++    static const int aBoss[] = { MONSTER_ANDARIEL, MONSTER_DURIEL, MONSTER_MEPHISTO, MONSTER_DIABLO, MONSTER_BAALCRAB };
++    static const char* const aNames[] = { "Andariel", "Duriel", "Mephisto", "Diablo", "Baal" };
++    static const char* const aDiff[] = { "Normal", "Nightmare", "Hell" };
++    const char* szSpecial = IBLIS_GrailSpecial(pBase->dwCode);
++    if (gnIblisChrTab == 3 && tEntry.nCategory == 6)
++        szSpecial = "No standard source in Lord of Destruction";
++    if (gnIblisChrTab == 3 && ITEMS_CheckItemTypeIdByItemId(nItem, ITEMTYPE_PERFECT_GEM))
++        szSpecial = "Cube three matching flawless gems or use a gem shrine";
++    if (gnIblisChrTab == 0)
++    {
++        const char* szKey = IBLIS_ChrKey(i);
++        if (!strcmp(szKey, "Annihilus")) szSpecial = "Diablo Clone (Hell)";
++        if (!strcmp(szKey, "Hellfire Torch")) szSpecial = "Uber Tristram (Hell)";
++    }
++    if (!szSpecial && pBase->nQuest)
++        szSpecial = "Quest item - no regular drop";
++    if (szSpecial)
++    {
++        IBLIS_ChrAscii(szSpecial, wszLine, 128);
++        IBLIS_ChrDrawFit(wszLine, nX, nY + 43, 0, nWidth);
++        return;
++    }
++    if (tEntry.nSource == -2)
++    {
++        tEntry.nSource = -1;
++        for (int j = 0; j < 15; ++j)
++        {
++            const D2MonStatsTxt* pBoss = DATATBLS_GetMonStatsTxtRecord(aBoss[j % 5]);
++            if (pBoss && pBoss->nLevel[j / 5] >= nLevel && IBLIS_GrailDrop(pBoss->wTreasureClass[j / 5][0], nItem))
++            {
++                tEntry.nSource = j;
++                break;
++            }
++        }
++    }
++    const int j = tEntry.nSource;
++    if (j >= 0)
++        wsprintfA(szLine, "Drop table: %s (%s)", aNames[j % 5], aDiff[j / 5]);
++    else if (nLevel > 0)
++        wsprintfA(szLine, "Eligible base drops at item level %d+", nLevel);
++    else
++        wsprintfA(szLine, "Outside regular act boss drops");
++    IBLIS_ChrDrawA(szLine, nX, nY + 43, 0);
++}
++
+ extern "C" void IBLIS_ChronicleScreenDraw()
+ {
++    const int bGrail = IBLIS_HolyGrail();
++    static unsigned int nLastScan;
++    if (bGrail && sgptDataTables && GetTickCount() - nLastScan >= 250)
++    {
++        nLastScan = GetTickCount();
++        IBLIS_GrailInventory();
++    }
+     if (!gbIblisChr)
+         return;
+     if (!IBLIS_ModChronicle())
+@@ -3775,7 +4103,7 @@
+         gbIblisChr = 0;
+         return;
+     }
+-    if (gnIblisChrBuiltFound != IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2))
++    if (gnIblisChrBuiltFound != IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2))
+         IBLIS_ChrBuild();
+     IBLIS_ChrFilter();
+     IBLIS_ChrRewardEarned(0);   // the tabs' counts, for the rewards
+@@ -3791,17 +4119,18 @@
+ 
+     // the title and the close button
+     D2Win_10127_SetFont(IBLIS_CHR_TITLE);
+-    IBLIS_ChrDrawCentred(IBLIS_ChrWide("Chronicle", L"Chronicle", wszText, 64), nLeft + IBLIS_CHR_W / 2, nTop + 24, 4);
++    IBLIS_ChrDrawCentred(IBLIS_ChrWide(bGrail ? "HolyGrail" : "Chronicle", bGrail ? L"Holy Grail of Items" : L"Chronicle", wszText, 64), nLeft + IBLIS_CHR_W / 2, nTop + 24, 4);
+     const int bOverClose = IBLIS_ChrOver(nMouseX, nMouseY, nRight - 36, nTop + 4, nRight - 4, nTop + 36);
+     IBLIS_ChrDrawCel(IBLIS_CEL_CLOSE, bOverClose ? 11 : 10, nRight - 36, nTop + 36, 5);
+ 
+     // the tabs
+-    static const char* const aszTabKeys[3] = { "Unique", "Sets", "Runewords" };
+-    static const wchar_t* const aTabText[3] = { L"Unique", L"Sets", L"Runewords" };
++    static const char* const aszTabKeys[4] = { "Unique", "Sets", "Runewords", "GrailItems" };
++    static const wchar_t* const aTabText[4] = { L"Unique", L"Sets", L"Runewords", L"Items" };
+     D2Win_10127_SetFont(IBLIS_CHR_FONT);
+-    for (int nTab = 0; nTab < 3; ++nTab)
++    const int nTabs = bGrail ? 4 : 3;
++    for (int nTab = 0; nTab < nTabs; ++nTab)
+     {
+-        const int nX = nLeft + IBLIS_CHR_W / 2 - 192 + nTab * 128;
++        const int nX = nLeft + IBLIS_CHR_W / 2 - nTabs * 64 + nTab * 128;
+         const int bHover = IBLIS_ChrOver(nMouseX, nMouseY, nX, nTop + IBLIS_CHR_TAB_Y, nX + 128, nTop + IBLIS_CHR_TAB_Y + 35);
+         IBLIS_ChrDrawCel(IBLIS_CEL_BUTTON, nTab == gnIblisChrTab ? 1 : 0, nX, nTop + IBLIS_CHR_TAB_Y + 35, 5);
+         IBLIS_ChrDrawCentred(IBLIS_ChrWide(aszTabKeys[nTab], aTabText[nTab], wszText, 64), nX + 64, nTop + IBLIS_CHR_TAB_Y + 23,
+@@ -3868,6 +4197,11 @@
+         for (int i = 0; wszComplete[i].wChar && n < 255; ++i)
+             wszText[n++] = wszComplete[i];
+         wszText[n].wChar = 0;
++        if (bGrail)
++        {
++            wsprintfA(szLine, "%d / %d  (%d%%)", tCategory.nFound, tCategory.nTotal, nPercent);
++            IBLIS_ChrAscii(szLine, wszText, 48);
++        }
+         // as D2R's: a box with the text over a bar the box's width (0246), the bar's fill gold with a light top edge
+         const int nBoxLeft = nLeft + IBLIS_CHR_CAT_X, nBoxRight = nLeft + IBLIS_CHR_CAT_R;
+         IBLIS_ChrRow(nBoxLeft, nBottom - 76, nBoxRight, nBottom - 38, 0);
+@@ -3907,7 +4241,7 @@
+         const int nColor = gnIblisChrTab == 1 ? 2 : 4;   // set items green, uniques and runewords gold, as their names are
+         for (int r = 0; r < IBLIS_CHR_ENTRY_ROWS && gnIblisChrTop + r < gnIblisChrShown; ++r)
+         {
+-            const IblisChrEntry& tEntry = gaIblisChrEntries[gaIblisChrShown[gnIblisChrTop + r]];
++            IblisChrEntry& tEntry = gaIblisChrEntries[gaIblisChrShown[gnIblisChrTop + r]];
+             const int nY = nListTop + r * IBLIS_CHR_ENT_PITCH;
+             const int nX = nLeft + IBLIS_CHR_ENT_X;
+             IBLIS_ChrRow(nX, nY, nEntRight, nY + IBLIS_CHR_ENT_PITCH - 4, 0);
+@@ -3920,6 +4254,12 @@
+                 TEXTURE_CelDraw(&tContext, nX + 24 - pPicture->nWidth / 2, nY + 24 + pPicture->nHeight / 2, -1, tEntry.bFound ? 5 : 2, 0);
+             }
+             D2Win_10127_SetFont(IBLIS_CHR_FONT);
++            if (bGrail)
++            {
++                IBLIS_ChrDrawFit(IBLIS_ChrName(tEntry.nRow), nX + 56, nY + 16, nColor, nEntRight - nX - 165);
++                IBLIS_GrailSource(tEntry, nX + 56, nY, nEntRight - nX - 64);
++                continue;
++            }
+             if (!tEntry.bFound)
+             {
+                 IBLIS_ChrDraw(IBLIS_ChrRowName(tEntry, wszHidden), nX + 56, nY + 30, 5);
+@@ -3952,6 +4292,8 @@
+     gbIblisChrSearchFocus = 0;
+     if (bOpen)
+     {
++        if (IBLIS_HolyGrail())
++            IBLIS_GrailInventory();
+         gnIblisChrTop = gnIblisChrCategoryTop = 0;
+         IBLIS_ChrBuild();
+     }
+@@ -3972,9 +4314,10 @@
+     gbIblisChrSearchFocus = 0;
+     if (IBLIS_ChrOver(nX, nY, nRight - 36, nTop + 4, nRight - 4, nTop + 36))
+         gbIblisChr = 0;
+-    for (int nTab = 0; nTab < 3; ++nTab)
++    const int nTabs = IBLIS_HolyGrail() ? 4 : 3;
++    for (int nTab = 0; nTab < nTabs; ++nTab)
+     {
+-        const int nTabX = nLeft + IBLIS_CHR_W / 2 - 192 + nTab * 128;
++        const int nTabX = nLeft + IBLIS_CHR_W / 2 - nTabs * 64 + nTab * 128;
+         if (IBLIS_ChrOver(nX, nY, nTabX, nTop + IBLIS_CHR_TAB_Y, nTabX + 128, nTop + IBLIS_CHR_TAB_Y + 35) && (nTab != gnIblisChrTab || gbIblisChrRewards))
+         {
+             gnIblisChrTab = nTab;
+--- a/Source/D2Common/DATATBLS/MonsterTbls.cpp
++++ b/Source/D2Common/DATATBLS/MonsterTbls.cpp
+@@ -1950,6 +1950,39 @@
+     return 0;
+ }
+ 
++// Holy Grail: follow ordinary expansion drops only. Forced uniques and sets
++// are separate rewards, not a chance to roll another item on the same base.
++static int IBLIS_GrailContains(unsigned short nClass, int nItem, unsigned char* pSeen, int nDepth)
++{
++    if (nDepth >= 64 || (pSeen[nClass / 8] & (1 << (nClass % 8))))
++        return 0;
++    pSeen[nClass / 8] |= 1 << (nClass % 8);
++    D2TCExShortStrc* pClass = DATATBLS_GetTreasureClassExRecordFromIdAndLevel(nClass, 0);
++    if (!pClass)
++        return 0;
++    for (int i = 0; i < pClass->nTypes; ++i)
++    {
++        const D2TCExInfoStrc& tDrop = pClass->pInfo[i];
++        const int nEnd = i + 1 < pClass->nTypes ? pClass->pInfo[i + 1].nProb : pClass->nProb;
++        if (nEnd <= tDrop.nProb)
++            continue;
++        if (tDrop.nFlags & 4)
++        {
++            if (IBLIS_GrailContains(tDrop.nItemId, nItem, pSeen, nDepth + 1))
++                return 1;
++        }
++        else if (!(tDrop.nFlags & 3) && tDrop.nItemId == nItem)
++            return 1;
++    }
++    return 0;
++}
++
++extern "C" int IBLIS_GrailDrop(unsigned short nClass, int nItem)
++{
++    unsigned char aSeen[8192] = {};   // one bit per 16-bit treasure class id
++    return IBLIS_GrailContains(nClass, nItem, aSeen, 0);
++}
++
+ // 0x00654E70
+ int __stdcall sub_00654E70_Return0(int a1, int a2)
+ {

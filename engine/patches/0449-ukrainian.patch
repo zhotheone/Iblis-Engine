@@ -1,0 +1,153 @@
+--- a/Source/D2Lang/StrTable/strtable.cpp
++++ b/Source/D2Lang/StrTable/strtable.cpp
+@@ -244,11 +244,12 @@
+ extern "C" int IBLIS_StringArgumentsMatch(const wchar_t* pA, const wchar_t* pB);
+ 
+ // Iblis Engine: every string the game shows says Crossroads where it said Battle.net (docs/CROSSROADS.md).
++extern "C" const wchar_t* IBLIS_Translate(int id, const wchar_t* original);
+ static const Unicode* __fastcall IBLIS_GetStringFromTblIndex(unsigned short nIndex);
+ extern "C" const wchar_t* IBLIS_CrossroadsRename(unsigned short nIndex, const wchar_t* pText);
+ const Unicode* __fastcall D2LANG_GetStringFromTblIndex(unsigned short nIndex)
+ {
+-    return (const Unicode*)IBLIS_CrossroadsRename(nIndex, (const wchar_t*)IBLIS_GetStringFromTblIndex(nIndex));
++    return (const Unicode*)IBLIS_CrossroadsRename(nIndex, IBLIS_Translate(nIndex, (const wchar_t*)IBLIS_GetStringFromTblIndex(nIndex)));
+ }
+ 
+ static const Unicode* __fastcall IBLIS_GetStringFromTblIndex(unsigned short nIndex)
+@@ -359,12 +360,18 @@
+     }
+     unsigned short nIndex = STRTABLE_FindKey((void**)gppPatchStringIndex, szKey, (void**)ppText, sghPatchStringTable);
+     if (nIndex != 0xFFFF)
++    {
++        *ppText = IBLIS_Translate(nIndex + 10000, *ppText);
+         return nIndex + 10000;
++    }
+     if (sghExpansionStringTable)
+     {
+         nIndex = STRTABLE_FindKey((void**)gppExpansionStringIndex, szKey, (void**)ppText, sghExpansionStringTable);
+         if (nIndex != 0xFFFF)
++        {
++            *ppText = IBLIS_Translate(nIndex + 20000, *ppText);
+             return nIndex + 20000;
++        }
+     }
+     nIndex = STRTABLE_FindKey((void**)gppStringIndex, szKey, (void**)ppText, sghStringTable);
+     if (nIndex == 0xFFFF)
+@@ -372,6 +379,7 @@
+         *ppText = STRTABLE_GetUntranslatedString(szKey);
+         return 0;
+     }
++    *ppText = IBLIS_Translate(nIndex, *ppText);
+     return nIndex;
+ }
+ 
+--- a/Source/D2Win/Src/D2WinFont.cpp
++++ b/Source/D2Win/Src/D2WinFont.cpp
+@@ -1245,11 +1245,86 @@
+     return pTable;
+ }
+ 
++extern "C" int IBLIS_Ukrainian();
++extern "C" int IBLIS_UkrainianFont(unsigned char* file, int size, const unsigned char* widths);
++static int gbIblisCyrillic;
++
++static D2CelFileStrc* IBLIS_LoadFont(int font, const char* path)
++{
++    FONT_LoadFontTable(font);
++    if (!gbIblisCyrillic)
++        return ARCHIVE_LoadCellFile(path, 0);
++    const unsigned short letters[] = {0x404,0x454,0x490,0x491,0x407,0x457,0x406,0x456};
++    const unsigned short bases[] = {0x42D,0x44D,0x413,0x433,'I','i','I','i'};
++    const int frames[] = {4,20,16,17,7,23,6,22};
++    D2CharStrc* chars[8] = {};
++    D2CharStrc* refs[8] = {};
++    unsigned char widths[8];
++    D2FontStrc* table = gatFontCache[font].pFontInfo[0];
++    for (int i = 0; i < 8; ++i)
++    {
++        for (int j = 0; j < table->nCharCount; ++j)
++        {
++            D2CharStrc* c = &table->aChars[j];
++            if (c->wChar == letters[i])
++                chars[i] = c;
++            if (c->wChar == bases[i])
++                refs[i] = c;
++        }
++        if (!chars[i] || !refs[i] || chars[i]->nImageIndex != frames[i])
++            return ARCHIVE_LoadCellFile(path, 0);
++        widths[i] = refs[i]->nWidth + (i == 4 || i == 5);
++    }
++    char file[260];
++    wsprintfA(file, "%s.dc6", path);
++    unsigned int size = 0;
++    unsigned char* data = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(0, file, &size, __FILE__, __LINE__);
++    D2CelFileStrc* result = 0;
++    if (data && size < 0x1000000)
++    {
++        unsigned char* copy = (unsigned char*)FOG_Alloc(size+6*4096, __FILE__, __LINE__, 0);
++        for (unsigned int i = 0; i < size; ++i)
++            copy[i] = data[i];
++        if (IBLIS_UkrainianFont(copy, size, widths))
++        {
++            for (int i = 0; i < 8; ++i)
++                chars[i]->nWidth = widths[i];
++            chars[6]->nImageIndex = refs[6]->nImageIndex;
++            chars[7]->nImageIndex = refs[7]->nImageIndex;
++            CelFileNormalize((D2CelFileStrc*)copy, &result, __FILE__, __LINE__, -1, 0);
++        }
++        else
++            FOG_Free(copy, __FILE__, __LINE__, 0);
++    }
++    if (data)
++        FOG_Free(data, __FILE__, __LINE__, 0);
++    return result ? result : ARCHIVE_LoadCellFile(path, 0);
++}
++int __stdcall SFileFileExistsEx(void*, const char*, int);
++
++static int IBLIS_UseCyrillic()
++{
++    if (!IBLIS_Ukrainian())
++        return 0;
++    char path[260];
++    for (int i = 0; i < 14; ++i)
++    {
++        wsprintfA(path, "%s\\Font\\CYR\\%s.tbl", gszDataLocal, gaFontNames[i]);
++        if (!SFileFileExistsEx(0, path, 0))
++            return 0;
++        wsprintfA(path, "%s\\Font\\CYR\\%s.dc6", gszDataLocal, gaFontNames[i]);
++        if (!SFileFileExistsEx(0, path, 0))
++            return 0;
++    }
++    return 1;
++}
++
+ // 0x00502C60
+ void __fastcall D2Win_10115_FONT()
+ {
+     char szFile[0x50];
+-    const int nLanguage = STRTABLE_GetLanguage();
++    gbIblisCyrillic = IBLIS_UseCyrillic();
++    const int nLanguage = gbIblisCyrillic ? 11 : STRTABLE_GetLanguage();
+     gbKoreanFonts = false;
+     gnFontMetric1 = 16;
+     gnFontMetric2 = 17;
+@@ -1313,8 +1388,7 @@
+     if (!gatFontCache[1].pCellFile)
+     {
+         FONT_BuildFontPath(1, szFile, 0x4F);
+-        gatFontCache[1].pCellFile = ARCHIVE_LoadCellFile(szFile, 0);
+-        FONT_LoadFontTable(1);
++        gatFontCache[1].pCellFile = IBLIS_LoadFont(1, szFile);
+     }
+ 
+     if (!ghMonsterIndicators)
+@@ -1350,8 +1424,7 @@
+     {
+         char szFile[0x50];
+         FONT_BuildFontPath(nFontSize, szFile, 0x4F);
+-        gatFontCache[nFontSize].pCellFile = ARCHIVE_LoadCellFile(szFile, 0);
+-        FONT_LoadFontTable(nFontSize);
++        gatFontCache[nFontSize].pCellFile = IBLIS_LoadFont(nFontSize, szFile);
+         gatFontCache[nFontSize].dwShiftedTickCount = dwShiftedTickCount;
+     }
+ 

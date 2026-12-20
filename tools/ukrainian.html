@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ukrainian translation · Iblis Engine</title>
+<style>
+:root {color-scheme:light dark;--primary:#6750a4;--on-primary:white;--surface:#fef7ff;--card:white;--panel:#f3edf7;--ink:#1d1b20;--muted:#49454f;--line:#79747e;--tonal:#e8def8;--on-tonal:#1d192b;--error:#b3261e}
+@media(prefers-color-scheme:dark){:root{--primary:#d0bcff;--on-primary:#381e72;--surface:#141218;--card:#1d1b20;--panel:#211f26;--ink:#e6e0e9;--muted:#cac4d0;--line:#938f99;--tonal:#4a4458;--on-tonal:#e8def8;--error:#f2b8b5}}
+*{box-sizing:border-box}
+body{background:var(--surface);color:var(--ink);font:400 16px/24px "Roboto Flex",Roboto,system-ui,sans-serif;margin:auto;max-width:1280px;padding:24px;letter-spacing:.5px}
+h1{font-size:32px;line-height:40px;font-weight:500;margin:4px 0 8px}
+small,label,button,select,output{font:500 14px/20px "Roboto Flex",Roboto,system-ui,sans-serif;letter-spacing:.1px}
+small,label,output{color:var(--muted)}
+header,nav,.controls,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header,nav,.row{justify-content:space-between}
+header{gap:16px;margin:8px 0 24px}
+button,select,input,textarea{color:inherit;background:var(--card);padding:12px 16px;border:1px solid var(--line);border-radius:4px;min-height:48px}
+input,textarea{font:inherit}
+button{cursor:pointer;border:0;border-radius:9999px;background:var(--tonal);color:var(--on-tonal);padding:12px 24px;transition:border-radius 350ms cubic-bezier(.42,1.67,.21,.90)}
+button.primary{background:var(--primary);color:var(--on-primary)}
+button:hover{box-shadow:inset 0 0 0 64px color-mix(in srgb,currentColor 8%,transparent)}
+button:active,button:focus-visible{box-shadow:inset 0 0 0 64px color-mix(in srgb,currentColor 10%,transparent)}
+button:active{border-radius:12px}
+button:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+progress{accent-color:var(--primary);width:100%;height:12px;display:block;margin:8px 0}
+section{background:var(--panel);padding:16px 24px;border-radius:28px}
+.controls{margin:16px 0 8px}
+input[type=search]{flex:1 1 280px;min-width:0}
+nav{margin:16px 0}
+article{background:var(--card);padding:20px 24px;border-radius:16px;margin-bottom:8px;overflow-wrap:anywhere}
+article>small{color:var(--primary);display:block;margin-bottom:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+p{margin:4px 0;white-space:pre-wrap}
+textarea{width:100%;resize:vertical;display:block;margin-top:4px}
+strong{font-weight:500;color:var(--primary)}
+[aria-invalid=true]{border:2px solid var(--error)}
+.error{color:var(--error)}
+output{font-variant-numeric:tabular-nums}
+@media(max-width:839px){.pair{grid-template-columns:1fr;gap:12px}}
+@media(max-width:599px){body,section,article{padding:16px}select{width:100%}button{padding:12px 16px}h1{font-size:28px;line-height:36px}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+<header>
+<div><strong>Iblis Engine · Diablo II 1.14d</strong><h1>Ukrainian translation</h1>
+<small>English → Українська</small></div>
+<div class="controls"><button id="load">Import JSON</button><input type="file" id="file" accept=".json" hidden>
+<button id="save" class="primary">Export uk.json</button></div>
+</header>
+<section>
+<div class="row"><strong id="count"></strong><output id="status"></output></div>
+<progress aria-label="Translation progress"></progress>
+<div class="controls">
+<input id="query" type="search" aria-label="Search" placeholder="Search English, Ukrainian, key or ID">
+<select id="source" aria-label="Source"><option value="">All sources</option></select>
+<select id="filter" aria-label="Translation status"><option value="">All entries</option><option>Untranslated</option><option>Translated</option><option>Needs review</option></select>
+</div>
+<small>Keep format codes, line breaks and opening dialogue numbers. Use a straight apostrophe ('). Leave fields blank for English. Export a backup before changing browsers.</small>
+</section>
+<nav><output id="range"></output><div class="row"><button id="prev">Previous</button><button id="next">Next</button></div></nav>
+<main></main>
+<template>
+<article><small></small><div class="pair"><div><small>English</small><p></p></div>
+<div><label>Українська</label><textarea lang="uk" rows="2"></textarea><small class="error" role="alert"></small></div></div></article>
+</template>
+<script>
+'use strict';
+const entries = /*TABLES*/[];
+const $ = selector => document.querySelector(selector);
+const source = $('#source'), filter = $('#filter'), query = $('#query'), statusText = $('#status');
+const storageKey = 'iblis-114d-uk-v1';
+const index = new Map(entries.map(r => [r[0], r]));
+const draft = Object.create(null);
+const problems = new Set();
+let page = 0, matches, total = 0;
+const size = 25;
+for (const name of new Set(entries.map(r => r[3]))) source.add(new Option(name, name));
+
+function message(text, error=false) {
+  statusText.textContent = text;
+  statusText.className = error ? 'error' : '';
+}
+function tokens(text) {
+  return (text.match(/%[-+#0-9.]*[a-zA-Z%]|ÿc.|\n|^\d+(?=\n)/g) || []).join('|');
+}
+function edit(id, value) {
+  if (draft[id]) total--;
+  if (value.trim()) { draft[id] = value; total++; }
+  else delete draft[id];
+  const original = index.get(id)[2];
+  let error = '';
+  if (draft[id]) {
+    if (tokens(value) !== tokens(original)) error = 'Match the English codes, line breaks and dialogue number.';
+    else if (/[\u0000’ʼ]/.test(value)) error = "Remove null characters and use a straight apostrophe (').";
+  }
+  if (error) problems.add(id); else problems.delete(id);
+  return error;
+}
+function progress() {
+  $('progress').max = entries.length;
+  $('progress').value = total - problems.size;
+  $('#count').textContent = (total-problems.size).toLocaleString()+' of '+entries.length.toLocaleString()+' translated'+
+    (problems.size ? ' · '+problems.size+' need review' : '');
+}
+function persist() {
+  progress();
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(draft));
+    message('Draft saved in this browser');
+  } catch { message('Browser storage unavailable. Export before closing.', true); }
+}
+function importDraft(data, ask) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Choose a JSON object.');
+  const pairs = Object.entries(data);
+  for (const [id,value] of pairs)
+    if (!index.has(id) || typeof value !== 'string') throw Error('Unknown or invalid entry '+id);
+  const conflicts = pairs.filter(([id,v]) => draft[id] && draft[id] !== v).length;
+  if (ask && conflicts && !confirm('Replace '+conflicts+' existing translations?')) return;
+  for (const [id,value] of pairs) edit(id,value);
+  if (ask) { persist(); search(); }
+}
+function render() {
+  const start = page*size;
+  const main = $('main');
+  main.replaceChildren();
+  $('#range').textContent = matches.length ? (start+1)+'–'+Math.min(start+size,matches.length)+' of '+matches.length : 'No matches. Try another search or filter.';
+  $('#prev').disabled = !page;
+  $('#next').disabled = start+size >= matches.length;
+  for (const [id,key,text,group] of matches.slice(start,start+size)) {
+    const card = $('template').content.cloneNode(true);
+    card.querySelector('small').textContent = [group, id === key ? '' : id, key].filter(Boolean).join(' · ');
+    card.querySelector('p').textContent = text;
+    const box = card.querySelector('textarea'), warning = card.querySelector('.error');
+    box.id = 'uk-'+id;
+    warning.id = 'warning-'+id;
+    box.setAttribute('aria-describedby', warning.id);
+    card.querySelector('textarea').previousElementSibling.htmlFor = box.id;
+    box.rows = Math.min(14, Math.max(2, text.split('\n').length, Math.ceil(text.length/55)));
+    box.value = draft[id] || '';
+    function validate() {
+      warning.textContent = edit(id, box.value);
+      box.setAttribute('aria-invalid', String(!!warning.textContent));
+    }
+    validate();
+    box.oninput = () => { validate(); persist(); };
+    main.append(card);
+  }
+}
+function search() {
+  const term = query.value.trim().toLowerCase();
+  matches = entries.filter(([id,key,text,group]) =>
+    (!source.value || source.value === group) &&
+    (!filter.value || (filter.value === 'Needs review' ? problems.has(id) :
+      filter.value === 'Translated' ? draft[id] && !problems.has(id) : !draft[id])) &&
+    (!term || [id,key,text,draft[id] || ''].some(t => t.toLowerCase().includes(term))));
+  page = 0;
+  render();
+}
+query.oninput = source.onchange = filter.onchange = search;
+$('#prev').onclick = () => { page--; render(); };
+$('#next').onclick = () => { page++; render(); };
+$('#load').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { importDraft(JSON.parse(await file.text()), true); }
+  catch (err) { message('Import failed. '+err.message, true); }
+  e.target.value = '';
+};
+$('#save').onclick = () => {
+  if (problems.size) {
+    filter.value = 'Needs review'; source.value = query.value = ''; search();
+    message('Fix the highlighted entries before exporting.', true); return;
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)+'\n'],{type:'application/json'}));
+  link.download = 'uk.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  message('Chronicle • Save to Mods/holy-grail/strings/uk.json');
+};
+try {
+  importDraft(JSON.parse(localStorage.getItem(storageKey) || '{}'), false);
+  message(total ? 'Draft restored' : 'Drafts save in this browser');
+} catch { message('Could not restore a draft. Import a JSON backup.', true); }
+progress();
+search();
+</script>
+</html>

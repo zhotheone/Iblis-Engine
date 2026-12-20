@@ -51,7 +51,8 @@ compile_one() {
   case "$rel" in Runtime/*) MSC=(); COMPAT=(); CRT=();; Storm/pklib/*) MSC=(); COMPAT=(); FORCE=(); CRT=();; esac
   # Through the IR: the front end's module (-O0, no optnone), the global arrays given their natural alignment
   # (tools/linux_align.py: MSVC's placement), then the optimiser and code generator with the build's options.
-  clang "${L[@]}" "${COMMON[@]}" "${MSC[@]}" -O0 -Xclang -disable-O0-optnone -S -emit-llvm -o "$o.ll" \
+  # Clang can turn the game's 16-bit UNICODE_StrLen loop into libc's 32-bit wcslen.
+  clang "${L[@]}" "${COMMON[@]}" "${MSC[@]}" -fno-builtin-wcslen -O0 -Xclang -disable-O0-optnone -S -emit-llvm -o "$o.ll" \
     -I"$(dirname "$f")" -I"$T/$m" -I"$T/Include" -I"$T/.." "${FORCE[@]}" "${CRT[@]}" -I"$LINUX/include" "${COMPAT[@]}" "$f"
   python3 "$ROOT/tools/linux_align.py" "$o.ll" "$o.fixed.ll"
   clang -c ${OPT:--O1} -fno-pic -fdata-sections -target x86_64-linux-gnu -w -o "$o" "$o.fixed.ll"
