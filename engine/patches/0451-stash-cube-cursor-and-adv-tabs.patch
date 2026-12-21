@@ -44,7 +44,39 @@
      pMsg->bReturn = 1;
      gbHoverInGrid = 0;
      gbHoverInBodyLoc = 0;
-@@ -4940,7 +4970,32 @@
+@@ -4903,5 +4933,6 @@
+ static unsigned short gaIblisAdvCount[IBLIS_ADV_MAX_SLOTS];
+ static int gbIblisAdvCube;                       // 0211: the player has the cube (event 0x5A type 113)
++static int gbIblisAdvSyncing;                    // 0451: suppress deposit sounds while syncing tab counts
+ static D2CelFileStrc* gpIblisAdvConvertCel;      // 0211: D2R's miniconvert, the Transmute button
+ static int gbIblisAdvConvertDown;
+ static D2InventoryGridInfoStrc gtIblisAdvCubeGrid;   // 0211: the cube's grid where these tabs show it
+@@ -4927,20 +4958,49 @@
+ // 0211: whether the player has the Horadric Cube on these tabs (event 0x5A type 113, UI/text.cpp)
+ extern "C" void IBLIS_InvSetAdvStashCube(unsigned int nHasCube)
+ {
+     gbIblisAdvCube = nHasCube != 0;
++    gbIblisAdvSyncing = 0;
+ }
+ 
++static int INV_IblisItemDropSound(const char* szCode)
++{
++    unsigned int nCode = 0x20202020;
++    for (int i = 0; i < 4 && szCode[i]; ++i)
++        nCode = (nCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szCode[i] << (8 * i));
++    int nItemId;
++    D2ItemsTxt* pItemsTxt = DATATBLS_GetItemRecordFromItemCode(nCode, &nItemId);
++    return (pItemsTxt && pItemsTxt->wDropSound > 0) ? pItemsTxt->wDropSound : 4;
++}
++
+ // The server's count for a slot (event 0x5A type 112: the slot << 16 | the count; 0xFFFFFFFF clears them all).
+ extern "C" void IBLIS_InvSetAdvStashCount(unsigned int nParam)
+ {
+     if (nParam == 0xFFFFFFFF)
+     {
+         memset(gaIblisAdvCount, 0, sizeof(gaIblisAdvCount));
++        gbIblisAdvSyncing = 1;
+         return;
      }
      const unsigned int nSlot = nParam >> 16;
      if (nSlot < IBLIS_ADV_MAX_SLOTS)
@@ -53,7 +85,7 @@
 +        const unsigned short nOld = gaIblisAdvCount[nSlot];
 +        const unsigned short nNew = (unsigned short)(nParam & 0xFFFF);
 +        gaIblisAdvCount[nSlot] = nNew;
-+        if (nNew != nOld && GAME_GetUIVarState(0x19))
++        if (!gbIblisAdvSyncing && nNew != nOld && GAME_GetUIVarState(0x19))
 +        {
 +            int nSound = 4;
 +            if (nNew > nOld)
@@ -62,15 +94,7 @@
 +                int nTab;
 +                int aRect[4];
 +                if (IBLIS_ModAdvStashSlot((int)nSlot, szCode, &nTab, aRect))
-+                {
-+                    unsigned int nCode = 0x20202020;
-+                    for (int i = 0; i < 4 && szCode[i]; ++i)
-+                        nCode = (nCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szCode[i] << (8 * i));
-+                    int nItemId;
-+                    D2ItemsTxt* pItemsTxt = DATATBLS_GetItemRecordFromItemCode(nCode, &nItemId);
-+                    if (pItemsTxt && pItemsTxt->wDropSound > 0)
-+                        nSound = pItemsTxt->wDropSound;
-+                }
++                    nSound = INV_IblisItemDropSound(szCode);
 +            }
 +            SOUNDINST_PlaySound(nSound, 0, 0, 0, 0);
 +        }
@@ -78,6 +102,30 @@
  }
  
  // The stash gold shown and withdrawn from: the shared stash's on a shared page (0115), else STAT_GOLDBANK.
+@@ -5120,15 +5181,21 @@
+     {
+         if (nTab != INV_IblisShownStashTab())
+             INV_IblisSelectStashTab(nTab >= 2 ? nPages + nTab - 1 : nTab ? (gnIblisSharedPage <= nPages ? gnIblisSharedPage : 1) : 0);
+-        return 1;
++        if (nTab == 2)
++            return INV_IblisItemDropSound("gcv");   // Gems: gem sound
++        if (nTab == 3)
++            return INV_IblisItemDropSound("skc");   // Materials: skull sound
++        if (nTab == 4)
++            return INV_IblisItemDropSound("r01");   // Runes: rune sound
++        return 4;
+     }
+     const int nArrow = INV_IblisOverStashArrow(nX, nY);
+     if (nArrow)
+     {
+         const int nPage = gnIblisStashTab + nArrow;
+         if (nPage >= 1 && nPage <= nPages)
+             INV_IblisSelectStashTab(nPage);
+-        return 1;
++        return 4;
+     }
+     return 0;
+ }
 @@ -6432,6 +6487,13 @@
          SMsgBreakHandlerChain(pMsg);
          return;
@@ -118,7 +166,23 @@
  
      if (CURSOR_GetCursorState() == 6)
      {
-@@ -10873,7 +10947,17 @@
+@@ -10812,10 +10893,13 @@
+     const int nY = pMsg->nYpos;
+     const int nX = pMsg->nXpos;
+-    if (INV_IblisStashTabClick(nX, nY) || INV_IblisAdvStashClick(nX, nY, pMsg->wParam))   // Iblis Engine: D2R's tabs and page arrows (0113), its gem, material and rune slots (0210)
++    int nClickSound = INV_IblisStashTabClick(nX, nY);
++    if (!nClickSound && INV_IblisAdvStashClick(nX, nY, pMsg->wParam))
++        nClickSound = 4;
++    if (nClickSound)   // Iblis Engine: D2R's tabs and page arrows (0113), its gem, material and rune slots (0210)
+     {
+         pMsg->bReturn = 1;
+         pMsg->lResult = 0;
+-        SOUNDINST_PlaySound(4, 0, 0, 0, 0);
++        SOUNDINST_PlaySound(nClickSound, 0, 0, 0, 0);
+         SMsgBreakHandlerChain(pMsg);
+         return;
+     }
+@@ -10873,7 +10956,17 @@
      }
      if (INV_IsInStashRect(nX, nY))
      {
@@ -218,6 +282,18 @@
 +                INVENTORY_SetCursorItem(hInventory, NULL);
 +                CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(hInventory));
 +            }
+         }
+     }
+ 
+@@ -1904,8 +1912,10 @@
+             }
+             else
+             {
+-                CURSOR_SetCursorItemState(0);
++                // Iblis Engine (0451): preserve a different item held on the cursor when removing
++                // stash grid items during a stash tab switch.
++                CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(pInventory));
+             }
          }
      }
  
