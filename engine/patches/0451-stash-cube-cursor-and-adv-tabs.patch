@@ -1,0 +1,329 @@
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -3999,6 +3999,21 @@
+     return INV_IsInNpcPanelRectInline(nX, nY);
+ }
+ 
++// Iblis Engine (0451): at high resolution, the world strip between the left Stash/Cube panel and the right
++// Inventory panel (and above/below the panel rows) is open game world. Let clicks pass through so the player
++// can drop cursor items on the ground, pick up ground items, and move without closing Stash or Cube.
++static int INV_IblisInOpenWorldWithSidePanel(int nX, int nY)
++{
++    if (!IBLIS_IsHighResolution() || UI_GetPanelSlideMode() != 3)
++        return 0;
++    if (gnInvPanelMode != 0xC && gnInvPanelMode != 0xD && gnInvPanelMode != 0xE)
++        return 0;
++    if (nY > gnScreenHeight - 0x30)
++        return 0;
++    return (nX >= IBLIS_LeftPanelEdge(gnScreenWidth) && nX < IBLIS_RightPanelEdge(gnScreenWidth))
++        || !IBLIS_InPanelRows(nY, gnScreenHeight);
++}
++
+ // 0x00486E60
+ static void __stdcall INV_ClickOutsidePanel(int nY, SMSGHANDLER_PARAMS* pMsg, int nX)
+ {
+@@ -4026,6 +4041,10 @@
+     {
+         return;
+     }
++    if (INV_IblisInOpenWorldWithSidePanel(nX, nY))
++    {
++        return;
++    }
+     pMsg->bReturn = 1;
+     gbHoverInGrid = 0;
+     gbHoverInBodyLoc = 0;
+@@ -4940,7 +4959,32 @@
+     }
+     const unsigned int nSlot = nParam >> 16;
+     if (nSlot < IBLIS_ADV_MAX_SLOTS)
+-        gaIblisAdvCount[nSlot] = (unsigned short)(nParam & 0xFFFF);
++    {
++        const unsigned short nOld = gaIblisAdvCount[nSlot];
++        const unsigned short nNew = (unsigned short)(nParam & 0xFFFF);
++        gaIblisAdvCount[nSlot] = nNew;
++        if (nNew != nOld && GAME_GetUIVarState(0x19))
++        {
++            int nSound = 4;
++            if (nNew > nOld)
++            {
++                char szCode[5] = {};
++                int nTab;
++                int aRect[4];
++                if (IBLIS_ModAdvStashSlot((int)nSlot, szCode, &nTab, aRect))
++                {
++                    unsigned int nCode = 0x20202020;
++                    for (int i = 0; i < 4 && szCode[i]; ++i)
++                        nCode = (nCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szCode[i] << (8 * i));
++                    int nItemId;
++                    D2ItemsTxt* pItemsTxt = DATATBLS_GetItemRecordFromItemCode(nCode, &nItemId);
++                    if (pItemsTxt && pItemsTxt->wDropSound > 0)
++                        nSound = pItemsTxt->wDropSound;
++                }
++            }
++            SOUNDINST_PlaySound(nSound, 0, 0, 0, 0);
++        }
++    }
+ }
+ 
+ // The stash gold shown and withdrawn from: the shared stash's on a shared page (0115), else STAT_GOLDBANK.
+@@ -6432,6 +6476,13 @@
+         SMsgBreakHandlerChain(pMsg);
+         return;
+     }
++    if (INV_IblisInOpenWorldWithSidePanel(nX, nY))
++    {
++        gbPanelButtonClicked = 0;
++        gbStashButtonDown = 0;
++        gbTradeAccepted = 0;
++        return;
++    }
+     pMsg->bReturn = 1;
+     pMsg->lResult = 0;
+     SMsgBreakHandlerChain(pMsg);
+@@ -6759,6 +6810,14 @@
+         SMsgBreakHandlerChain(pMsg);
+         return;
+     }
++    if (INV_IblisInOpenWorldWithSidePanel(nX, nY))
++    {
++        gbPanelButtonClicked = 0;
++        gbCubeButtonDown = 0;
++        gbCubeCloseButtonDown = 0;
++        gbTradeAccepted = 0;
++        return;
++    }
+     pMsg->bReturn = 1;
+     pMsg->lResult = 0;
+     SMsgBreakHandlerChain(pMsg);
+@@ -10484,6 +10543,10 @@
+     {
+         return;
+     }
++    if (INV_IblisInOpenWorldWithSidePanel(nX, nY))
++    {
++        return;
++    }
+ 
+     if (CURSOR_GetCursorState() == 6)
+     {
+@@ -10873,7 +10936,17 @@
+     }
+     if (INV_IsInStashRect(nX, nY))
+     {
+-        INV_HandlePanelClick(pMsg);
++        // Iblis Engine (0451): never let regular grid placement run on the Gems/Materials/Runes tabs.
++        if (INV_IblisAdvTab() >= 0)
++        {
++            D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++            if (pPlayer && pPlayer->pInventory && INVENTORY_GetCursorItem(pPlayer->pInventory))
++                UNITSND_PlayPlayerSpeech(pPlayer, 0x13);
++        }
++        else
++        {
++            INV_HandlePanelClick(pMsg);
++        }
+         pMsg->bReturn = 1;
+         pMsg->lResult = 0;
+         SMsgBreakHandlerChain(pMsg);
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -1793,11 +1793,21 @@
+     pRect->nRight = gnScreenWidth;
+     pRect->nTop = 0;
+     pRect->nBottom = gnScreenWidth;
+-    if (gaUIVarStates[0x17] || gaUIVarStates[0x19] || gaUIVarStates[0x1A]
+-        || gaUIVarStates[0x0C] || gaUIVarStates[0x1C] || gaUIVarStates[0x1B])
++    if (gaUIVarStates[0x17] || gaUIVarStates[0x0C] || gaUIVarStates[0x1C] || gaUIVarStates[0x1B])
+     {
+         return 0;
+     }
++    if (gaUIVarStates[0x19] || gaUIVarStates[0x1A])
++    {
++        // Iblis Engine (0451): at high resolution, allow world hover in the open strip between Stash/Cube and Inventory.
++        if (!IBLIS_IsHighResolution())
++        {
++            return 0;
++        }
++        pRect->nLeft = IBLIS_LeftPanelEdge(gnScreenWidth);
++        pRect->nRight = IBLIS_RightPanelEdge(gnScreenWidth);
++        return pRect->nLeft < pRect->nRight;
++    }
+     if (gaUIVarStates[0x1D] || gaUIVarStates[0x16] || gaUIVarStates[0x02]
+         || gaUIVarStates[0x0F] || gaUIVarStates[0x24] || gaUIVarStates[0x25]
+         || gaUIVarStates[0x14])
+@@ -2277,13 +2287,15 @@
+         SCMD_RegisterMsgHandlers(WINDOW_GetWindow(), gaMpTradeHandlers, 0xD);
+         return;
+     case 0x19:
+-        CMDTBL_SetHotkeyHandlers(0x2, 0x1);
++        if (!IBLIS_IsHighResolution())
++            CMDTBL_SetHotkeyHandlers(0x2, 0x1);
+         INV_LoadStashPanelCels();
+         UI_SetPanelHotkeys(&gtStashHotkeys);
+         SCMD_RegisterMsgHandlers(WINDOW_GetWindow(), gaStashHandlers, 0x8);
+         return;
+     case 0x1A:
+-        CMDTBL_SetHotkeyHandlers(0x2, 0x1);
++        if (!IBLIS_IsHighResolution())
++            CMDTBL_SetHotkeyHandlers(0x2, 0x1);
+         INV_LoadCubePanelCel();
+         UI_SetPanelHotkeys(&gtCubeHotkeys);
+         SCMD_RegisterMsgHandlers(WINDOW_GetWindow(), gaCubeHandlers, 0x7);
+--- a/Source/D2Client/UNIT/Item.cpp
++++ b/Source/D2Client/UNIT/Item.cpp
+@@ -1738,8 +1738,16 @@
+         }
+         else
+         {
+-            INVENTORY_SetCursorItem(hInventory, NULL);
+-            CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(hInventory));
++            // Iblis Engine (0451): clear the cursor when placing the cursor item itself (or when
++            // hInventory->pCursorItem was already cleared by CUNIT_RemoveClientSideUnit so the visual
++            // cursor still needs to be synced), while preserving a *different* item held on the cursor
++            // during stash tab switches.
++            D2UnitStrc* pCursor = INVENTORY_GetCursorItem(hInventory);
++            if (!pCursor || pCursor->dwUnitId == pItem->dwUnitId)
++            {
++                INVENTORY_SetCursorItem(hInventory, NULL);
++                CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(hInventory));
++            }
+         }
+     }
+ 
+--- a/Source/D2Game/ITEMS/ItemMode.cpp
++++ b/Source/D2Game/ITEMS/ItemMode.cpp
+@@ -1895,6 +1895,25 @@
+ extern "C" int IBLIS_TakeDropTarget(void* pGame, unsigned int nUnitId, int* pnX, int* pnY);   // Iblis Engine: PLAYER/PlrTrade.cpp (0339)
+ extern "C" void IBLIS_ModQuestSetTarget(int nX, int nY);   // Iblis Engine: engine/platform/Mods.cpp (0339)
+ extern "C" int IBLIS_ModHasQuestEvents();   // Iblis Engine: engine/platform/Mods.cpp (0117)
++// Iblis Engine (0451): allow picking up ground items while Horadric Cube (UNIT_ITEM) or Stash (OBJECT_STASH) is open.
++static int ITEMMODE_IblisIsBusyBlockingPickup(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    if (!PLAYER_IsBusy(pUnit))
++        return 0;
++    int nUnitType = 0;
++    int nUnitGUID = 0;
++    if (!SUNIT_GetInteractInfo(pUnit, &nUnitType, &nUnitGUID))
++        return 1;
++    if (nUnitType == UNIT_ITEM)
++        return 0;
++    if (nUnitType == UNIT_OBJECT)
++    {
++        D2UnitStrc* pObj = SUNIT_GetServerUnit(pGame, UNIT_OBJECT, nUnitGUID);
++        if (pObj && pObj->dwClassId == 267 /* OBJECT_STASH */)
++            return 0;
++    }
++    return 1;
++}
+ void __fastcall D2GAME_PickupItemEx(D2GameStrc* ptGame, D2UnitStrc* hUnit, int nItemGUID, int* pItemStatus)
+ {
+     D2_ASSERT(ptGame, 1368);
+@@ -1905,7 +1924,7 @@
+     D2InventoryStrc* hInventory = hUnit->pInventory;
+     D2_ASSERT(hInventory, 1374);
+ 
+-    if (INVENTORY_GetCursorItem(hInventory) || PLAYER_IsBusy(hUnit))
++    if (INVENTORY_GetCursorItem(hInventory) || ITEMMODE_IblisIsBusyBlockingPickup(ptGame, hUnit))
+     {
+         return;
+     }
+@@ -4626,7 +4645,7 @@
+         return 0;
+     }
+ 
+-    if (PLAYER_IsBusy(pUnit))
++    if (ITEMMODE_IblisIsBusyBlockingPickup(ptGame, pUnit))
+     {
+         return 0;
+     }
+--- a/Source/D2Game/PLAYER/PlrSave.cpp
++++ b/Source/D2Game/PLAYER/PlrSave.cpp
+@@ -3252,6 +3252,15 @@
+     fclose(pFile);
+ }
+ 
++// Iblis Engine (0451): an item picked up from the stash onto the cursor still keeps ITEMS_GetInvPage == INVPAGE_STASH
++// while dwAnimMode == IMODE_ONCURSOR. Only stored (non-cursor) items belong to the stash grid page.
++static int IBLIS_StashIsGridItem(D2InventoryStrc* pInventory, D2UnitStrc* pItem)
++{
++    return pItem && pItem != INVENTORY_GetCursorItem(pInventory)
++        && pItem->dwAnimMode == 0
++        && ITEMS_GetInvPage(pItem) == INVPAGE_STASH;
++}
++
+ // The stash grid's items as a page ("JM", count, each item with what is socketed in it); -1 if it doesn't fit.
+ static int IBLIS_StashWriteGrid(D2UnitStrc* pPlayer, unsigned char* pOut, int nMax)
+ {
+@@ -3260,7 +3269,7 @@
+     for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pPlayer->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
+     {
+         D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
+-        if (!pItem || ITEMS_GetInvPage(pItem) != INVPAGE_STASH)
++        if (!IBLIS_StashIsGridItem(pPlayer->pInventory, pItem))
+             continue;
+         const int nSize = ITEMS_SerializeItemToBitstream(pItem, pData, nMax - (int)(pData - pOut), 1, 1, 0);
+         if (nSize <= 0)
+@@ -3293,7 +3302,7 @@
+     for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pPlayer->pInventory); pNode && nItems < 256; pNode = INVENTORY_GetNextItem(pNode))
+     {
+         D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
+-        if (pItem && ITEMS_GetInvPage(pItem) == INVPAGE_STASH)
++        if (IBLIS_StashIsGridItem(pPlayer->pInventory, pItem))
+             aItems[nItems++] = pItem;
+     }
+     for (int i = 0; i < nItems; ++i)
+@@ -3304,6 +3313,8 @@
+ static void IBLIS_StashFillGrid(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned char* pPage, int nSize)
+ {
+     D2UnitStrc* pCursor = INVENTORY_GetCursorItem(pPlayer->pInventory);
++    // Iblis Engine (0451): temporarily clear cursor while PLRSAVE_ReadItems places the new page's items, then restore it.
++    INVENTORY_SetCursorItem(pPlayer->pInventory, 0);
+     int nRead = 0;
+     PLRSAVE_ReadItems(pGame, pPlayer, pPage, 0x60, nSize, 0, &nRead);
+     INVENTORY_SetCursorItem(pPlayer->pInventory, pCursor);
+@@ -3418,7 +3429,7 @@
+ 
+ static int IBLIS_StashSkipItem(D2UnitStrc* pUnit, D2InventoryStrc* pInventory, D2UnitStrc* pItem)
+ {
+-    return pItem && ITEMS_GetInvPage(pItem) == INVPAGE_STASH && IBLIS_StashSaving(pUnit, pInventory) != 0;
++    return IBLIS_StashIsGridItem(pInventory, pItem) && IBLIS_StashSaving(pUnit, pInventory) != 0;
+ }
+ 
+ static int IBLIS_StashSavedCount(D2UnitStrc* pUnit, D2InventoryStrc* pInventory, int nCount)
+@@ -3542,6 +3553,14 @@
+     return nSlots > IBLIS_ADV_MAX_SLOTS ? IBLIS_ADV_MAX_SLOTS : nSlots;
+ }
+ 
++static int IBLIS_AdvSlotTab(int nSlot)
++{
++    char szCode[5] = {};
++    int nTab = -1;
++    int aRect[4];
++    return IBLIS_ModAdvStashSlot(nSlot, szCode, &nTab, aRect) ? nTab : -1;
++}
++
+ // The slot's item code as items.txt keeps it (four bytes, padded with spaces).
+ static unsigned int IBLIS_AdvSlotCode(int nSlot)
+ {
+@@ -3681,12 +3700,18 @@
+         if (!pItem || pItem->dwAnimMode != 0 || ITEMS_GetInvPage(pItem) != 0)
+             return 0;
+     }
+-    if (!pItem || !IBLIS_AdvCanStore(pItem))
++    if (!pItem)
+         return 0;
++    if (!IBLIS_AdvCanStore(pItem))
++    {
++        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
++        return 0;
++    }
+     D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
+     const int nSlots = IBLIS_AdvSlots(), nLimit = IBLIS_ModAdvStashLimit();
++    const int nCurAdvTab = pEntry->nTab - IBLIS_StashPages(pGame) - 1;
+     int nSlot = 0;
+-    while (nSlot < nSlots && pTxt && IBLIS_AdvSlotCode(nSlot) != pTxt->dwCode)
++    while (nSlot < nSlots && pTxt && (IBLIS_AdvSlotCode(nSlot) != pTxt->dwCode || (!nMode && IBLIS_AdvSlotTab(nSlot) != nCurAdvTab)))
+         ++nSlot;
+     IblisAdvStash* pStash = IBLIS_AdvStash(pEntry->bHardcore);
+     if (!pTxt || nSlot == nSlots || pStash->aCount[nSlot] >= nLimit)

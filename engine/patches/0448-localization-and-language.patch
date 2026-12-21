@@ -41,6 +41,24 @@
      return nIndex;
  }
  
+@@ -494,11 +502,17 @@
+ }
+ 
+ // 0x00525150
++extern "C" int IBLIS_ForceEnglish();
+ int __cdecl STRTABLE_GetLanguage()
+ {
+     if (!gbTableLanguageInitialized)
+     {
+         gbTableLanguageInitialized = true;
++        if (IBLIS_ForceEnglish())
++        {
++            gnTableLanguage = 0;
++            return 0;
++        }
+         unsigned char* pBuffer = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(ghD2DataMpq, "data\\local\\use", 0, ".\\StrTable\\strtable.cpp", 0x44B);
+         if (pBuffer)
+         {
 --- a/Source/D2Win/Src/D2WinFont.cpp
 +++ b/Source/D2Win/Src/D2WinFont.cpp
 @@ -1245,11 +1245,86 @@

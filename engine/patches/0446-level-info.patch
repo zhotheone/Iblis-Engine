@@ -38,21 +38,21 @@
  // 0x0045A120
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -2967,6 +2967,13 @@
-         pText[n].wChar = 0;
-         sub_00526700(pText, D2LANG_GetStringFromTblIndex(0xF9E));
+@@ -2969,6 +2969,13 @@
      }
-+}
-+
+ }
+ 
 +static void IBLIS_AppendHoverInfo(Unicode* text)
 +{
 +    Unicode info[0x100];
 +    IBLIS_AppendItemInfo(gpHoverItem, info);
 +    sub_00526700(text, INV_PrefixColorCode(info, 0));
- }
- 
++}
++
  // 0x00485170
-@@ -8282,6 +8289,7 @@
+ static void __stdcall INV_AppendReqDex(D2ItemsTxt* pItemsTxt, int nBonus, Unicode* pText)
+ {
+@@ -8291,6 +8298,7 @@
          sub_00526700(wszText, pColorEnd);
      }
  
@@ -60,7 +60,7 @@
      Unicode wszLine[0x80];
      INV_BuildItemName(gpHoverItem, wszLine, 0x80);
      sub_00452170_ReturnText(wszLine);
-@@ -8415,6 +8423,7 @@
+@@ -8424,6 +8432,7 @@
      }
  
      sub_005267E0(wszStats, INV_PrefixColorCode(wszLevelReq, bLevelRed));
@@ -68,7 +68,7 @@
      sub_00526700(wszStats, INV_PrefixColorCode(wszStrReq, bStrRed));
      sub_00526700(wszStats, INV_PrefixColorCode(wszDexReq, bDexRed));
  
-@@ -8611,6 +8620,7 @@
+@@ -8620,6 +8629,7 @@
      sub_00526700(wszText, D2LANG_GetStringFromTblIndex(0x150B));
      sub_00526700(wszText, pColorEnd);
  
@@ -76,7 +76,7 @@
      Unicode wszLine[0x80];
      INV_BuildItemName(gpHoverItem, wszLine, 0x80);
      sub_00452170_ReturnText(wszLine);
-@@ -8760,6 +8770,7 @@
+@@ -8769,6 +8779,7 @@
                  sub_005267E0(wszUnidentified, D2LANG_GetStringFromTblIndex(0xD7F));
                  Unicode::strcat(wszUnidentified, pColorEnd);
                  Unicode::strcat(wszText, wszUnidentified);
@@ -84,7 +84,7 @@
                  switch (ITEMS_GetItemType(gpHoverItem))
                  {
                  case 0x3C:
-@@ -8997,8 +9008,6 @@
+@@ -9006,8 +9017,6 @@
              int bRedModReq = 0;
              Unicode wszModReq[0x80];
              IBLIS_AppendModRequirement(gpHoverItem, pPlayer, wszModReq, &bRedModReq);   // Iblis Engine (engine/patches/0066)
@@ -93,7 +93,7 @@
              INV_BuildItemName(gpHoverItem, wszName, 0x100);
              sub_005267E0(wszText, INV_PrefixColorCode(wszEthSock, 3));
  
-@@ -9015,7 +9024,7 @@
+@@ -9024,7 +9033,7 @@
              Unicode::strcat(wszText, INV_PrefixColorCode(wszUnidentified, 1));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszAttackSpeed, 0));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszLevelReq, bRedLevel));

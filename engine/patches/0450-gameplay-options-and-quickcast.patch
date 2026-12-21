@@ -1,0 +1,456 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -1568,6 +1568,7 @@
+ void __cdecl PLAYER_ClearCommandPending(); // 0x00462920
+ void __cdecl SELECT_UpdateHoverUnit(); // 0x00467AC0
+ void __cdecl UNITMODE_IblisAutoGoldUpdate();   // Iblis Engine: -autogold
++void __cdecl SPELLSEL_IblisQuickCastUpdate();   // Iblis Engine: Quick Cast hold-to-cast
+ void __cdecl PLAYER_IblisControllerUpdate();   // Iblis Engine: -controller
+ int __cdecl CHAT_HandleBnetChatMessage(); // 0x0047BDF0
+ void __fastcall WARDENCLIENT_TickModule(int nDelta); // 0x00480320
+@@ -4981,6 +4982,7 @@
+         PLAYER_ClearCommandPending();
+         SELECT_UpdateHoverUnit();
+         UNITMODE_IblisAutoGoldUpdate();   // Iblis Engine: -autogold (UNIT/UnitMode.cpp)
++        SPELLSEL_IblisQuickCastUpdate();   // Iblis Engine: Quick Cast hold-to-cast (UI/spellsel.cpp)
+         PLAYER_IblisControllerUpdate();   // Iblis Engine: -controller (UNIT/Player.cpp)
+         if (D2SOUND_IsStreamChannelPlaying())
+         {
+--- a/Source/D2Client/UI/CmdTbl.cpp
++++ b/Source/D2Client/UI/CmdTbl.cpp
+@@ -2430,7 +2430,10 @@
+             }
+ 
+             D2_ASSERT(!IsBadCodePtr((FARPROC)gaHotkeyCommands[gtHotkeys_007A6F90[i].nCommand].pfnCommand), 2038);
++            void __cdecl SPELLSEL_IblisSetHotkeyKey(int nKey);
++            SPELLSEL_IblisSetHotkeyKey((int)pMsg->wParam);
+             gaHotkeyCommands[gtHotkeys_007A6F90[i].nCommand].pfnCommand();
++            SPELLSEL_IblisSetHotkeyKey(0);
+             pMsg->bReturn = 1;
+             pMsg->lResult = 0;
+             SMsgBreakHandlerChain(pMsg);
+@@ -2995,7 +2998,9 @@
+ // 0x0046A940
+ void __stdcall CMDTBL_DispatchHotkey(SMSGHANDLER_PARAMS* pMsg)
+ {
++    void __cdecl SPELLSEL_IblisQuickCastKeyUp(int nKey);
+     int nKey = pMsg->wParam;
++    SPELLSEL_IblisQuickCastKeyUp(nKey);
+     for (int i = 0; i < 114; ++i)
+     {
+         if (gtHotkeys_007A6F90[i].nKey != nKey)
+--- a/Source/D2Client/UI/spellsel.cpp
++++ b/Source/D2Client/UI/spellsel.cpp
+@@ -278,7 +278,7 @@
+ // 0x004A8D50
+ void __fastcall SPELLSEL_UpdateSkillButtonHover(short* pId, int nState, int nA, int nB, int nX, int nY)
+ {
+-    int nMouseX = sub_00468730();
++    int nMouseX = sub_00468730() - IblisHudScope::ActiveShift();
+     int nMouseY = sub_00468740();
+     if (nMouseX >= nX && nMouseX <= nX + 48 && nMouseY >= nY - 48 && nMouseY <= nY)
+     {
+@@ -289,7 +289,7 @@
+         nState = 1;
+     }
+ 
+-    nMouseX = sub_00468730();
++    nMouseX = sub_00468730() - IblisHudScope::ActiveShift();
+     nMouseY = sub_00468740();
+     if (nMouseX >= nX && nMouseX <= nX + 48 && nMouseY >= nY - 48 && nMouseY <= nY)
+     {
+@@ -397,7 +397,7 @@
+     {
+         const int nY = gtHotkeySlots.nY[i];
+         const int nX = gtHotkeySlots.nX[i];
+-        const int nMouseX = sub_00468730();
++        const int nMouseX = sub_00468730() - IblisHudScope::ActiveShift();
+         const int nMouseY = sub_00468740();
+         if (nMouseX >= nX && nMouseX <= nX + 48 && nMouseY >= nY - 48 && nMouseY <= nY)
+         {
+@@ -566,30 +566,21 @@
+ // skill is selected (1.14d's 0x3C, as the hotkey always did), cast with the button's press and release commands, then
+ // the old skill is selected again. A passive skill, an aura, or the skill the button already has is only selected,
+ // as in 1.14d, since an aura works only while it stays selected.
+-extern "C" const char* IBLIS_CommandLine();
++extern "C" int IBLIS_QuickCastEnabled();
++extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey);
+ int __fastcall PLAYER_PlayerCommand(int nCommand, int nX, int nY, int nKeyFlags); // 0x00462D00
+ void __cdecl PLAYER_ClearCommandPending(); // 0x00462920
+ 
+-static int gnIblisQuickCastOption = -1;
++static int gnIblisQuickCastHotkeyKey = 0;
++static int gnIblisQuickCastSlot = -1;
++static int gnIblisQuickCastKey = 0;
++static int gnIblisQuickCastLeft = 0;
++static int gnIblisQuickCastOldSkill = -1;
++static int gnIblisQuickCastOldOwner = -1;
+ 
+ static int SPELLSEL_IblisQuickCastEnabled()
+ {
+-    if (gnIblisQuickCastOption < 0)
+-    {
+-        gnIblisQuickCastOption = 0;
+-        const char* pLine = IBLIS_CommandLine();
+-        for (const char* p = pLine; p && *p; ++p)
+-        {
+-            if ((p[0] == '-' || p[0] == '/') && (p == pLine || p[-1] == ' ' || p[-1] == '\t')
+-                && !_strnicmp(p + 1, "quickcast", 9) && (!p[10] || p[10] == ' ' || p[10] == '\t' || p[10] == '\r' || p[10] == '\n'))
+-            {
+-                gnIblisQuickCastOption = 1;
+-                break;
+-            }
+-        }
+-    }
+-
+-    return gnIblisQuickCastOption;
++    return IBLIS_QuickCastEnabled();
+ }
+ 
+ static void SPELLSEL_IblisSelectSkill(D2UnitStrc* pPlayer, int bLeft, int nSkillId, int nOwner)
+@@ -601,25 +592,89 @@
+         SKILLS_SetRightActiveSkill(pPlayer, nSkillId, nOwner);
+ }
+ 
+-static void SPELLSEL_IblisQuickCast(D2UnitStrc* pPlayer, int nSlot, int nOldSkill, int nOldOwner)
++void __cdecl SPELLSEL_IblisSetHotkeyKey(int nKey)
+ {
+-    const int bLeft = gaHotkeyLeft[nSlot];
+-    if (nOldSkill < 0 || (nOldSkill == gaHotkeySkills[nSlot] && nOldOwner == gaHotkeyOwners[nSlot]))
++    gnIblisQuickCastHotkeyKey = nKey;
++}
++
++static void SPELLSEL_IblisQuickCastRelease(int bRestoreSkill)
++{
++    if (gnIblisQuickCastSlot < 0)
+         return;
++    const int bLeft = gnIblisQuickCastLeft;
++    const int nOldSkill = gnIblisQuickCastOldSkill;
++    const int nOldOwner = gnIblisQuickCastOldOwner;
++    gnIblisQuickCastSlot = -1;
++    gnIblisQuickCastKey = 0;
++    gnIblisQuickCastOldSkill = -1;
++    gnIblisQuickCastOldOwner = -1;
++
++    const int nX = sub_00468730();
++    const int nY = sub_00468740();
++    const int nFlags = GAME_GetClickFlags();
++    PLAYER_ClearCommandPending();
++    PLAYER_PlayerCommand(bLeft ? 2 : 5, nX, nY, nFlags);
++
++    if (bRestoreSkill && nOldSkill >= 0)
++    {
++        D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++        if (pPlayer)
++            SPELLSEL_IblisSelectSkill(pPlayer, bLeft, nOldSkill, nOldOwner);
++    }
++}
+ 
++void __cdecl SPELLSEL_IblisQuickCastKeyUp(int nKey)
++{
++    if (gnIblisQuickCastSlot >= 0 && nKey && nKey == gnIblisQuickCastKey)
++        SPELLSEL_IblisQuickCastRelease(1);
++}
++
++void __cdecl SPELLSEL_IblisQuickCastUpdate()
++{
++    if (gnIblisQuickCastSlot < 0)
++        return;
++    if (GAME_IsExitPending() || CUNIT_IsPlayerDeadOrMissing() || !gnIblisQuickCastKey || !(GetKeyState(gnIblisQuickCastKey) & 0x8000))
++    {
++        SPELLSEL_IblisQuickCastRelease(1);
++        return;
++    }
++    const int nX = sub_00468730();
++    const int nY = sub_00468740();
++    const int nFlags = GAME_GetClickFlags();
++    PLAYER_PlayerCommand(gnIblisQuickCastLeft ? 1 : 4, nX, nY, nFlags);
++}
++
++static void SPELLSEL_IblisQuickCast(D2UnitStrc* pPlayer, int nSlot, int nOldSkill, int nOldOwner)
++{
++    const int bLeft = gaHotkeyLeft[nSlot];
+     const D2SkillsTxt* pSkillsTxt = CLIENT_GetSkillsTxtRecord(gaHotkeySkills[nSlot]);
+     if (!pSkillsTxt || BITARRAY_CHECK(pSkillsTxt->nFlags, 4) || BITARRAY_CHECK(pSkillsTxt->nFlags, 5))
+         return;
+ 
+-    // the selection the hotkey just made is in place; the button's press and release at the cursor cast it
++    const int bSameSkill = (nOldSkill == gaHotkeySkills[nSlot] && nOldOwner == gaHotkeyOwners[nSlot]);
++    const int nRestoreSkill = bSameSkill ? -1 : nOldSkill;
++    const int nRestoreOwner = bSameSkill ? -1 : nOldOwner;
++
+     const int nX = sub_00468730();
+     const int nY = sub_00468740();
+     const int nFlags = GAME_GetClickFlags();
+     PLAYER_ClearCommandPending();
+     PLAYER_PlayerCommand(bLeft ? 0 : 3, nX, nY, nFlags);
++
++    if (gnIblisQuickCastHotkeyKey > 0)
++    {
++        gnIblisQuickCastSlot = nSlot;
++        gnIblisQuickCastKey = gnIblisQuickCastHotkeyKey;
++        gnIblisQuickCastLeft = bLeft;
++        gnIblisQuickCastOldSkill = nRestoreSkill;
++        gnIblisQuickCastOldOwner = nRestoreOwner;
++        return;
++    }
++
+     PLAYER_ClearCommandPending();
+     PLAYER_PlayerCommand(bLeft ? 2 : 5, nX, nY, nFlags);
+-    SPELLSEL_IblisSelectSkill(pPlayer, bLeft, nOldSkill, nOldOwner);
++    if (nRestoreSkill >= 0)
++        SPELLSEL_IblisSelectSkill(pPlayer, bLeft, nRestoreSkill, nRestoreOwner);
+ }
+ 
+ // 0x004AA030
+@@ -630,17 +685,35 @@
+     if (!SPELLSEL_IsHotkeyUsable(nSlot))
+         return;
+     D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
+-    // Iblis Engine: -quickcast gives the button back the skill it has now
+-    D2SkillStrc* pIblisOld = gaHotkeyLeft[nSlot] ? UNITS_GetLeftSkill(pPlayer) : UNITS_GetRightSkill(pPlayer);
+-    const int nIblisOldSkill = pIblisOld ? SKILLS_GetSkillIdFromSkill(pIblisOld, ".\\UI\\spellsel.cpp", 0) : -1;
+-    const int nIblisOldOwner = pIblisOld ? SKILLS_GetOwnerGUIDFromSkill(pIblisOld) : -1;
++    const int bLeft = gaHotkeyLeft[nSlot];
++    int nIblisOldSkill = -1;
++    int nIblisOldOwner = -1;
++    if (gnIblisQuickCastSlot >= 0)
++    {
++        if (gnIblisQuickCastLeft == bLeft)
++        {
++            nIblisOldSkill = gnIblisQuickCastOldSkill;
++            nIblisOldOwner = gnIblisQuickCastOldOwner;
++            SPELLSEL_IblisQuickCastRelease(0);
++        }
++        else
++        {
++            SPELLSEL_IblisQuickCastRelease(1);
++        }
++    }
++    if (nIblisOldSkill < 0)
++    {
++        D2SkillStrc* pIblisOld = bLeft ? UNITS_GetLeftSkill(pPlayer) : UNITS_GetRightSkill(pPlayer);
++        nIblisOldSkill = pIblisOld ? SKILLS_GetSkillIdFromSkill(pIblisOld, ".\\UI\\spellsel.cpp", 0) : -1;
++        nIblisOldOwner = pIblisOld ? SKILLS_GetOwnerGUIDFromSkill(pIblisOld) : -1;
++    }
+     gnSelectedHotkey = nSlot;
+-    MSG_SendTwoDwords(0x3C, (gaHotkeyLeft[nSlot] ? 0x80000000 : 0) + gaHotkeySkills[nSlot], gaHotkeyOwners[nSlot]);
+-    if (gaHotkeyLeft[nSlot])
++    MSG_SendTwoDwords(0x3C, (bLeft ? 0x80000000 : 0) + gaHotkeySkills[nSlot], gaHotkeyOwners[nSlot]);
++    if (bLeft)
+         SKILLS_SetLeftActiveSkill(pPlayer, gaHotkeySkills[nSlot], gaHotkeyOwners[nSlot]);
+     else
+         SKILLS_SetRightActiveSkill(pPlayer, gaHotkeySkills[nSlot], gaHotkeyOwners[nSlot]);
+-    if (SPELLSEL_IblisQuickCastEnabled())   // Iblis Engine: -quickcast
++    if (SPELLSEL_IblisQuickCastEnabled())   // Iblis Engine: Quick Cast
+         SPELLSEL_IblisQuickCast(pPlayer, nSlot, nIblisOldSkill, nIblisOldOwner);
+ }
+ 
+@@ -664,7 +737,7 @@
+ 
+ static inline int IsMouseInSquare(int nX, int nY)
+ {
+-    const int nMouseX = sub_00468730();
++    const int nMouseX = sub_00468730() - IblisHudScope::ActiveShift();
+     const int nMouseY = sub_00468740();
+     return nMouseX >= nX && nMouseX <= nX + 0x30 && nMouseY >= nY - 0x30 && nMouseY <= nY;
+ }
+--- a/Source/D2Client/UNIT/UnitMode.cpp
++++ b/Source/D2Client/UNIT/UnitMode.cpp
+@@ -1239,7 +1239,7 @@
+ // player stands instead of walking him to it) is tracked from the moment it comes in reach; after 1000 ms if it was
+ // still falling then, 120 ms otherwise, the client sends 1.14d's pick-up packet (0x16) for it, one per frame, while
+ // the player is alive, holds nothing on the cursor and carries less gold than he can.
+-extern "C" const char* IBLIS_CommandLine();
++extern "C" int IBLIS_AutoGoldEnabled();
+ 
+ struct IblisAutoGoldEntry
+ {
+@@ -1251,25 +1251,10 @@
+ 
+ static IblisAutoGoldEntry gaIblisAutoGold[64];
+ static int gnIblisAutoGold;
+-static int gnIblisAutoGoldOption = -1;
+ 
+ static int UNITMODE_IblisAutoGoldEnabled()
+ {
+-    if (gnIblisAutoGoldOption < 0)
+-    {
+-        gnIblisAutoGoldOption = 0;
+-        for (const char* p = IBLIS_CommandLine(); p && *p; ++p)
+-        {
+-            if ((p[0] == '-' || p[0] == '/') && (p == IBLIS_CommandLine() || p[-1] == ' ' || p[-1] == '\t')
+-                && !_strnicmp(p + 1, "autogold", 8) && (!p[9] || p[9] == ' ' || p[9] == '\t' || p[9] == '\r' || p[9] == '\n'))
+-            {
+-                gnIblisAutoGoldOption = 1;
+-                break;
+-            }
+-        }
+-    }
+-
+-    return gnIblisAutoGoldOption;
++    return IBLIS_AutoGoldEnabled();
+ }
+ 
+ void __cdecl UNITMODE_IblisAutoGoldUpdate()
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1258,6 +1258,79 @@
+         IBLIS_DrawResolutionValue(gnScreenWidth / 2 + 230, y, enabled);
+ }
+ 
++extern "C" int IBLIS_GameplayOptionValue(int nOption);
++extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue);
++
++static D2OptionHeaderStrc gtGameplayOptionHeader = { 9, 40, 32, 46, 36 };
++void __fastcall sub_0047F460_ShowPage1Twin(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
++static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*);
++static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
++
++static D2OptionEntryStrc gaGameplayOptionEntries[9] = {
++    { -1, 0, 0, "" },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 3, 0, { 0 }, { "Auto", "English", "Ukrainian" } },
++    { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
++};
++
++static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*)
++{
++    const int option = (int)(entry - &gaGameplayOptionEntries[1]);
++    IBLIS_SetGameplayOptionValue(option, entry->nValue);
++    entry->nValue = IBLIS_GameplayOptionValue(option);
++}
++
++static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg)
++{
++    UI_SetUIVar(9, 0, 0);
++    for (int i = 0; i < 7; ++i)
++        gaGameplayOptionEntries[1 + i].nValue = IBLIS_GameplayOptionValue(i);
++    gpOptionHeader = &gtGameplayOptionHeader;
++    gpOptionEntries = gaGameplayOptionEntries;
++    gnOptionSelected = gpOptionHeader->nCount - 1;
++}
++
++static void IBLIS_DrawCenteredText(const char* text, int y, int font, int color)
++{
++    const int oldFont = D2Win_10127_SetFont(font);
++    Unicode line[64];
++    int i = 0;
++    for (; text[i] && i < 63; ++i)
++        line[i] = (Unicode)(unsigned char)text[i];
++    line[i] = 0;
++    const int x = gnScreenWidth / 2 - D2Win_10121_GetTextWidth(line) / 2;
++    D2Win_10117_DrawText(line, x, y, color, 0);
++    D2Win_10127_SetFont(oldFont);
++}
++
++static void IBLIS_DrawGameplayRow(D2OptionEntryStrc* entry, int y, int enabled)
++{
++    static const char* const labels[] = {
++        "Quick Cast", "Auto-Gold", "Show Items Toggle", "Autosave",
++        "Offline Content", "Level Info", "Language (Restart)"
++    };
++    const int option = (int)(entry - &gaGameplayOptionEntries[1]);
++    const char* label = (option >= 0 && option < 7) ? labels[option] : "";
++    const int oldFont = D2Win_10127_SetFont(1);
++    for (int side = 0; side < 2; ++side)
++    {
++        const char* text = side ? entry->szValueCels[entry->nValue] : label;
++        Unicode line[40];
++        int i = 0;
++        for (; text[i] && i < 39; ++i)
++            line[i] = (Unicode)(unsigned char)text[i];
++        line[i] = 0;
++        const int x = gnScreenWidth / 2 + (side ? 230 - D2Win_10121_GetTextWidth(line) : -230);
++        D2Win_10117_DrawText(line, x, y, enabled ? 0 : 5, 0);
++    }
++    D2Win_10127_SetFont(oldFont);
++}
++
+ // 0x0047DD70
+ void __cdecl ESCMENU_LoadOptionMenus()
+ {
+@@ -1265,6 +1338,7 @@
+     ESCMENU_LoadOptionCels(&gtMainOptionHeader, gaMainOptionEntries);
+     ESCMENU_LoadOptionCels(&gtOptionsHeader, gaOptionsEntries);
+     ESCMENU_LoadOptionCels(&gtSoundOptionHeader, gaSoundOptionEntries);
++    ESCMENU_LoadOptionCels(&gtGameplayOptionHeader, gaGameplayOptionEntries);
+     if (FOG_IsExpansion())
+     {
+         if (IBLIS_SDL_Requested())
+@@ -1332,6 +1406,7 @@
+     gpOptionHeader = 0;
+     gpOptionEntries = 0;
+     ESCMENU_FreeOptionCels(&gtSoundOptionHeader, gaSoundOptionEntries);
++    ESCMENU_FreeOptionCels(&gtGameplayOptionHeader, gaGameplayOptionEntries);
+     ESCMENU_FreeOptionCels(&gtOptionsHeader, gaOptionsEntries);
+     ESCMENU_FreeOptionCels(&gtMainOptionHeader, gaMainOptionEntries);
+     if (FOG_IsExpansion())
+@@ -1533,10 +1608,21 @@
+         {
+         case -1:
+         case 0:
++            if (!gpOptionEntries[i].pCel)
++            {
++                const char* szLabel = (gpOptionEntries[i].nKind == -1) ? "GAMEPLAY OPTIONS" : "GAMEPLAY OPTIONS";
++                IBLIS_DrawCenteredText(szLabel, nDrawY, 3, gpOptionEntries[i].nKind == -1 ? 4 : (bEnabled ? 0 : 5));
++                break;
++            }
+             D2Win_10134_DrawCellFile(gpOptionEntries[i].pCel, gnScreenWidth / 2, nDrawY, 1, nColor, -1);
+             break;
+ 
+         case 1:
++            if (gpOptionEntries[i].pfnChanged == IBLIS_GameplayChanged)
++            {
++                IBLIS_DrawGameplayRow(&gpOptionEntries[i], nDrawY, bEnabled);
++                break;
++            }
+             if (gpOptionEntries[i].pfnChanged == IBLIS_VideoChanged ||
+                 (gpOptionEntries[i].pfnChanged == ESCMENU_ResolutionChanged && !gpOptionEntries[i].szCelName[0]))
+             {
+@@ -2516,15 +2602,16 @@
+     (const void*)"14"
+ }; // 0x00713008
+ 
+-extern D2OptionHeaderStrc gtOptionsHeader = { 5, 50, 39, 51 }; // 0x00714210
++extern D2OptionHeaderStrc gtOptionsHeader = { 6, 48, 39, 51 }; // 0x00714210
+ 
+ extern D2OptionHeaderStrc gtSoundOptionHeader = { 8, 45, 34, 49, 36 }; // 0x00714224
+ 
+-extern D2OptionEntryStrc gaOptionsEntries[5] = {
++extern D2OptionEntryStrc gaOptionsEntries[6] = {
+     { 0, 0, 0, "SoundOptions", (int (__cdecl *)())&sub_0047CD80, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&MINIPANEL_ShowPage2 },
+     { 0, 0, 0, "VideoOptions", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&MINIPANEL_ShowPage3 },
+     { 0, 0, 0, "AutoMapOptions", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&MINIPANEL_ShowPage4 },
+     { 0, 0, 0, "CfgOptions", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&MINIPANEL_OpenPanel },
++    { 0, 0, 0, "", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&IBLIS_ShowGameplayOptions },
+     { 0, 0, 0, "Previous", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&MINIPANEL_ShowPage0 }
+ }; // 0x00714238
+ 
+--- a/Source/D2Game/GAME/Game.cpp
++++ b/Source/D2Game/GAME/Game.cpp
+@@ -2631,6 +2631,8 @@
+     }
+ }
+ 
++extern "C" int IBLIS_AutosaveEnabled();
++
+ // 0x0052D440
+ static void GAME_UpdateAllClients(D2GameStrc* pGame)
+ {
+@@ -2638,7 +2640,9 @@
+         int bUpdateLadder = 0;
+         int bPlayerDisconnected = 0;
+ 
+-        if (!(pGame->dwGameFrame % 8192))
++        // Single player runs at 25 frames per second. Keep the stock interval for network games.
++        const unsigned int nSaveInterval = pGame->nGameType == 3 && IBLIS_AutosaveEnabled() ? 25 * 60 : 8192;
++        if (!(pGame->dwGameFrame % nSaveInterval))
+         {
+             bUpdateLadder = 1;
+         }

@@ -1,6 +1,5 @@
-diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
---- a/Source/D2BNClient/BnDownload.cpp	2026-12-20 17:12:36.091341239 +0000
-+++ b/Source/D2BNClient/BnDownload.cpp	2026-12-20 15:45:37.497031246 +0000
+--- a/Source/D2BNClient/BnDownload.cpp
++++ b/Source/D2BNClient/BnDownload.cpp
 @@ -574,7 +574,12 @@
  {
      char szBuffer[0x200];
@@ -15,7 +14,6 @@ diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
      __builtin_va_list iblis_args;
      __builtin_va_start(iblis_args, szFormat);
      _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
-diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
 --- a/Source/D2Client/UNIT/Player.cpp
 +++ b/Source/D2Client/UNIT/Player.cpp
 @@ -2869,7 +2869,7 @@
@@ -361,9 +359,8 @@ diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
              return;
          }
      }
-diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
---- a/Source/D2Gfx/SRC/Window.cpp	2026-12-20 17:12:41.570505110 +0000
-+++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-20 15:43:44.265041356 +0000
+--- a/Source/D2Gfx/SRC/Window.cpp
++++ b/Source/D2Gfx/SRC/Window.cpp
 @@ -2057,7 +2057,9 @@
      va_list va;
  
@@ -375,9 +372,8 @@ diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)va);
  #else
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
-diff -ruN a/Source/Fog/Src/ErrorManager.cpp b/Source/Fog/Src/ErrorManager.cpp
---- a/Source/Fog/Src/ErrorManager.cpp	2026-12-20 17:12:33.915504808 +0000
-+++ b/Source/Fog/Src/ErrorManager.cpp	2026-12-20 17:11:50.410803597 +0000
+--- a/Source/Fog/Src/ErrorManager.cpp
++++ b/Source/Fog/Src/ErrorManager.cpp
 @@ -3745,7 +3745,7 @@
          // int: the index came out small or negative, and the large block was freed as a slot of the chunk (a stray
          // bit cleared, or a read far outside it). Past the chunk is large, as 1.14d means.
@@ -387,9 +383,8 @@ diff -ruN a/Source/Fog/Src/ErrorManager.cpp b/Source/Fog/Src/ErrorManager.cpp
          if (nIndex >= pPool->nBlocksPerChunk)
          {
              ERRORMANAGER_PoolFreeLarge(pSystem, *ppMemory, szFile, nLine);
-diff -ruN a/Source/Fog/Src/System/system.cpp b/Source/Fog/Src/System/system.cpp
---- a/Source/Fog/Src/System/system.cpp	2026-12-20 17:12:33.832369557 +0000
-+++ b/Source/Fog/Src/System/system.cpp	2026-12-20 16:59:32.687123657 +0000
+--- a/Source/Fog/Src/System/system.cpp
++++ b/Source/Fog/Src/System/system.cpp
 @@ -113,11 +113,40 @@
      }
  }
@@ -457,9 +452,8 @@ diff -ruN a/Source/Fog/Src/System/system.cpp b/Source/Fog/Src/System/system.cpp
  }
  #endif
  
-diff -ruN a/Source/Storm/SOURCE/SERR.CPP b/Source/Storm/SOURCE/SERR.CPP
---- a/Source/Storm/SOURCE/SERR.CPP	2026-12-20 17:12:33.846320054 +0000
-+++ b/Source/Storm/SOURCE/SERR.CPP	2026-12-20 15:45:37.677031191 +0000
+--- a/Source/Storm/SOURCE/SERR.CPP
++++ b/Source/Storm/SOURCE/SERR.CPP
 @@ -489,7 +489,12 @@
  int __cdecl SErrDisplayErrorFmt(int code, const char* file, int line, int recoverable, int exitCode, const char* format, ...)
  {
