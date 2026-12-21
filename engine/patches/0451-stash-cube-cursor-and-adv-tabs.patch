@@ -1,12 +1,13 @@
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -3999,6 +3999,21 @@
+@@ -3999,6 +3999,32 @@
      return INV_IsInNpcPanelRectInline(nX, nY);
  }
  
 +// Iblis Engine (0451): at high resolution, the world strip between the left Stash/Cube panel and the right
-+// Inventory panel (and above/below the panel rows) is open game world. Let clicks pass through so the player
-+// can drop cursor items on the ground, pick up ground items, and move without closing Stash or Cube.
++// Inventory panel (and above/below the panel rows) is open game world. With Cube open, let world clicks pass
++// through freely; with Stash open (ISBUSY), only allow dropping a cursor item or picking up a hovered ground item
++// so clicking empty ground cannot walk away from the stash.
 +static int INV_IblisInOpenWorldWithSidePanel(int nX, int nY)
 +{
 +    if (!IBLIS_IsHighResolution() || UI_GetPanelSlideMode() != 3)
@@ -15,14 +16,24 @@
 +        return 0;
 +    if (nY > gnScreenHeight - 0x30)
 +        return 0;
-+    return (nX >= IBLIS_LeftPanelEdge(gnScreenWidth) && nX < IBLIS_RightPanelEdge(gnScreenWidth))
-+        || !IBLIS_InPanelRows(nY, gnScreenHeight);
++    if (!((nX >= IBLIS_LeftPanelEdge(gnScreenWidth) && nX < IBLIS_RightPanelEdge(gnScreenWidth))
++        || !IBLIS_InPanelRows(nY, gnScreenHeight)))
++        return 0;
++    if (gnInvPanelMode == 0xC || gnInvPanelMode == 0xD)
++    {
++        D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++        if (pPlayer && pPlayer->pInventory && INVENTORY_GetCursorItem(pPlayer->pInventory))
++            return 1;
++        D2UnitStrc* pSel = SELECT_GetSelectedUnit();
++        return pSel && pSel->dwUnitType == 4;
++    }
++    return 1;
 +}
 +
  // 0x00486E60
  static void __stdcall INV_ClickOutsidePanel(int nY, SMSGHANDLER_PARAMS* pMsg, int nX)
  {
-@@ -4026,6 +4041,10 @@
+@@ -4026,6 +4052,10 @@
      {
          return;
      }
@@ -33,7 +44,7 @@
      pMsg->bReturn = 1;
      gbHoverInGrid = 0;
      gbHoverInBodyLoc = 0;
-@@ -4940,7 +4959,32 @@
+@@ -4940,7 +4970,32 @@
      }
      const unsigned int nSlot = nParam >> 16;
      if (nSlot < IBLIS_ADV_MAX_SLOTS)
@@ -67,7 +78,7 @@
  }
  
  // The stash gold shown and withdrawn from: the shared stash's on a shared page (0115), else STAT_GOLDBANK.
-@@ -6432,6 +6476,13 @@
+@@ -6432,6 +6487,13 @@
          SMsgBreakHandlerChain(pMsg);
          return;
      }
@@ -81,7 +92,7 @@
      pMsg->bReturn = 1;
      pMsg->lResult = 0;
      SMsgBreakHandlerChain(pMsg);
-@@ -6759,6 +6810,14 @@
+@@ -6759,6 +6821,14 @@
          SMsgBreakHandlerChain(pMsg);
          return;
      }
@@ -96,7 +107,7 @@
      pMsg->bReturn = 1;
      pMsg->lResult = 0;
      SMsgBreakHandlerChain(pMsg);
-@@ -10484,6 +10543,10 @@
+@@ -10484,6 +10554,10 @@
      {
          return;
      }
@@ -107,7 +118,7 @@
  
      if (CURSOR_GetCursorState() == 6)
      {
-@@ -10873,7 +10936,17 @@
+@@ -10873,7 +10947,17 @@
      }
      if (INV_IsInStashRect(nX, nY))
      {
@@ -126,7 +137,7 @@
          pMsg->bReturn = 1;
          pMsg->lResult = 0;
          SMsgBreakHandlerChain(pMsg);
-@@ -10910,7 +10983,7 @@
+@@ -10910,7 +10994,7 @@
          gbStashButtonClicked = 0;
          return;
      }
@@ -210,6 +221,46 @@
          }
      }
  
+--- a/Source/D2Client/UNIT/Player.cpp
++++ b/Source/D2Client/UNIT/Player.cpp
+@@ -1974,6 +1974,10 @@
+     pCmd->pSkill = UNITS_GetLeftSkill(pCmd->pPlayer);
+     if (CUNIT_CanUseSkill(pCmd->pPlayer, pCmd->pSkill))
+     {
++        // Iblis Engine (0451): while Stash is open (ISBUSY), block walking/casting on empty ground;
++        // only allow clicking a ground item to pick it up (cursor item drops run below when CanUseSkill is 0).
++        if (GAME_GetUIVarState(0x19) && (!pCmd->pTarget || pCmd->pTarget->dwUnitType != 4))
++            return 1;
+         pCmd->dwFlags |= 0x80;
+         PLAYER_ExecuteCommand(pCmd);
+         return 1;
+@@ -1999,6 +2003,8 @@
+ // 0x00462A20
+ static int PLAYER_CmdLeftSkillMove(D2PlayerCmdStrc* pCmd)
+ {
++    if (GAME_GetUIVarState(0x19))
++        return 1;
+     PLAYER_IblisClearSelectedOnHold(pCmd);   // Iblis Engine (0238)
+     int bChanged = 0;
+     if (!PLAYER_FilterCommandMessage(pCmd))
+@@ -2066,6 +2072,8 @@
+ // 0x00462BA0
+ static int PLAYER_CmdRightSkill(D2PlayerCmdStrc* pCmd)
+ {
++    if (GAME_GetUIVarState(0x19))
++        return 1;
+     PLAYER_IblisClearSelectedOnHold(pCmd);   // Iblis Engine (0238)
+     if (!PLAYER_FilterCommandMessage(pCmd))
+         return 1;
+@@ -2090,6 +2098,8 @@
+ // 0x00462C20
+ static int PLAYER_CmdRightSkillMove(D2PlayerCmdStrc* pCmd)
+ {
++    if (GAME_GetUIVarState(0x19))
++        return 1;
+     PLAYER_IblisClearSelectedOnHold(pCmd);   // Iblis Engine (0238)
+     if (!PLAYER_FilterCommandMessage(pCmd))
+         return 1;
 --- a/Source/D2Game/ITEMS/ItemMode.cpp
 +++ b/Source/D2Game/ITEMS/ItemMode.cpp
 @@ -1895,6 +1895,25 @@
