@@ -126,6 +126,15 @@
          pMsg->bReturn = 1;
          pMsg->lResult = 0;
          SMsgBreakHandlerChain(pMsg);
+@@ -10910,7 +10983,7 @@
+         gbStashButtonClicked = 0;
+         return;
+     }
+-    if (INV_IsInRect(nX, nY))
++    if (!INV_IblisInOpenWorldWithSidePanel(nX, nY) && INV_IsInRect(nX, nY))
+     {
+         gbStashGoldButtonDown = 0;
+         gbTradeAcceptButtonDown = 0;
 --- a/Source/D2Client/UI/ui.cpp
 +++ b/Source/D2Client/UI/ui.cpp
 @@ -1793,11 +1793,21 @@
@@ -170,6 +179,16 @@
          INV_LoadCubePanelCel();
          UI_SetPanelHotkeys(&gtCubeHotkeys);
          SCMD_RegisterMsgHandlers(WINDOW_GetWindow(), gaCubeHandlers, 0x7);
+@@ -3191,7 +3203,8 @@
+         INV_DrawHelpScreen();
+         }
+     }
+-    if (gaUIVarStates[13] && UI_GetPanelSlideMode() != 3)
++    // Iblis Engine (0451): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
++    if (gaUIVarStates[13] && (UI_GetPanelSlideMode() != 3 || IBLIS_IsHighResolution()))
+     {
+         SHOWITEMS_DrawUnitNames();
+         if (GAME_GetConnectionType())
 --- a/Source/D2Client/UNIT/Item.cpp
 +++ b/Source/D2Client/UNIT/Item.cpp
 @@ -1738,8 +1738,16 @@
