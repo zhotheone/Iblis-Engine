@@ -315,7 +315,7 @@
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
-+    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 3, 0, { 0 }, { "Auto", "English", "Ukrainian" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Auto", "English" } },
 +    { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
 +};
 +

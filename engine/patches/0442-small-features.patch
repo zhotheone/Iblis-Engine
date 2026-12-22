@@ -1,0 +1,619 @@
+--- a/Source/D2CMP/SRC/CelCmp.cpp
++++ b/Source/D2CMP/SRC/CelCmp.cpp
+@@ -1619,8 +1619,10 @@
+         gpfnTileFreeCallback(pTile);
+     }
+ 
+-    pTile->nCount = 0;
+-    pTile->pNext = 0;
++    // The compiler tile's fields only coincide with the library entry's on x86.
++    D2TileLibraryEntryStrc* pEntry = (D2TileLibraryEntryStrc*)pNode->pOwner;
++    pEntry->pBlocks = 0;
++    pEntry->pNode = 0;
+ }
+ 
+ // 0x00601650
+--- a/Source/D2Client/GAME/SCmd.cpp
++++ b/Source/D2Client/GAME/SCmd.cpp
+@@ -1267,10 +1267,12 @@
+             GAME_ExtendDelay(3000);
+         }
+     }
+-    else
+-    {
+-        D2_ASSERT(pRoom, 0x538);
+-    }
++    // Iblis Engine (0442): CUNIT_SetUnitPosition returns early for dead/dying units
++    // (dwFlags & 0x10000, DEATH, DEAD) and accepts (0, 0) without a room. When a
++    // level transition unloads the unit's old room (DUNGEON_FreeRoom clears pRoom)
++    // before a stale packet 0x15 arrives (e.g. a dead/dying mercenary or pet when
++    // entering a dungeon), UNITS_GetRoom returns NULL; skip the rest instead of
++    // halting on 1.14d's D2_ASSERT(pRoom, 0x538).
+ }
+ 
+ // 0x0045D2E0
+--- a/Source/D2Client/UI/CmdTbl.cpp
++++ b/Source/D2Client/UI/CmdTbl.cpp
+@@ -1311,6 +1311,7 @@
+ 
+ enum D2C_CmdTblConstants
+ {
++    VK_CONTROL = 0x11,
+     VK_MENU = 0x12,
+     VK_F4 = 0x73,
+ };
+@@ -1704,6 +1705,8 @@
+ }
+ 
+ // 0x00469090
++extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
++static int gbTemporaryItems;
+ extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
+ 
+ void __cdecl CMDTBL_HotkeyUiVarOff()
+@@ -1712,7 +1715,11 @@
+     // instead of showing them while it is held (engine/patches/0221)
+     if (IBLIS_ShowItemsToggle())
+     {
+-        UI_SetUIVar(0xD, 2, 0);
++        // Ctrl + Show Items shows the labels only while the key is held and leaves the toggle as it was. UI var 0xD
++        // is 1 while the labels show; releasing the key hides them again only if they were hidden when it went down.
++        const int held = GetKeyState(VK_CONTROL) & 0x8000;
++        gbTemporaryItems = held && !GAME_GetUIVarState(0xD);
++        UI_SetUIVar(0xD, held ? 0 : 2, 0);
+         return;
+     }
+     UI_SetUIVar(0xD, 0, 0);
+@@ -1825,8 +1832,9 @@
+ // 0x00469210
+ void __cdecl CMDTBL_HotkeyUiVarOn()
+ {
+-    if (IBLIS_ShowItemsToggle())
+-        return;   // Iblis Engine: -showitemstoggle, the labels stay as the key left them (0221)
++    if (IBLIS_ShowItemsToggle() && !gbTemporaryItems)
++        return;
++    gbTemporaryItems = 0;
+     UI_SetUIVar(0xD, 1, 0);
+     SELECT_ClearSelection();
+ }
+@@ -1941,7 +1949,7 @@
+ };
+ 
+ 
+-extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey); // 0x006CC45C
++
+ 
+ 
+ 
+--- a/Source/D2Client/UI/automap.cpp
++++ b/Source/D2Client/UI/automap.cpp
+@@ -3441,6 +3441,19 @@
+     }
+ }
+ 
++extern "C" int IBLIS_LevelInfoModCount();
++int __stdcall DATATBLS_GetMonsterLevelInArea(int nLevelId, unsigned char nDifficulty, int bExpansion);
++
++static void AUTOMAP_DrawInfoNumber(const char* format, int value)
++{
++    char line[64];
++    Unicode text[64];
++    SStrPrintf(line, 64, format, value);
++    UNICODE_ToUnicode(text, line, 64);
++    D2Win_10117_DrawText(text, gnAutomapWidth - D2Win_10121_GetTextWidth(text) - 16, gnAutomapTextY, 4, 0);
++    gnAutomapTextY += 16;
++}
++
+ // 0x0045A0A0
+ void __cdecl AUTOMAP_DrawVersionLine()
+ {
+@@ -3453,6 +3466,15 @@
+     const int nWidth = D2Win_10121_GetTextWidth(wszText);
+     D2Win_10117_DrawText(wszText, gnAutomapWidth - nWidth - 0x10, gnAutomapTextY, 4, 0);
+     gnAutomapTextY += 0x10;
++
++    const int mods = IBLIS_LevelInfoModCount();
++    if (mods >= 0)
++    {
++        if (D2ActiveRoomStrc* room = CUNIT_GetPlayerRoom())
++            AUTOMAP_DrawInfoNumber("Area Level: %d", DATATBLS_GetMonsterLevelInArea(
++                DUNGEON_GetLevelIdFromRoom(room), GAME_GetDifficulty(), GAME_IsExpansion()));
++        AUTOMAP_DrawInfoNumber("Loaded Mods: %d", mods);
++    }
+ }
+ 
+ // 0x0045A120
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -2969,6 +2969,13 @@
+     }
+ }
+ 
++static void IBLIS_AppendHoverInfo(Unicode* text)
++{
++    Unicode info[0x100];
++    IBLIS_AppendItemInfo(gpHoverItem, info);
++    sub_00526700(text, INV_PrefixColorCode(info, 0));
++}
++
+ // 0x00485170
+ static void __stdcall INV_AppendReqDex(D2ItemsTxt* pItemsTxt, int nBonus, Unicode* pText)
+ {
+@@ -8291,6 +8298,7 @@
+         sub_00526700(wszText, pColorEnd);
+     }
+ 
++    IBLIS_AppendHoverInfo(wszText);
+     Unicode wszLine[0x80];
+     INV_BuildItemName(gpHoverItem, wszLine, 0x80);
+     sub_00452170_ReturnText(wszLine);
+@@ -8424,6 +8432,7 @@
+     }
+ 
+     sub_005267E0(wszStats, INV_PrefixColorCode(wszLevelReq, bLevelRed));
++    IBLIS_AppendHoverInfo(wszStats);
+     sub_00526700(wszStats, INV_PrefixColorCode(wszStrReq, bStrRed));
+     sub_00526700(wszStats, INV_PrefixColorCode(wszDexReq, bDexRed));
+ 
+@@ -8620,6 +8629,7 @@
+     sub_00526700(wszText, D2LANG_GetStringFromTblIndex(0x150B));
+     sub_00526700(wszText, pColorEnd);
+ 
++    IBLIS_AppendHoverInfo(wszText);
+     Unicode wszLine[0x80];
+     INV_BuildItemName(gpHoverItem, wszLine, 0x80);
+     sub_00452170_ReturnText(wszLine);
+@@ -8769,6 +8779,7 @@
+                 sub_005267E0(wszUnidentified, D2LANG_GetStringFromTblIndex(0xD7F));
+                 Unicode::strcat(wszUnidentified, pColorEnd);
+                 Unicode::strcat(wszText, wszUnidentified);
++                IBLIS_AppendHoverInfo(wszText);
+                 switch (ITEMS_GetItemType(gpHoverItem))
+                 {
+                 case 0x3C:
+@@ -9006,8 +9017,6 @@
+             int bRedModReq = 0;
+             Unicode wszModReq[0x80];
+             IBLIS_AppendModRequirement(gpHoverItem, pPlayer, wszModReq, &bRedModReq);   // Iblis Engine (engine/patches/0066)
+-            Unicode wszItemInfo[0x80];
+-            IBLIS_AppendItemInfo(gpHoverItem, wszItemInfo);   // Iblis Engine (engine/patches/0209)
+             INV_BuildItemName(gpHoverItem, wszName, 0x100);
+             sub_005267E0(wszText, INV_PrefixColorCode(wszEthSock, 3));
+ 
+@@ -9024,7 +9033,7 @@
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszUnidentified, 1));
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszAttackSpeed, 0));
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszLevelReq, bRedLevel));
+-            Unicode::strcat(wszText, INV_PrefixColorCode(wszItemInfo, 0));
++            IBLIS_AppendHoverInfo(wszText);
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszReqStr, bRedStr));
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszModReq, bRedModReq));
+             Unicode::strcat(wszText, INV_PrefixColorCode(wszReqDex, bRedDex));
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -170,6 +170,7 @@
+ }
+ 
+ // 0x004C0810
++extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
+ void __cdecl SHOWITEMS_DrawUnitNames()
+ {
+     int bPerspective=D2GFX_CheckPerspective();
+@@ -291,7 +292,10 @@
+         D2ItemLabelStrc* pLabel=&gaItemLabels[i];
+         FONT_DrawTextWithBox(pLabel->wszText,pLabel->nLeft,pLabel->nBottom,pLabel->nFillColor,pLabel->nDrawMode,pLabel->nTextColor);
+     }
+-    if(!bSelected)
++    // Iblis Engine (0435): with -showitemstoggle the labels are one more thing on screen. Stock 1.14d clears the hover
++    // here each frame when no label is under the cursor, which hides monsters' life bars and names; an item's own
++    // label that the cursor has left is cleared above.
++    if(!bSelected && !IBLIS_ShowItemsToggle())
+     {
+         SELECT_ClearSelection();
+         D2Win_10129_DrawFramedText(0,0,0,0,0);
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -9604,10 +9604,10 @@
+     int nWave = pAiControl->dwAiParam[0];
+     arg.pTarget1 = 0;
+     arg.nDistance2 = 64;
+-    arg.pTarget2 = 0;
++    arg.nCount = 0;
+     arg.nDistance1 = 64;
+     sub_005DD0B0_FindTarget(pGame, pUnit, &arg, 0, 3);
+-    if (!arg.pTarget2)
++    if (!arg.nCount)
+     {
+         if (!(pTick->pAiControl->dwAiParam[1] & 1))
+         {
+--- a/Source/D2Game/ITEMS/ItemMode.cpp
++++ b/Source/D2Game/ITEMS/ItemMode.cpp
+@@ -11,6 +11,7 @@
+ #include "D2Txt.h"
+ #include "D2Structs.h"
+ #include "D2GameStrc.h"
++#include "IblisOffline.h"
+ #include "D2LevelTxt.h"
+ #include "D2Path.h"
+ #include "D2UnitData.h"
+@@ -4399,7 +4400,7 @@
+     STATLIST_UpdateOpStatsFromUnit(pFiller, pItem);
+     UNITS_ChangeAnimMode(pFiller, 6);
+     const D2RunesTxt* pRunesTxt = ITEMS_GetRunesTxtRecordFromItem(pItem);
+-    if (pRunesTxt && ((pRunesTxt->nServer && pGame->dwGameType) || !pRunesTxt->nServer))
++    if (pRunesTxt && (!pRunesTxt->nServer || pGame->dwGameType || IBLIS_OfflineContent(pGame)))
+     {
+         ITEMMODS_UpdateRuneword(pItem, pFiller, 0);
+         if (ITEMS_GetItemFlags(pItem) & 0x4000000)
+--- a/Source/D2Game/IblisOffline.h
++++ b/Source/D2Game/IblisOffline.h
+@@ -0,0 +1,10 @@
++#pragma once
++#include "D2GameStrc.h"
++
++extern "C" int IBLIS_OfflineContentEnabled();
++
++inline bool IBLIS_OfflineContent(const D2GameStrc* pGame)
++{
++    // Client UI/inv.cpp sends type 3 for single player. Leave the ladder save flag alone.
++    return pGame->nGameType == 3 && pGame->bExpansion && IBLIS_OfflineContentEnabled();
++}
+--- a/Source/D2Game/Quests/a1q4.cpp
++++ b/Source/D2Game/Quests/a1q4.cpp
+@@ -9,6 +9,7 @@
+ #include "D2Path.h"
+ #include "D2DataTbls.h"
+ #include "D2GameStrc.h"
++#include "IblisOffline.h"
+ #include "D2GameTypes.h"
+ #include "D2UnitData.h"
+ #include "D2Drlg.h"
+@@ -1943,7 +1944,7 @@
+ // 0x00594270
+ int __fastcall ACT1Q4_CreateUberRunPortal(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+-    if (!IBLIS_ModEvent("pandemonium"))
++    if (!IBLIS_OfflineContent(pGame) && !IBLIS_ModEvent("pandemonium"))
+         return 0;
+ 
+     D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
+@@ -1976,7 +1977,7 @@
+ // 0x00594280
+ int __fastcall ACT1Q4_CreateUberFinalePortal(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+-    if (!IBLIS_ModEvent("pandemonium"))
++    if (!IBLIS_OfflineContent(pGame) && !IBLIS_ModEvent("pandemonium"))
+         return 0;
+ 
+     D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP
+@@ -15,6 +15,7 @@
+ #include "D2UnitData.h"
+ #include "D2GameServer.h"
+ #include "D2GameStrc.h"
++#include "IblisOffline.h"
+ #include "D2LevelTxt.h"
+ #include "D2Txt.h"
+ #include "D2Constants.h"
+@@ -195,9 +196,15 @@
+     }
+ }
+ 
+-static int SUNITNPC_IblisCloneWeight(D2UnitStrc* pItem)
++static int SUNITNPC_IblisCloneWeight(D2GameStrc* pGame, D2UnitStrc* pItem)
+ {
+     const int nUnique = ITEMS_GetItemQuality(pItem) == ITEMQUAL_UNIQUE ? ITEMS_GetFileIndex(pItem) : -1;
++    if (nUnique >= 0 && IBLIS_OfflineContent(pGame))
++    {
++        const D2UniqueItemsTxt* pUnique = DATATBLS_GetUniqueItemsTxtRecord(nUnique);
++        if (pUnique && !_stricmp(pUnique->szName, "The Stone of Jordan"))
++            return 1;
++    }
+     return IBLIS_ModCloneWeight(pItem->dwClassId, nUnique);
+ }
+ 
+@@ -2577,7 +2584,7 @@
+     if (!ITEMS_IsInPlayersInventory(player,item,0)) { SEND_ERROR(11,0x4C2); return 3; }
+     if (GetMode(item)==itemMode) {
+     if (!ITEMS_IsNotQuestItem(item)) { SEND_ERROR(9,0x4DE); return 3; }
+-    const int bIblisClone=SUNITNPC_IblisCloneWeight(item)>0;   // Iblis Engine: weighed before the item goes
++    const int bIblisClone=SUNITNPC_IblisCloneWeight(ptGame,item)>0;   // Iblis Engine: weighed before the item goes
+     const int vendorId=npc->dwClassId;
+     int price=ITEMS_GetTransactionCost(player,item,ptGame->nDifficulty,QUESTS_GetPlayerQuestRecord(ptGame,player),vendorId,1);
+     int keep=1;
+--- a/Source/D2Game/UNIT/SUnit.cpp
++++ b/Source/D2Game/UNIT/SUnit.cpp
+@@ -11,6 +11,7 @@
+ #include "D2Structs.h"
+ #include "D2ItemsWorld.h"
+ #include "D2GameStrc.h"
++#include "IblisOffline.h"
+ #include "D2Path.h"
+ #include "D2GameObjs.h"
+ #include "D2UnitData.h"
+@@ -1924,6 +1925,24 @@
+     }
+ }
+ 
++// Replace the suppressed quest objects in the four Pandemonium maps. Bit 0 marks the
++// open portal. Higher bits prevent duplicate bosses when a room is activated again.
++static void SUNIT_OfflineUber(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2PresetUnitStrc* pPreset, int nMonster)
++{
++    if (!IBLIS_OfflineContent(pGame))
++        return;
++    int& state = pGame->nUberFields[DUNGEON_GetLevelIdFromRoom(pRoom) - LEVEL_PANDEMONIUMRUN1];
++    const int bit = 2 << (nMonster - MONSTER_FIRST_UBER);
++    if (!(state & 1) || (state & bit))
++        return;
++
++    D2DrlgCoordsStrc coords;
++    DUNGEON_GetRoomCoordinates(pRoom, &coords);
++    if (D2GAME_SpawnMonster(pGame, pRoom, coords.nSubtileX + pPreset->nXpos,
++        coords.nSubtileY + pPreset->nYpos, nMonster, 1, 15, 0))
++        state |= bit;
++}
++
+ // 0x005559A0
+ void __fastcall SUNIT_SpawnPresetUnitsInRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom)
+ {
+@@ -1942,13 +1961,19 @@
+                 if (i->nUnitType != UNIT_OBJECT || (i->nIndex != OBJECT_WIRTSBODY && i->nIndex != OBJECT_GOLD_PLACEHOLDER && i->nIndex != OBJECT_CAINGIBBET))
+                     SUNIT_SpawnPresetUnit(pGame, pRoom, i);
+ 
+-                if (i->nIndex == OBJECT_GOLD_PLACEHOLDER)
+-                    DUNGEON_GetLevelIdFromRoom(pRoom);
++                else if (i->nIndex == OBJECT_GOLD_PLACEHOLDER)
++                {
++                    SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERMEPHISTO);
++                    SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERDIABLO);
++                    SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERBAAL);
++                }
+             }
+             else if (nLevelId == LEVEL_PANDEMONIUMRUN1)
+             {
+                 if (i->nUnitType != UNIT_OBJECT || i->nIndex != OBJECT_SPARKLY_CHEST)
+                     SUNIT_SpawnPresetUnit(pGame, pRoom, i);
++                else
++                    SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERANDARIEL);
+             }
+             else if (nLevelId == LEVEL_PANDEMONIUMRUN2)
+             {
+@@ -1961,12 +1986,16 @@
+                     pGame->dwUberSandsCounter++;
+                     if (pGame->dwUberSandsCounter != (pGame->dwInitSeed % 3) + 3)
+                         SUNIT_SpawnPresetUnit(pGame, pRoom, i);
++                    else
++                        SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERDURIEL);
+                 }
+             }
+             else if (nLevelId == LEVEL_PANDEMONIUMRUN3)
+             {
+                 if (i->nUnitType != UNIT_OBJECT || i->nIndex != OBJECT_SPARKLY_CHEST)
+                     SUNIT_SpawnPresetUnit(pGame, pRoom, i);
++                else
++                    SUNIT_OfflineUber(pGame, pRoom, i, MONSTER_UBERIZUAL);
+             }
+             else
+             {
+--- a/Source/D2Game/UNIT/SUnitInactive.cpp
++++ b/Source/D2Game/UNIT/SUnitInactive.cpp
+@@ -317,7 +317,11 @@
+     tNode.nBitstreamSize = ITEMS_SerializeItemToBitstream(pItem, tNode.pBitstream, sizeof(tNode.pBitstream), 1, 1, 0);
+     tNode.nFrame = ITEMS_GetGroundRemovalTime(pGame, pItem);
+ 
+-    const int nNodeSize = tNode.nBitstreamSize + 15;
++    // Iblis Engine (0442): on 64-bit, pNext is 8 bytes so pBitstream starts at offset 18 (not 14 as on x86).
++    // Hardcoding + 15 truncated the last 3 bytes of every compressed ground item's bitstream (such as death gold
++    // piles when respawning in town), causing restored gold to vanish or decode heap garbage as a huge value.
++    const int nHeaderSize = (int)((const unsigned char*)tNode.pBitstream - (const unsigned char*)&tNode);
++    const int nNodeSize = nHeaderSize + tNode.nBitstreamSize + 1;
+     D2InactiveItemNodeStrc* pItemNode = (D2InactiveItemNodeStrc*)FOG_AllocPool(pGame->pMemoryPool, nNodeSize, ".\\UNIT\\SUnitInactive.cpp", 0x1E2, 0);
+     memcpy(pItemNode, &tNode, nNodeSize);
+ 
+--- a/Source/D2Lang/StrTable/strtable.cpp
++++ b/Source/D2Lang/StrTable/strtable.cpp
+@@ -494,11 +494,17 @@
+ }
+ 
+ // 0x00525150
++extern "C" int IBLIS_ForceEnglish();
+ int __cdecl STRTABLE_GetLanguage()
+ {
+     if (!gbTableLanguageInitialized)
+     {
+         gbTableLanguageInitialized = true;
++        if (IBLIS_ForceEnglish())
++        {
++            gnTableLanguage = 0;
++            return 0;
++        }
+         unsigned char* pBuffer = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(ghD2DataMpq, "data\\local\\use", 0, ".\\StrTable\\strtable.cpp", 0x44B);
+         if (pBuffer)
+         {
+--- a/Source/D2Launch/Src/MainMenus.cpp
++++ b/Source/D2Launch/Src/MainMenus.cpp
+@@ -7248,6 +7248,9 @@
+ // profile would load. Apply saves the profile, makes it IblisEngine.ini's and starts the game again with it. The state
+ // and the checks are engine/platform/Mods.cpp's (IBLIS_ModMenu*); this draws them with the front end's own controls.
+ 
++extern "C" int IBLIS_ModMenuCharacters();
++extern "C" const char* IBLIS_ModMenuCharacter(int row);
++extern "C" const char* IBLIS_ModMenuImport(int row);
+ extern "C" int IBLIS_ModMenuAvailable();
+ extern "C" int IBLIS_ModMenuOpen();
+ extern "C" void IBLIS_ModMenuClose();
+@@ -7297,6 +7300,10 @@
+                                                  // only one, on a wide button (0437: the short one's font only just fit)
+ static D2WinControlStrc* gpModMenuIcon;          // the chosen mod's icon (kept out of gapControlsB: replaced as the choice changes)
+ static D2CelFileStrc* gpModMenuIconCel;
++static int gbModMenuCharacters;
++static D2WinControlStrc* gpModMenuCharacters;
++static D2WinControlStrc* gpModMenuTitle;
++static D2WinControlStrc* gpModMenuEdit[3];
+ static int gnModMenuRow = -1;                    // the row the details show
+ static unsigned char gabModMenuPalette[768];     // the front end's palette (red, green, blue), for the icons
+ static int gbModMenuPalette;
+@@ -7305,6 +7312,7 @@
+ static int ganModMenuListScroll[3] = { 342, 456, 154 };
+ static int ganModMenuTextScroll[3] = { 746, 416, 98 };   // 0435, 0437: 38 less, for the settings' buttons under it
+ 
++static int __stdcall MODMENU_OnCharacters(SMSGHANDLER_PARAMS* pMsg);
+ static int __stdcall MODMENU_OnOpen(SMSGHANDLER_PARAMS* pMsg);
+ static int __stdcall MODMENU_OnListClick(SMSGHANDLER_PARAMS* pMsg);
+ static int __stdcall MODMENU_OnPoll(SMSGHANDLER_PARAMS* pMsg);
+@@ -7351,6 +7359,7 @@
+     { 6, 388, 456, 135, 25, 0, 0, (void*)&gpShortButtonBlankCelFile, MODMENU_CB(MODMENU_OnSetting0) },                        // 17 a setting (0435)
+     { 6, 540, 456, 135, 25, 0, 0, (void*)&gpShortButtonBlankCelFile, MODMENU_CB(MODMENU_OnSetting1) },                        // 18 another
+     { 6, 388, 459, 272, 35, 0, 0, (void*)&gpWideButtonBlankCelFile, MODMENU_CB(MODMENU_OnSetting0Wide) },                      // 19 a mod's only setting (0437)
++    { 6, 264, 580, 272, 35, 0, 0, (void*)&gpWideButtonBlankCelFile, MODMENU_CB(MODMENU_OnCharacters) },                       // 20 Characters
+ };
+ 
+ static D2LaunchControlTemplateStrc gtModMenuIconTemplate = { 2, MODMENU_ICON_X, MODMENU_ICON_TOP + 96, 96, 96, 0, 0, (void*)&gpModMenuIconCel };
+@@ -7473,6 +7482,20 @@
+     TEXTBOX_ClearLines(static_cast<D2WinTextBoxStrc*>(gpModMenuInfo));
+     TEXTBOX_ClearLines(static_cast<D2WinTextBoxStrc*>(gpModMenuDescription));
+     MODMENU_FreeIcon();
++    if (gbModMenuCharacters)
++    {
++        for (int i = 0; i < 3; ++i)
++            if (gapModMenuSettings[i])
++                CONTROL_SetVisible(gapModMenuSettings[i], 0);
++        const char* szRow = IBLIS_ModMenuCharacter(nRow);
++        MODMENU_SetLabel(gpModMenuToggle, "Copy");
++        CONTROL_SetEnabled(gpModMenuToggle, szRow[0] != 0);
++        MODMENU_AddLine(gpModMenuName, "Copy character", MODMENU_COLOR_GOLD, 0);
++        MODMENU_AddParagraphs(gpModMenuInfo, szRow[0] ? szRow : "No other characters found.", MODMENU_COLOR_WHITE);
++        MODMENU_AddParagraphs(gpModMenuDescription, "Choose the destination with Next profile. Select a character on the left and press Copy. The original stays in its folder. Apply switches profiles.", MODMENU_COLOR_WHITE);
++        MODMENU_AddParagraphs(gpModMenuDescription, "Different mods can change items, skills and classes. Shared stash and collection progress stay with their profile.", MODMENU_COLOR_ORANGE);
++        return;
++    }
+     const int nRows = IBLIS_ModMenuRowCount();
+     if (nRow < 0 || nRow >= nRows)
+     {
+@@ -7555,7 +7578,9 @@
+     TEXTBOX_ClearLines(static_cast<D2WinTextBoxStrc*>(gpModMenuProfileText));
+     char szText[128];
+     const int nProfile = IBLIS_ModMenuProfile();
+-    if (nProfile == 0)
++    if (gbModMenuCharacters)
++        wsprintfA(szText, "To: %.80s", IBLIS_ModMenuProfileName(nProfile));
++    else if (nProfile == 0)
+         wsprintfA(szText, "%s", IBLIS_ModMenuProfileName(0));
+     else
+         wsprintfA(szText, "Profile: %.80s", IBLIS_ModMenuProfileName(nProfile));
+@@ -7567,10 +7592,15 @@
+ {
+     D2WinTextBoxStrc* pList = static_cast<D2WinTextBoxStrc*>(gpModMenuList);
+     TEXTBOX_ClearLines(pList);
+-    const int nRows = IBLIS_ModMenuRowCount();
++    const int nRows = gbModMenuCharacters ? IBLIS_ModMenuCharacters() : IBLIS_ModMenuRowCount();
+     int nOrder = 0;
+     for (int i = 0; i < nRows; ++i)
+     {
++        if (gbModMenuCharacters)
++        {
++            MODMENU_AddLine(gpModMenuList, IBLIS_ModMenuCharacter(i), MODMENU_COLOR_WHITE, 0);
++            continue;
++        }
+         const int nState = IBLIS_ModMenuRowState(i);
+         char szText[256];
+         // a mod that requires one that isn't installed (or is the wrong version) says so, in orange
+@@ -7613,20 +7643,21 @@
+ static int __stdcall MODMENU_OnOpen(SMSGHANDLER_PARAMS* pMsg)
+ {
+     IBLIS_ModMenuOpen();
++    gbModMenuCharacters = 0;
+     CHARSEL_CreateBaseScreen();
+     for (int i = 0; i < (int)(sizeof(gatModMenuTemplates) / sizeof(gatModMenuTemplates[0])); ++i)
+     {
+         D2WinControlStrc* pControl = MODMENU_Create(i);
+         switch (i)
+         {
+-        case 1: MODMENU_AddLine(pControl, "Mods", MODMENU_COLOR_GOLD, 0); break;
++        case 1: gpModMenuTitle = pControl; MODMENU_AddLine(pControl, "Mods", MODMENU_COLOR_GOLD, 0); break;
+         case 2: gpModMenuProfileText = pControl; break;
+         case 3: MODMENU_SetLabel(pControl, "Next profile"); break;
+-        case 4: MODMENU_SetLabel(pControl, "New profile"); break;
++        case 4: gpModMenuEdit[0] = pControl; MODMENU_SetLabel(pControl, "New profile"); break;
+         case 5: gpModMenuList = pControl; break;
+         case 6: gpModMenuToggle = pControl; MODMENU_SetLabel(pControl, "Add"); break;
+-        case 7: MODMENU_SetLabel(pControl, "Up"); break;
+-        case 8: MODMENU_SetLabel(pControl, "Down"); break;
++        case 7: gpModMenuEdit[1] = pControl; MODMENU_SetLabel(pControl, "Up"); break;
++        case 8: gpModMenuEdit[2] = pControl; MODMENU_SetLabel(pControl, "Down"); break;
+         case 10: gpModMenuName = pControl; break;
+         case 11: gpModMenuInfo = pControl; break;
+         case 12: gpModMenuDescription = pControl; break;
+@@ -7636,6 +7667,7 @@
+         case 17: gapModMenuSettings[0] = pControl; break;
+         case 18: gapModMenuSettings[1] = pControl; break;
+         case 19: gapModMenuSettings[2] = pControl; break;
++        case 20: gpModMenuCharacters = pControl; MODMENU_SetLabel(pControl, "Characters"); break;
+         default: break;
+         }
+     }
+@@ -7643,10 +7675,22 @@
+     return 1;
+ }
+ 
++static int __stdcall MODMENU_OnCharacters(SMSGHANDLER_PARAMS* pMsg)
++{
++    gbModMenuCharacters = !gbModMenuCharacters;
++    for (int i = 0; i < 3; ++i)
++        CONTROL_SetEnabled(gpModMenuEdit[i], !gbModMenuCharacters);
++    MODMENU_SetLabel(gpModMenuCharacters, gbModMenuCharacters ? "Back to mods" : "Characters");
++    TEXTBOX_ClearLines(static_cast<D2WinTextBoxStrc*>(gpModMenuTitle));
++    MODMENU_AddLine(gpModMenuTitle, gbModMenuCharacters ? "Characters" : "Mods", MODMENU_COLOR_GOLD, 0);
++    MODMENU_FillList(0);
++    return 1;
++}
++
+ static int __stdcall MODMENU_OnListClick(SMSGHANDLER_PARAMS* pMsg)
+ {
+     const int nRow = MODMENU_Selected();
+-    if (nRow >= 0 && nRow == gnModMenuRow && MAINMENUS_IsDoubleClick(pMsg))
++    if (!gbModMenuCharacters && nRow >= 0 && nRow == gnModMenuRow && MAINMENUS_IsDoubleClick(pMsg))
+     {
+         MODMENU_FillList(IBLIS_ModMenuToggle(nRow));
+         return 1;
+@@ -7670,7 +7714,13 @@
+ static int __stdcall MODMENU_OnToggle(SMSGHANDLER_PARAMS* pMsg)
+ {
+     const int nRow = MODMENU_Selected();
+-    if (nRow >= 0)
++    if (gbModMenuCharacters)
++    {
++        const char* szProblem = IBLIS_ModMenuImport(nRow);
++        TEXTBOX_ClearLines(static_cast<D2WinTextBoxStrc*>(gpModMenuStatus));
++        MODMENU_AddParagraphs(gpModMenuStatus, szProblem ? szProblem : "Character copied. The original is unchanged.", szProblem ? MODMENU_COLOR_RED : MODMENU_COLOR_GREEN);
++    }
++    else if (nRow >= 0)
+         MODMENU_FillList(IBLIS_ModMenuToggle(nRow));
+     return 1;
+ }
+@@ -7694,7 +7744,7 @@
+ static int __stdcall MODMENU_OnNextProfile(SMSGHANDLER_PARAMS* pMsg)
+ {
+     IBLIS_ModMenuSetProfile(IBLIS_ModMenuProfile() + 1);
+-    MODMENU_FillList(IBLIS_ModMenuRowCount() ? 0 : -1);
++    MODMENU_FillList(0);
+     return 1;
+ }
+ 
+--- a/Source/Include/D2AiCallbackArgs.h
++++ b/Source/Include/D2AiCallbackArgs.h
+@@ -42,7 +42,12 @@
+ {
+     D2UnitStrc* pTarget1;
+     int nDistance1;
+-    D2UnitStrc* pTarget2;
++    // Iblis Engine (0442): AIUTIL_TargetCallback_CountAndFindFriendlyMonster (callback 3)
++    // treats this slot as int nCount followed by int nMaxDistance (D2NearestRecord005DC870Strc).
++    // On x64, declaring it as D2UnitStrc* inserted 4 bytes of padding and shifted nDistance2
++    // past nMaxDistance, leaving nMaxDistance = 0 so Baal always saw 0 monsters in the throne
++    // room and spawned waves back-to-back while enemies were still alive.
++    int nCount;
+     int nDistance2;
+     int unused0x10[6];
+ };

@@ -178,7 +178,7 @@ mod can bring, shown next to its details.
   version); the mods it can't load with; its `description` (scrolling) and its folder. At the bottom, whether
   the profile loads: the screen checks the order as loading does (requirements and their versions, incompatible
   mods, cycles), and says what stops it.
-- **Characters** copies a local character into the profile shown after **To** (0446). Use **Next profile**
+- **Characters** copies a local character into the profile shown after **To** (0442). Use **Next profile**
   to choose a destination, including **No mods**. Select a character by name and source folder and press **Copy**.
   The list scans the save folders, so a deleted profile text file does not hide its characters. Apply any new
   profile or mod changes before copying. **Copy** writes immediately and keeps the original. **Apply** switches
@@ -1236,7 +1236,8 @@ A mod adds or replaces the game's text with `strings/*.json`, read in file-name 
 - one object of `"key": "text"` pairs.
 
 A key is looked up in the mods' strings before the game's three string tables, so a mod can name its own skills,
-items and monsters (the keys its table rows give) and replace a stock text that the game finds by key. Numeric lookups use the original text unless a translation pack supplies its ID (below). Each mod string gets a number from 30000 up, past the
+items and monsters (the keys its table rows give) and replace a stock text that the game finds by key. Text the
+game finds by number (most of the menus) is not replaced. Each mod string gets a number from 30000 up, past the
 tables' ranges, for the table fields that keep a string by number; 35,535 strings fit.
 
 A mod's text replaces a stock key only when it takes the same arguments as the game's, in order (a number for `%d`,
@@ -1250,33 +1251,6 @@ Skill descriptions: skilldesc lines 76 (a synergy: textA filled with the skill n
 with the string textB) and 79 (as 76, calcA divided by calcB) are D2R's; 136 is D2R's 36 (calcA divided by calcB into
 textA, or into textB when that is given and the value isn't 1), since 1.14d's 36 is another line. 74 and 75 are the
 same in both. 79 and 136 write a value that isn't whole with one decimal ("+0.2 seconds per level"), as D2R does.
-
-### Ukrainian localization
-
-Open `build/Ukrainian.html` locally. Search by English text, Ukrainian text, table key or numeric ID.
-The editor keeps a draft in this browser. **Export uk.json** saves a portable UTF-8 file and
-**Import JSON** merges a backup, asking before replacing existing translations. Empty fields use
-the game's original language. Keep the order of format codes, line breaks, dialogue timing numbers
-and color markers. Use a straight apostrophe. Check long translations in the game for clipping.
-
-Put the export in `Mods/ukrainian/strings/uk.json` and enable `ukrainian` last in the profile.
-For an existing Chronicle profile, `Mods/holy-grail/strings/uk.json` works without changing the
-load order and switching shared stashes. Restart the game to reload it. A standalone translation
-folder can use a manifest with `"kind": "visual"`. The filename selects the Cyrillic fonts.
-Patch 0449 checks all 14 font pairs and supplies the missing Ukrainian letter shapes in memory
-for stock CYR fonts whose rows point at placeholder frames. The archives stay unchanged.
-
-The editor reads all three English string tables and selected engine labels. It omits blank rows.
-A key like `@10001` identifies an original row, even when multiple entries share a name.
-The base, patch and expansion tables start at 0, 10000 and 20000. Both numeric and named
-lookups retain their IDs. A translation with incompatible format arguments falls back to the
-original. Named mod strings like `ChronicleEligibilityNotice` use the usual key lookup.
-Text embedded in artwork, unkeyed engine literals and other mods' own text need separate work.
-
-To regenerate the page after applying the x64 patches, extract `string.tbl`, `patchstring.tbl`
-and `expansionstring.tbl` from `data/local/lng/eng` in your own archives to one directory, then run
-`python3 tools/ukrainian.py DIRECTORY build/Ukrainian.html`. Keep the generated page and extracted
-game data local.
 
 ## Animation data
 
@@ -1384,7 +1358,7 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
   nothing.
 - **Taking out:** clicking a slot takes one item out into the inventory, where it fits. As D2R's withdraw does, the
   item is made anew from its code.
-- **Shortcuts (0448)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
+- **Shortcuts (0447)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
   one. Shift-click to deposit every matching item from the backpack up to the slot limit. The slot is
   chosen by item code. Click or Ctrl-click a slot to withdraw one. Shift-click withdraws as many as fit.
   The cube, belt and equipped items stay untouched. Shift takes priority when both keys are down.
@@ -1396,7 +1370,7 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Gold:** these tabs have no gold.
 - **Art:** the mod's `ui\panel\AdvStashTabs` (five tabs, 63x31: active frames 0-4, inactive 5-9),
   `AdvStashGems`, `AdvStashMats` and `AdvStashRunes` (the pages, in the stash panel's four pieces) and `AdvStashCube`
-  (the cube cover). When AdvStashTabs is absent, patch 0450 fits the game's native shop tabs (`buyselltabs.dc6`)
+  (the cube cover). When AdvStashTabs is absent, patch 0447 fits the game's native shop tabs (`buyselltabs.dc6`)
   directly to the stash with no black text-box overlay, uses the shop arrows for shared pages and draws black slots
   against the quest log stone.
 - **Names:** the tab names are the mod's strings `gems`, `materials` and `runes`, else English.
@@ -1461,7 +1435,7 @@ X closes it.
 
 Copy `Mods/holy-grail` next to the other mods in your game folder and enable it in a profile.
 The displayed name is **D2:R (Resurrection)**. The folder ID (`holy-grail`) and `chronicle.holyGrail` setting keep
-existing profiles, shared stashes and `Chronicle.json` progress working. Use an x64 engine with patches through 0450.
+existing profiles, shared stashes and `Chronicle.json` progress working. Use an x64 engine with patches through 0451.
 
 - **D2:R gameplay & conveniences:** enables `d2rMode: "rotw"`, offline **Terror Zones** (`terrorZones: true` with
   `data/hd/global/excel/desecratedzones.json` and 5 **Worldstone Shards** `ws1`-`ws5` for Acts I-V), **Sunder Charms**

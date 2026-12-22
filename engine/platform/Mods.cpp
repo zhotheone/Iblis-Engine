@@ -5516,7 +5516,7 @@ enum GameplayOptionId
     kOptAutosave = 3,
     kOptOfflineContent = 4,
     kOptLevelInfo = 5,
-    kOptLanguage = 6,   // 0 = Auto, 1 = English, 2 = Ukrainian
+    kOptLanguage = 6,   // 0 = Auto, 1 = English
     kOptCount = 7
 };
 
@@ -5566,8 +5566,6 @@ GameplaySettings& GetGameplaySettings()
         {
             if (!_stricmp(pLang->sValue.c_str(), "english"))
                 sSettings.aVal[kOptLanguage] = 1;
-            else if (!_stricmp(pLang->sValue.c_str(), "ukrainian"))
-                sSettings.aVal[kOptLanguage] = 2;
             else
                 sSettings.aVal[kOptLanguage] = 0;
         }
@@ -5581,7 +5579,7 @@ void SaveGameplaySettings()
     static const char* const kBoolKeys[6] = {
         "quickCast", "autoGold", "showItemsToggle", "autosave", "offlineContent", "levelInfo"
     };
-    static const char* const kLangNames[3] = { "auto", "english", "ukrainian" };
+    static const char* const kLangNames[2] = { "auto", "english" };
 
     std::string sOut = "{\n";
     for (int i = 0; i < 6; ++i)
@@ -5595,7 +5593,7 @@ void SaveGameplaySettings()
     }
     const int nLang = IBLIS_GameplayOptionValue(kOptLanguage);
     sOut += "  \"language\": \"";
-    sOut += kLangNames[(nLang >= 0 && nLang < 3) ? nLang : 0];
+    sOut += kLangNames[(nLang >= 0 && nLang < 2) ? nLang : 0];
     sOut += "\"\n}\n";
 
     const std::string sPath = ExeFolder() + "IblisSettings.json";
@@ -5638,8 +5636,6 @@ extern "C" int IBLIS_GameplayOptionValue(int nOption)
             return tS.aVal[kOptLanguage];
         if (HasFlag("english"))
             return 1;
-        if (HasFlag("ukrainian"))
-            return 2;
         return 0;
     }
     if (tS.aVal[nOption] >= 0)
@@ -5658,7 +5654,7 @@ extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue)
         return;
     GameplaySettings& tS = GetGameplaySettings();
     if (nOption == kOptLanguage)
-        tS.aVal[nOption] = (nValue >= 0 && nValue <= 2) ? nValue : 0;
+        tS.aVal[nOption] = (nValue >= 0 && nValue <= 1) ? nValue : 0;
     else
         tS.aVal[nOption] = nValue ? 1 : 0;
     SaveGameplaySettings();
@@ -7246,8 +7242,6 @@ const int kModStringBase = 30000;
 
 struct ModStrings
 {
-    bool ukrainian = false;
-    std::map<int, IblisWideString> byTableId;
     std::map<std::string, int> aByKey;
     std::vector<IblisWideString> aText;
 };
@@ -7292,13 +7286,9 @@ const ModStrings& Strings()
         std::sort(aFiles.begin(), aFiles.end());
         for (const std::string& sFile : aFiles)
         {
-            const bool ukrainian = sFile == "strings\\uk.json";
-            if (ukrainian && IBLIS_GameplayOptionValue(kOptLanguage) != 2)
-                continue;
             std::string sText = ReadModFile(*pMod, sFile);
             if (sText.compare(0, 3, "\xEF\xBB\xBF") == 0)
                 sText.erase(0, 3);
-            sStrings.ukrainian |= ukrainian;
             Json tJson;
             JsonReader tReader(sText);
             if (!tReader.Read(tJson) || (tJson.eType != Json::Array && tJson.eType != Json::Object))
@@ -7306,22 +7296,8 @@ const ModStrings& Strings()
             if (tJson.eType == Json::Object)
             {
                 for (const auto& tMember : tJson.aMembers)
-                {
-                    if (tMember.second.eType != Json::String)
-                        continue;
-                    const auto& key = tMember.first;
-                    const auto& value = tMember.second.sValue;
-                    if (ukrainian && !key.empty() && key[0] == '@')
-                    {
-                        if (key.size() < 2 || key.size() > 6 || key.find_first_not_of("0123456789", 1) != std::string::npos)
-                            Fail("Invalid translation ID in uk.json: " + key);
-                        const int id = atoi(key.c_str() + 1);
-                        if (id < kModStringBase && !value.empty())
-                            sStrings.byTableId[id] = Widen(value);
-                    }
-                    else
-                        Set(*pMod, sFile, key, value);
-                }
+                    if (tMember.second.eType == Json::String)
+                        Set(*pMod, sFile, tMember.first, tMember.second.sValue);
                 continue;
             }
             for (const Json& tItem : tJson.aItems)
@@ -7384,29 +7360,6 @@ static std::string FormatArguments(const wchar_t* pText)
 extern "C" int IBLIS_StringArgumentsMatch(const wchar_t* pModText, const wchar_t* pGameText)
 {
     return FormatArguments(pModText) == FormatArguments(pGameText);
-}
-
-extern "C" int IBLIS_Ukrainian()
-{
-    return !State().aMods.empty() && Strings().ukrainian;
-}
-
-// Keep the table ID even for key lookups. Several rows share the same key.
-extern "C" const wchar_t* IBLIS_Translate(int id, const wchar_t* original)
-{
-    if (!original || !*original || id >= kModStringBase || !IBLIS_Ukrainian())
-        return original;
-    const auto& rows = Strings().byTableId;
-    const auto it = rows.find(id);
-    if (it == rows.end())
-        return original;
-    const wchar_t* text = IblisWidePtr(it->second);
-    if (!*text || !IBLIS_StringArgumentsMatch(text, original))
-        return original;
-    for (const wchar_t* p = original; *p; ++p)
-        if (*p == L'\\')
-            return original;
-    return text;
 }
 
 // A mod's string by the index IBLIS_ModStringByKey gave, or null.
@@ -13668,8 +13621,8 @@ extern "C" int IBLIS_ChronicleEntryParts(int nType, const char* szKey, char* szW
 // nMax x nMax (0 for no limit), as a one-frame DC6 (0244: the Chronicle screen's item pictures, which D2R shows shrunk
 // to its rows, and its stone, a piece of the quest log's). Each pixel is the source pixel nearest its centre; none is
 // made larger. nMirror: 1 flips it left to right, 2 top to bottom (0247: mirrored tiles of the stone meet without seams). Writes the file to pOut and gives its size, or 0 when the input isn't a DC6 or pOut is too small.
-static int Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
-                             unsigned char* pOut, int nOutMax, int nMirror, int accent)
+extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
+                             unsigned char* pOut, int nOutMax, int nMirror)
 {
     auto Le32 = [&](long long nAt) -> unsigned int {
         return nAt >= 0 && nAt + 4 <= nIn ? (unsigned int)pIn[nAt] | (unsigned int)pIn[nAt + 1] << 8 | (unsigned int)pIn[nAt + 2] << 16 | (unsigned int)pIn[nAt + 3] << 24 : 0;
@@ -13697,37 +13650,6 @@ static int Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, i
                 for (int i = 0; i < c && p < pEnd; ++i, ++x, ++p)
                     if (x < nFullWidth) aPixels[static_cast<size_t>(y) * nFullWidth + x] = *p;
         }
-    }
-    // Stock CYR maps Ukrainian letters to placeholder frames. Add the upturn
-    // or diaeresis above the ink, keeping the original baseline.
-    if (accent)
-    {
-        int top = 0;
-        while (top < nFullHeight && *std::max_element(aPixels.begin() + top*nFullWidth,
-                                                     aPixels.begin() + (top+1)*nFullWidth) < 0)
-            ++top;
-        const int dot = nWidth >= 9 ? 2 : 1;
-        if (nWidth < 3 || nWidth > nFullWidth || top >= nFullHeight)
-            return 0;
-        if (accent == 2 && nFrameIndex == 'i')
-        {
-            // Remove the existing single dot where the font uses lowercase.
-            for (int y = top+1; y < (top+nFullHeight)/2; ++y)
-                if (*std::max_element(aPixels.begin()+y*nFullWidth, aPixels.begin()+(y+1)*nFullWidth) < 0)
-                {
-                    std::fill(aPixels.begin(), aPixels.begin()+y*nFullWidth, -1);
-                    top = y+1;
-                    break;
-                }
-        }
-        const int y0 = std::max(0, top-dot-1);
-        for (int y = y0; y < (accent == 1 ? top+1 : y0+dot); ++y)
-            for (int x = 0; x < dot; ++x)
-            {
-                aPixels[y*nFullWidth+nWidth-2-x] = 31;
-                if (accent == 2)
-                    aPixels[y*nFullWidth+x] = 31;
-            }
     }
     if (nWidth <= 0 || nHeight <= 0)
         nX = nY = 0, nWidth = nFullWidth, nHeight = nFullHeight;
@@ -13783,35 +13705,6 @@ static int Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, i
         return 0;
     memcpy(pOut, sFile.data(), sFile.size());
     return (int)sFile.size();
-}
-
-extern "C" int IBLIS_Dc6Part(const unsigned char* pIn, int nIn, int nFrameIndex, int nX, int nY, int nWidth, int nHeight, int nMax,
-                             unsigned char* pOut, int nOutMax, int nMirror)
-{
-    return Dc6Part(pIn, nIn, nFrameIndex, nX, nY, nWidth, nHeight, nMax, pOut, nOutMax, nMirror, 0);
-}
-
-// The 1.14d CYR files have 256 frames. Replace only the six placeholders
-// in the in-memory copy. The other two letters use Latin I and i directly.
-extern "C" int IBLIS_UkrainianFont(unsigned char* file, int size, const unsigned char* widths)
-{
-    if (size < 24+256*4 || memcmp(file+16, "\1\0\0\0\0\1\0\0", 8))
-        return 0;
-    const int targets[] = {4, 20, 16, 17, 7, 23};
-    const int sources[] = {221, 253, 195, 227, 'I', 'i'};
-    int used = 0;
-    for (int i = 0; i < 6; ++i)
-    {
-        unsigned char frame[4096];
-        const int n = Dc6Part(file, size, sources[i], 0, 0, widths[i], 64, 0, frame, sizeof(frame), i < 2, i/2);
-        if (n <= 28)
-            return 0;
-        const unsigned int offset = size + used;
-        memcpy(file+24+targets[i]*4, &offset, 4);
-        memcpy(file+offset, frame+28, n-28);
-        used += n-28;
-    }
-    return 1;
 }
 
 // ---- D2R's loot filter screen's edits (engine/patches/0217) ----

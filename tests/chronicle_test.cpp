@@ -1,5 +1,4 @@
-// Link instead of replay/cases.o. Use a clean Grail profile with holy-grail and ukrainian.
-// strings/uk.json contains {"@10001":"Максимальна витривалість","@10002":"%s"}.
+// Link instead of replay/cases.o. Use a clean Grail profile with holy-grail.
 #define main replay_cases_main
 #include "../tools/replay/cases.cpp"
 #undef main
@@ -58,9 +57,6 @@ static void Check()
     pile.amount = 1000;
     assert(IBLIS_LootFilterShows(&pile));
     IBLIS_LootEdSelect(-1);
-    assert(D2LANG_GetStringFromTblIndex(10001)->wChar == 0x41C);
-    assert(D2LANG_GetStringByReferenceString("ModStr5d")[0] == 0x41C);
-    assert(D2LANG_GetStringFromTblIndex(10002)->wChar != '%');
 
     f.DATATBLS_LoadAllTxts(0, 1, 0);
     auto game = Level4Game(f, 0, 1, 4);
