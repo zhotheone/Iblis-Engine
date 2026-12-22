@@ -152,7 +152,7 @@
      D2RectStrc tRect;
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -11823,3 +11823,140 @@
+@@ -11879,3 +11879,142 @@
      }
      return nCount;
  }
@@ -251,6 +251,8 @@
 +    {
 +        IBLIS_TouchUiInt("stash.tab", 0, gnIblisStashTab);
 +        IBLIS_TouchUiInt("stash.pages", 0, INV_IblisSharedPages());
++        IBLIS_TouchUiInt("stash.top", 0, INV_IblisStashTop());
++        IBLIS_TouchUiInt("stash.tabs", 0, INV_IblisStashTabHeight());
 +        if (INV_IblisAdvTab() < 0)
 +            INV_IblisTouchGrid("grid.stash", pBank);
 +    }
@@ -1108,7 +1110,7 @@
      }
 --- a/Source/D2Client/Unknown_004A6460.cpp
 +++ b/Source/D2Client/Unknown_004A6460.cpp
-@@ -5096,3 +5096,88 @@
+@@ -5097,3 +5097,88 @@
          SMsgBreakHandlerChain(pMsg);
      }
  }

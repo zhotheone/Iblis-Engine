@@ -1319,7 +1319,9 @@ left out so a mod's update keeps the stash. Its files are in `Stash <id>\` besid
 `load order.txt` naming the mods (`IBLIS_ModStashFile`). A character saved with another load order is warned when it's
 loaded (above); played on, it uses the stash of the load order it's in now, and since every load order of a profile
 numbers the rows its mods add the same way ("Row numbers"), that stash's items read as its own do. The stash from
-before 0416 (beside the profile's saves) became the stash of the first load order to open it.
+before 0416 (beside the profile's saves) became the stash of the first load order to open it. A mod whose folder
+holds only its `manifest.json` (such as `Mods/charm-inventory`) adds no items, so it doesn't count (0451): adding or
+removing one keeps the stash. A stash kept under the whole list's id moves to the new place if that has none.
 
 - The stash's grid holds the page shown, as PlugY does: a switch takes the grid's items out into the page left and
   puts the new page's items in (D2Game PLAYER/PlrSave.cpp, `IBLIS_StashSelectTab`). An item on the cursor stays there,
@@ -1340,7 +1342,13 @@ before 0416 (beside the profile's saves) became the stash of the first load orde
   player hears "I can't" and reads D2R's line (event 0x5A type 97; the mod's strings `SharedStashCantInsertItem`,
   `SharedStashCantUseItem`, `SharedStashCantSocketItem`, else D2R's English).
 - Leaving a shared page, and any change to the pool, saves the shared file and the character together, so an item or
-  gold moved between them is never in both files nor in neither. A page is shown to one player at a time.
+  gold moved between them is never in both files nor in neither. Before 0451 a switch from one shared page to another
+  saved only the shared file. A page is shown to one player at a time.
+- The shared and advanced files are written whole beside the old one and then put in its place, so a crash in the
+  middle leaves the old file. A file that can't be read whole is copied to `<file>.damaged` first
+  (`IBLIS_ModWriteStash`, `IBLIS_ModKeepDamaged`; 0451).
+- Ctrl-click moves an item between the inventory (or the Charms tab) and the Personal or Shared page shown, where it
+  fits (0451; button 0x68 of message 0x4F, the item's ID). The page's own rules hold, as for an item put by hand.
 - The art is the mod's: `ui\panel\StashTabs` (D2R's legacy buyselltabs), `SharedStash` (additionalstash) and
   `StashNav` (buysellbtn); the tab and page names are the mod's strings `personal`, `shared` and `SharedStashPage`,
   else D2R's English. The Resurrected tool's `--legacy-ui` copies them.
@@ -1367,10 +1375,14 @@ With a mod's `advancedStash` beside `sharedStashPages`, in the same games as the
 five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-advanced-stash.patch).
 - **The pages:** each of the last three is a panel of slots, and each slot keeps one item kind (by its code) and a
   count, up to the manifest's `limit`. Its item is drawn in it, faded when there are none, with the count in its
-  corner. The slot under the mouse shows the item's name and count.
+  corner. The slot under the mouse shows the item's name and count, and "Click: take one, Shift-click: take all" when
+  it holds some (the string `StashSlotHint`).
 - **Shared, as D2R's:** every character of the profile sees the same counts. Softcore characters' are in
   `AdvancedStashSoftCoreV2.d2i` and hardcore ones' in `AdvancedStashHardCoreV2.d2i`, beside the saves. The file is
-  "IBAS", the number of entries, then each entry's item code and count, four bytes each.
+  "IBAS", the number of entries, then each entry's item code and count, four bytes each. Entries no slot keeps (a
+  mod's list that changed) and counts over the limit stay in the file (0451).
+- **Stacks (0451):** a stack counts as what it holds, so 12 Skeleton Keys add 12; before, they became 1. When the slot
+  has room for a part, the rest stays in the stack. Shift-click takes keys out in full stacks.
 - **Putting in:** holding an item and clicking the panel puts it in its slot. An item no slot keeps, an ethereal or
   personalized one, or one whose slot is full is refused: the player hears "I can't". These pages' grids take
   nothing.
@@ -1397,7 +1409,8 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
   32x32, 27 right and 121 down from the grid).
   - The grid is the cube's own page, so items go in and out and Transmute works as in the cube, without opening it.
   - "Has the cube" means a Horadric Cube in the inventory, or on the personal stash page.
-  - A player without one sees the cover (`AdvStashCube`).
+  - A player without one sees the cover (`AdvStashCube`), or without that art a faded cube and the strings
+    `StashCubeHint1` to `StashCubeHint3`, "Keep the Cube / in your backpack / or Personal tab" in English.
   - The server tells the client with event 0x5A type 113 (1 or 0), and Transmute is button 0x64 of message 0x4F,
     which runs the cube's own transmute.
 - **Left out:** D2R's Withdraw button on these pages takes items out of the previous season's stash (D2R's

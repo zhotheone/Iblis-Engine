@@ -5218,8 +5218,8 @@ extern "C" int IBLIS_StateWrite(const char* szModId, unsigned int nPlayerId, int
 
 // (0416) The shared stash is kept per load order: the profile's mods' ids in order (their versions don't count, so a
 // mod's update keeps the stash), each order's stash in "Stash <id>\" beside the profile's saves with a "load order.txt"
-// naming its mods. Every load order of a profile numbers the rows its mods add the same way (KeepRowNumbers), so a
-// character taken to another load order reads that order's stash as its own items. The stash from before (the
+// naming its mods. A mod that is only a manifest (charm-inventory) adds no rows and doesn't count.
+// Every load order of a profile numbers the rows its mods add the same way (KeepRowNumbers), so a character taken to another load order reads that order's stash as its own items. The stash from before (the
 // profile's one, beside its saves) becomes the stash of the first load order that opens it. szOut gets the file;
 // 0 without a profile's mods (the caller keeps its own path).
 namespace
@@ -5229,26 +5229,61 @@ std::string Hex(std::uint64_t n, int nDigits);
 bool WriteDiskFile(const std::string& sPath, const std::string& sText);
 }
 
+namespace
+{
+bool OnlyManifest(const Mod& tMod)
+{
+    if (tMod.eKind != Mod::Folder || tMod.pConverted)
+        return false;
+    std::vector<std::string> aFiles;
+    ListFolder(tMod.sPath, "", aFiles, 0);
+    return aFiles.size() == 1 && Lower(aFiles[0]) == "manifest.json";
+}
+}
+
+// The stash files (D2Game PLAYER/PlrSave.cpp): written whole beside the old file, then put in its place.
+extern "C" int IBLIS_ModWriteStash(const char* szFile, const void* pData, int nSize)
+{
+    return WriteDiskFile(szFile, std::string(static_cast<const char*>(pData), static_cast<size_t>(nSize)));
+}
+
+// A stash file that can't be read whole is copied to "<file>.damaged", as the next save writes over it.
+extern "C" void IBLIS_ModKeepDamaged(const char* szFile)
+{
+    const std::string sKept = std::string(szFile) + ".damaged";
+    if (!IsFile(sKept))
+        WriteDiskFile(sKept, ReadDiskFile(szFile));
+}
+
 extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char* szOut, int nOutSize)
 {
     const ModState& tState = State();
     if (!tState.bActive || tState.aMods.empty() || !szFolder || !szName || !szOut || nOutSize <= 0)
         return 0;
-    std::string sIds, sList;
+    std::string sIds, sAllIds, sList;
     for (const auto& pMod : tState.aMods)
     {
-        sIds += Lower(pMod->sId) + "\n";
+        const std::string sId = Lower(pMod->sId) + "\n";
+        sAllIds += sId;
+        if (OnlyManifest(*pMod))
+            continue;
+        sIds += sId;
         sList += pMod->sId + "\r\n";
     }
-    const std::string sFolder = std::string(szFolder) + "Stash " + Hex(Fnv64(sIds.data(), sIds.size(), 0xCBF29CE484222325ull), 8) + "\\";
+    const auto StashFolder = [szFolder](const std::string& s)
+    {
+        return std::string(szFolder) + "Stash " + Hex(Fnv64(s.data(), s.size(), 0xCBF29CE484222325ull), 8) + "\\";
+    };
+    const std::string sFolder = StashFolder(sIds);
     const std::string sFile = sFolder + szName;
     if (static_cast<int>(sFile.size()) >= nOutSize || !MakeFolders(sFile))
         return 0;
     if (!IsFile(sFolder + "load order.txt"))
         WriteDiskFile(sFolder + "load order.txt", "# The load order whose shared stash this folder holds (Iblis Engine, docs/MODDING.md \"Shared stash\").\r\n" + sList);
-    const std::string sBefore = std::string(szFolder) + szName;
-    if (!IsFile(sFile) && IsFile(sBefore))
-        MoveFileExA(sBefore.c_str(), sFile.c_str(), 0);
+    // a stash from before 0416, or from when the manifest-only mods counted
+    for (const std::string& sBefore : { StashFolder(sAllIds) + szName, std::string(szFolder) + szName })
+        if (!IsFile(sFile) && IsFile(sBefore))
+            MoveFileExA(sBefore.c_str(), sFile.c_str(), 0);
     memcpy(szOut, sFile.c_str(), sFile.size() + 1);
     return 1;
 }

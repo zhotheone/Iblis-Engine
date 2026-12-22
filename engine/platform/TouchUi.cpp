@@ -843,13 +843,25 @@ void DrawTwoGrids(Screen e, float x, float w)
     {
         // a mod's tab without a plain grid (gems, runes): its whole panel, larger
         const float k = std::min((lw - U(20)) / 320, (r.h - U(20)) / 432);
-        AddLens({ left.x + (lw - 320 * k) / 2, left.y + (r.h - 432 * k) / 2, 320 * k, 432 * k }, px, py + 0x20, 320, 432, false, "panel");
+        AddLens({ left.x + (lw - 320 * k) / 2, left.y + (r.h - 432 * k) / 2, 320 * k, 432 * k }, px, bStash ? float(Int("stash.top")) : py + 0x20, 320, 432, false, "panel");
     }
     else
     {
         float fTop = U(12), fBottom = U(12);
         const float ks = (lw - U(24)) / 320;
-        if (e == Screen::Shop || (bStash && Int("stash.pages")))
+        if (bStash && Int("stash.pages"))
+        {
+            const int nTabs = Int("stash.tabs"), nTab = Int("stash.tab");
+            AddLens({ left.x + U(12), left.y + U(12), 320 * ks, nTabs * ks }, px, float(Int("stash.top")), 320, float(nTabs), false, "panel");
+            fTop += nTabs * ks + U(12);
+            if (nTab >= 1 && nTab <= Int("stash.pages"))
+            {
+                // the shared pages' arrows (inv.cpp's INV_IblisOverStashArrow)
+                AddLens({ left.x + (lw - 187 * ks) / 2, left.y + fTop, 187 * ks, 32 * ks }, px + 14, float(Int("stash.top") + 385), 187, 32, false, "panel");
+                fTop += 32 * ks + U(12);
+            }
+        }
+        else if (e == Screen::Shop)
         {
             const float h = 32 * ks;
             // the tabs over the grid
