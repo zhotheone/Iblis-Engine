@@ -311,6 +311,7 @@ struct Mod
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
     bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
+    bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0448)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
@@ -1194,6 +1195,7 @@ void ReadManifest(Mod& tMod)
         { "showItemsToggle", &tMod.bShowItemsToggle },
         { "autosave", &tMod.bAutosave },
         { "offlineContent", &tMod.bOfflineContent },
+        { "charmInventory", &tMod.bCharmInventory },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -3478,6 +3480,15 @@ extern "C" int IBLIS_ModEvent(const char* szEvent)
         for (const std::string& sEvent : pMod->aEvents)
             if (sEvent == szEvent)
                 return 1;
+    return 0;
+}
+
+// Whether a mod in the profile gives charms an inventory tab of their own ("charmInventory"; engine/patches/0448).
+extern "C" int IBLIS_ModCharmInventory()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bCharmInventory)
+            return 1;
     return 0;
 }
 

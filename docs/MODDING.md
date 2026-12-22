@@ -134,6 +134,8 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   height]`, where tab 0 is gems, 1 materials and 2 runes, and the square is on the stash panel. It also holds `limit`
   (the most a slot keeps, 99 if not given) and `cube` (`[x, y]`, where the cube cover goes). The first mod in the
   profile that has it wins.
+- `charmInventory` (true or false) gives charms an inventory tab of their own (see "Charm inventory" under "Saves per
+  profile").
 - `showLevelInfo` (true or false) enables item levels in tooltips and adds the area level and loaded mod count
   under the automap version. Chronicle enables it. The launch flag `-levelinfo` works with any profile or none.
   The area level comes from the current difficulty and Classic or Expansion column of levels.txt. Terror Zone
@@ -1342,6 +1344,22 @@ before 0416 (beside the profile's saves) became the stash of the first load orde
 - The art is the mod's: `ui\panel\StashTabs` (D2R's legacy buyselltabs), `SharedStash` (additionalstash) and
   `StashNav` (buysellbtn); the tab and page names are the mod's strings `personal`, `shared` and `SharedStashPage`,
   else D2R's English. The Resurrected tool's `--legacy-ui` copies them.
+
+### Charm inventory
+
+With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
+Charms (engine/patches/0448-charm-inventory.patch; `Mods/charm-inventory` does only this). The Charms tab is a second
+grid of the same size (10x4 with 1.14d's inventory.txt) that takes charms alone, and charms work only from there: one in
+the Items tab, the stash or the cube does nothing.
+
+- A charm picked up, bought, made or taken from the cube goes to the Charms tab while it has room, else to Items.
+- The tab is item page 5 (the inventory is 0, the cube 3, the stash 4), saved in the `.d2s` as any page is.
+  `IBLIS_CharmPage` is the page charms work from: 0 where the tab isn't in use, as in 1.14d.
+- As a character is loaded, charms in the inventory move to the tab. With the mod off, or in a TCP/IP game, they move
+  back. One without room stays where it is: in a tab that isn't shown it is kept and saved, but can't be reached until
+  the mod is on again or there is room as the character is loaded (`IBLIS_CharmSettle`).
+- 1.14d itself doesn't know the page: turn the mod off and save once before taking such a character to it.
+- The tabs' names are the strings `CharmTabItems` and `CharmTabCharms`, "Items" and "Charms" without them.
 
 ### Advanced stash
 

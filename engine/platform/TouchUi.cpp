@@ -657,8 +657,17 @@ float FitCell(const char* szKey, float w, float h, float fMost)
 }
 
 // The right half of every item screen: the bag, the selected item's card, and what can be done with it
-void BagSide(Screen e, const SDL_FRect& r)
+void BagSide(Screen e, const SDL_FRect& rSide)
 {
+    SDL_FRect r = rSide;
+    if (Has("bag.tabs"))   // Items and Charms (engine/patches/0448)
+    {
+        const float h = U(84), w = h * Int("bag.tabs", 2) / Int("bag.tabs", 3, 1);
+        AddLens({ r.x + (r.w - w) / 2, r.y, w, h }, float(Int("bag.tabs", 0)), float(Int("bag.tabs", 1)), float(Int("bag.tabs", 2)),
+                float(Int("bag.tabs", 3)), false, "panel");
+        r.y += h + U(6);
+        r.h -= h + U(6);
+    }
     const float c = FitCell("grid.bag", r.w - U(12), r.h * 0.62f, U(108));
     const float gw = c * Int("grid.bag", 4), gh = c * Int("grid.bag", 5);
     if (gw > 0)

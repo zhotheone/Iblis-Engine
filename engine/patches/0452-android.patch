@@ -33,7 +33,7 @@
      {
          VIEW_DrawFpsStats();
          IBLIS_SaveScene(IBLIS_GAME_SCENE);
-@@ -5369,6 +5370,22 @@
+@@ -5373,6 +5374,22 @@
      return ARCHIVE_LoadClientCellFile(szPath, 0);
  }
  
@@ -152,7 +152,7 @@
      D2RectStrc tRect;
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -11742,3 +11742,122 @@
+@@ -11823,3 +11823,140 @@
      }
      return nCount;
  }
@@ -218,6 +218,24 @@
 +    const int bBag = GAME_GetUIVarState(0x01) || GAME_GetUIVarState(0x0C) || GAME_GetUIVarState(0x17) || GAME_GetUIVarState(0x19) || GAME_GetUIVarState(0x1A);
 +    if (bBag || bMerc)
 +    {
++        if (IBLIS_CharmPage() && GAME_IsExpansion())
++        {
++            // the Items and Charms tabs (0448); something newly held turns to the tab it goes in
++            static D2UnitStrc* s_pHeld;
++            if (pHeld && pHeld != s_pHeld)
++            {
++                int nX, nY;
++                gbIblisCharmTab = ITEMSIsA(pHeld, 13) && INVENTORY_GetFreePosition(pPlayer->pInventory, pHeld,
++                    UNITS_GetInventoryRecordId(pPlayer, IBLIS_CharmPage(), 1), &nX, &nY, (unsigned char)IBLIS_CharmPage());
++            }
++            s_pHeld = pHeld;
++            D2InvRectStrc tTab;
++            INV_IblisBagTabRect(0, &tTab);
++            IBLIS_TouchUiInt("bag.tabs", 0, tTab.nLeft);
++            IBLIS_TouchUiInt("bag.tabs", 1, tTab.nTop);
++            IBLIS_TouchUiInt("bag.tabs", 2, 2 * IBLIS_BAGTAB_WIDTH);
++            IBLIS_TouchUiInt("bag.tabs", 3, IBLIS_BAGTAB_HEIGHT);
++        }
 +        INV_IblisTouchGrid("grid.bag", &gtPlayerInvGrid);
 +        for (int i = 1; i <= 10; ++i)
 +        {
@@ -245,7 +263,7 @@
 +    {
 +        IBLIS_TouchUiInt("held", 0, 1);
 +        if (bBag || bMerc)
-+            INV_IblisTouchFree("free.bag", pPlayer, pHeld, &gtPlayerInvGrid, 0);
++            INV_IblisTouchFree("free.bag", pPlayer, pHeld, &gtPlayerInvGrid, INV_IblisBagPage());
 +        if (bBank && INV_IblisAdvTab() < 0)
 +            INV_IblisTouchFree("free.stash", pPlayer, pHeld, pBank, 4);
 +        else if (GAME_GetUIVarState(0x1A))
@@ -1308,7 +1326,7 @@
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
 --- a/Source/D2Win/Src/D2WinFont.cpp
 +++ b/Source/D2Win/Src/D2WinFont.cpp
-@@ -1457,8 +1457,12 @@
+@@ -1384,8 +1384,12 @@
  }
  
  // 0x00503000
@@ -1321,7 +1339,7 @@
      const int nSavedFont = gnCurrentFont;
      int nFont = gnCurrentFont;
  
-@@ -1579,3 +1583,9 @@
+@@ -1506,3 +1510,9 @@
  int gnFontMetric3 = 3; // 0x0072E008
  
  extern "C" unsigned char gData_0072E00C[4] = { 0 }; // 0x0072E00C
