@@ -16,6 +16,7 @@ target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Securit
 # The player's game files looked for before the game starts (docs/ROADMAP.md, M8; engine/patches/0441).
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/GameFiles.cpp)
 target_link_libraries(IblisPlatform PRIVATE ws2_32)
+target_compile_features(IblisPlatform PRIVATE cxx_std_17)   # as tools/linux_build.sh builds these files
 # The engine's own crash log (docs/ENGINE_CRASHLOG.md): a static object that installs itself, so it goes into the exe
 # directly (in a library nothing would pull it in).
 target_sources(Game PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/CrashLog.cpp)
