@@ -47,3 +47,36 @@
      D2InactiveItemNodeStrc* pItemNode = (D2InactiveItemNodeStrc*)FOG_AllocPool(pGame->pMemoryPool, nNodeSize, ".\\UNIT\\SUnitInactive.cpp", 0x1E2, 0);
      memcpy(pItemNode, &tNode, nNodeSize);
  
+--- a/Source/Include/D2AiCallbackArgs.h
++++ b/Source/Include/D2AiCallbackArgs.h
+@@ -41,8 +41,13 @@
+ struct D2BaalThroneAiCallbackArgStrc
+ {
+     D2UnitStrc* pTarget1;
+     int nDistance1;
+-    D2UnitStrc* pTarget2;
++    // Iblis Engine (0443): AIUTIL_TargetCallback_CountAndFindFriendlyMonster (callback 3)
++    // treats this slot as int nCount followed by int nMaxDistance (D2NearestRecord005DC870Strc).
++    // On x64, declaring it as D2UnitStrc* inserted 4 bytes of padding and shifted nDistance2
++    // past nMaxDistance, leaving nMaxDistance = 0 so Baal always saw 0 monsters in the throne
++    // room and spawned waves back-to-back while enemies were still alive.
++    int nCount;
+     int nDistance2;
+     int unused0x10[6];
+ };
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -9600,11 +9600,11 @@
+     D2BaalThroneAiCallbackArgStrc arg;
+     int nWave = pAiControl->dwAiParam[0];
+     arg.pTarget1 = 0;
+     arg.nDistance2 = 64;
+-    arg.pTarget2 = 0;
++    arg.nCount = 0;
+     arg.nDistance1 = 64;
+     sub_005DD0B0_FindTarget(pGame, pUnit, &arg, 0, 3);
+-    if (!arg.pTarget2)
++    if (!arg.nCount)
+     {
+         if (!(pTick->pAiControl->dwAiParam[1] & 1))
+         {
