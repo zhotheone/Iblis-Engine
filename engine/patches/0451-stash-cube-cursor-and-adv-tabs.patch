@@ -266,7 +266,15 @@
          if (GAME_GetConnectionType())
 --- a/Source/D2Client/UNIT/Item.cpp
 +++ b/Source/D2Client/UNIT/Item.cpp
-@@ -1738,8 +1738,16 @@
+@@ -109,6 +109,7 @@
+ 
+ 
+ void __fastcall CURSOR_SetCursorItemState(D2UnitStrc* pItem); // 0x00468070
++D2UnitStrc* __cdecl CURSOR_GetCursorItem(); // 0x004680A0
+ 
+ 
+ void __fastcall ITEM_ClearUninterruptableState(D2UnitStrc* pItem); // 0x004C2180
+@@ -1738,8 +1739,16 @@
          }
          else
          {
@@ -285,7 +293,7 @@
          }
      }
  
-@@ -1904,8 +1912,10 @@
+@@ -1904,7 +1913,9 @@
              }
              else
              {
@@ -296,7 +304,18 @@
              }
          }
      }
+@@ -3122,6 +3133,11 @@
+             INVENTORY_SetCursorItem(pPlayerInventory, NULL);
+             CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(pPlayerInventory));
+         }
++        else if (CURSOR_GetCursorItem() == pItem)
++        {
++            // Iblis Engine (0451): the filler came off the cursor; ITEM_PlaceItemAt no longer clears it for its parent.
++            CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(CUNIT_GetPlayerUnit()->pInventory));
++        }
  
+         ITEM_ApplyItemStats(pItem, pUnit, 0);
+     }
 --- a/Source/D2Client/UNIT/Player.cpp
 +++ b/Source/D2Client/UNIT/Player.cpp
 @@ -1974,6 +1974,10 @@
