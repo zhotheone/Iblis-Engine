@@ -82,6 +82,7 @@ Flags for `IblisEngine.ini`, all off unless listed (docs/DIFFERENCES.md):
 -autosave         # save the character every minute of active single-player gameplay
 -offlinecontent   # ladder runewords, the Uber portals and their bosses, Diablo Clone in single player
 -autogold         # gold within reach is picked up on its own
--levelinfo        # item levels in tooltips, area level and loaded mod count under the automap version
+-levelinfo        # item levels in tooltips; area level, loaded mod count and /players setting under the automap version
+-players 8        # every single-player or hosted game starts with /players 8 (1 to 8)
 -showitemstoggle  # Alt toggles the item labels; Ctrl+Alt shows them only while held
 ```

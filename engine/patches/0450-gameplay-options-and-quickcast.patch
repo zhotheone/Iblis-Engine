@@ -39,6 +39,29 @@
      for (int i = 0; i < 114; ++i)
      {
          if (gtHotkeys_007A6F90[i].nKey != nKey)
+--- a/Source/D2Client/UI/automap.cpp
++++ b/Source/D2Client/UI/automap.cpp
+@@ -3442,6 +3442,8 @@
+ }
+ 
+ extern "C" int IBLIS_LevelInfoModCount();
++extern "C" int IBLIS_GameplayOptionValue(int nOption);
++extern int gnVirtualPlayerCount; // 0x00883D70
+ int __stdcall DATATBLS_GetMonsterLevelInArea(int nLevelId, unsigned char nDifficulty, int bExpansion);
+ 
+ static void AUTOMAP_DrawInfoNumber(const char* format, int value)
+@@ -3475,6 +3477,11 @@
+                 DUNGEON_GetLevelIdFromRoom(room), GAME_GetDifficulty(), GAME_IsExpansion()));
+         AUTOMAP_DrawInfoNumber("Loaded Mods: %d", mods);
+     }
++
++    // The /players setting, in the games this program hosts
++    const int type = GAME_GetConnectionType();
++    if ((mods >= 0 || IBLIS_GameplayOptionValue(7)) && (!type || type == 1 || type == 6 || type == 8))
++        AUTOMAP_DrawInfoNumber("Players: %d", gnVirtualPlayerCount > 1 ? gnVirtualPlayerCount : 1);
+ }
+ 
+ // 0x0045A120
 --- a/Source/D2Client/UI/spellsel.cpp
 +++ b/Source/D2Client/UI/spellsel.cpp
 @@ -278,7 +278,7 @@
@@ -295,19 +318,19 @@
  void __cdecl UNITMODE_IblisAutoGoldUpdate()
 --- a/Source/D2Client/Unknown_0047CC90.cpp
 +++ b/Source/D2Client/Unknown_0047CC90.cpp
-@@ -1258,6 +1258,79 @@
+@@ -1258,6 +1258,91 @@
          IBLIS_DrawResolutionValue(gnScreenWidth / 2 + 230, y, enabled);
  }
  
 +extern "C" int IBLIS_GameplayOptionValue(int nOption);
 +extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue);
 +
-+static D2OptionHeaderStrc gtGameplayOptionHeader = { 9, 40, 32, 46, 36 };
++static D2OptionHeaderStrc gtGameplayOptionHeader = { 10, 40, 32, 46, 36 };
 +void __fastcall sub_0047F460_ShowPage1Twin(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
 +static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*);
 +static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
 +
-+static D2OptionEntryStrc gaGameplayOptionEntries[9] = {
++static D2OptionEntryStrc gaGameplayOptionEntries[10] = {
 +    { -1, 0, 0, "" },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
@@ -316,12 +339,21 @@
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
 +    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Auto", "English" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "", "" } },   // Players: Off, 1 to 8, stepped in IBLIS_GameplayChanged
 +    { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
 +};
 +
 +static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*)
 +{
 +    const int option = (int)(entry - &gaGameplayOptionEntries[1]);
++    if (option == 7)
++    {
++        // An entry holds at most four values: nValue only toggles, as the resolution list's does
++        const int nPlayers = (IBLIS_GameplayOptionValue(option) + gnIblisOptionStep + 9) % 9;
++        IBLIS_SetGameplayOptionValue(option, nPlayers);
++        PLAYER_SetVirtualPlayerCount(nPlayers ? nPlayers : 1);   // the running game too, as /players does
++        return;
++    }
 +    IBLIS_SetGameplayOptionValue(option, entry->nValue);
 +    entry->nValue = IBLIS_GameplayOptionValue(option);
 +}
@@ -353,14 +385,17 @@
 +{
 +    static const char* const labels[] = {
 +        "Quick Cast", "Auto-Gold", "Show Items Toggle", "Autosave",
-+        "Offline Content", "Level Info", "Language (Restart)"
++        "Offline Content", "Level Info", "Language (Restart)", "Players"
 +    };
 +    const int option = (int)(entry - &gaGameplayOptionEntries[1]);
-+    const char* label = (option >= 0 && option < 7) ? labels[option] : "";
++    const char* label = (option >= 0 && option < 8) ? labels[option] : "";
++    char players[4] = "Off";
++    if (option == 7 && IBLIS_GameplayOptionValue(option))
++        sprintf(players, "%d", IBLIS_GameplayOptionValue(option));
 +    const int oldFont = D2Win_10127_SetFont(1);
 +    for (int side = 0; side < 2; ++side)
 +    {
-+        const char* text = side ? entry->szValueCels[entry->nValue] : label;
++        const char* text = !side ? label : option == 7 ? players : entry->szValueCels[entry->nValue];
 +        Unicode line[40];
 +        int i = 0;
 +        for (; text[i] && i < 39; ++i)
@@ -375,7 +410,7 @@
  // 0x0047DD70
  void __cdecl ESCMENU_LoadOptionMenus()
  {
-@@ -1265,6 +1338,7 @@
+@@ -1265,6 +1350,7 @@
      ESCMENU_LoadOptionCels(&gtMainOptionHeader, gaMainOptionEntries);
      ESCMENU_LoadOptionCels(&gtOptionsHeader, gaOptionsEntries);
      ESCMENU_LoadOptionCels(&gtSoundOptionHeader, gaSoundOptionEntries);
@@ -383,7 +418,7 @@
      if (FOG_IsExpansion())
      {
          if (IBLIS_SDL_Requested())
-@@ -1332,6 +1406,7 @@
+@@ -1332,6 +1418,7 @@
      gpOptionHeader = 0;
      gpOptionEntries = 0;
      ESCMENU_FreeOptionCels(&gtSoundOptionHeader, gaSoundOptionEntries);
@@ -391,7 +426,7 @@
      ESCMENU_FreeOptionCels(&gtOptionsHeader, gaOptionsEntries);
      ESCMENU_FreeOptionCels(&gtMainOptionHeader, gaMainOptionEntries);
      if (FOG_IsExpansion())
-@@ -1533,10 +1608,21 @@
+@@ -1533,10 +1620,21 @@
          {
          case -1:
          case 0:
@@ -413,7 +448,7 @@
              if (gpOptionEntries[i].pfnChanged == IBLIS_VideoChanged ||
                  (gpOptionEntries[i].pfnChanged == ESCMENU_ResolutionChanged && !gpOptionEntries[i].szCelName[0]))
              {
-@@ -2516,15 +2602,16 @@
+@@ -2516,15 +2614,16 @@
      (const void*)"14"
  }; // 0x00713008
  
@@ -434,16 +469,18 @@
  
 --- a/Source/D2Game/GAME/Game.cpp
 +++ b/Source/D2Game/GAME/Game.cpp
-@@ -2631,6 +2631,8 @@
+@@ -2631,6 +2631,10 @@
      }
  }
  
 +extern "C" int IBLIS_AutosaveEnabled();
++extern "C" int IBLIS_GameplayOptionValue(int nOption);
++void __fastcall PLAYER_SetVirtualPlayerCount(int nPlayers); // 0x00535780
 +
  // 0x0052D440
  static void GAME_UpdateAllClients(D2GameStrc* pGame)
  {
-@@ -2638,7 +2640,9 @@
+@@ -2638,7 +2642,9 @@
          int bUpdateLadder = 0;
          int bPlayerDisconnected = 0;
  
@@ -454,3 +491,17 @@
          {
              bUpdateLadder = 1;
          }
+@@ -4371,6 +4377,13 @@
+     pGame->nGameId = GAME_ReserveGameId();
+     GAME_ResolveGameNameConflict(pGame, szGameName, nClientId);
+     pGame->nGameType = nGameType;
++    if (nGameType >= 1 && nGameType <= 3)   // the types PLAYER_GetPlayerCount reads the setting for
++    {
++        // Iblis Engine: the Players option, before anything spawns; Off keeps 1.14d's, which lasts from game to game
++        const int nPlayers = IBLIS_GameplayOptionValue(7);
++        if (nPlayers)
++            PLAYER_SetVirtualPlayerCount(nPlayers);
++    }
+     pGame->dwLastUsedUnitGUID[0] = 0;
+     pGame->dwLastUsedUnitGUID[1] = 0;
+     pGame->dwLastUsedUnitGUID[2] = 0;

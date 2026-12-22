@@ -5517,13 +5517,14 @@ enum GameplayOptionId
     kOptOfflineContent = 4,
     kOptLevelInfo = 5,
     kOptLanguage = 6,   // 0 = Auto, 1 = English
-    kOptCount = 7
+    kOptPlayers = 7,    // 0 = off, else the /players setting each game starts with
+    kOptCount = 8
 };
 
 struct GameplaySettings
 {
     bool bLoaded = false;
-    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1 };
+    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 GameplaySettings& GetGameplaySettings()
@@ -5570,6 +5571,11 @@ GameplaySettings& GetGameplaySettings()
                 sSettings.aVal[kOptLanguage] = 0;
         }
     }
+    if (const Json* pPlayers = tJson.Get("players"))
+    {
+        if (pPlayers->eType == Json::Number && pPlayers->fValue >= 0 && pPlayers->fValue <= 8)
+            sSettings.aVal[kOptPlayers] = (int)pPlayers->fValue;
+    }
     return sSettings;
 }
 
@@ -5594,7 +5600,7 @@ void SaveGameplaySettings()
     const int nLang = IBLIS_GameplayOptionValue(kOptLanguage);
     sOut += "  \"language\": \"";
     sOut += kLangNames[(nLang >= 0 && nLang < 2) ? nLang : 0];
-    sOut += "\"\n}\n";
+    sOut += "\",\n  \"players\": " + std::to_string(IBLIS_GameplayOptionValue(kOptPlayers)) + "\n}\n";
 
     const std::string sPath = ExeFolder() + "IblisSettings.json";
     HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
@@ -5640,6 +5646,8 @@ extern "C" int IBLIS_GameplayOptionValue(int nOption)
     }
     if (tS.aVal[nOption] >= 0)
         return tS.aVal[nOption];
+    if (nOption == kOptPlayers)
+        return std::min(std::max(SwitchValue("players", 0), 0), 8);
     static const char* const kFlags[6] = {
         "quickcast", "autogold", "showitemstoggle", "autosave", "offlinecontent", "levelinfo"
     };
@@ -5655,6 +5663,8 @@ extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue)
     GameplaySettings& tS = GetGameplaySettings();
     if (nOption == kOptLanguage)
         tS.aVal[nOption] = (nValue >= 0 && nValue <= 1) ? nValue : 0;
+    else if (nOption == kOptPlayers)
+        tS.aVal[nOption] = (nValue >= 0 && nValue <= 8) ? nValue : 0;
     else
         tS.aVal[nOption] = nValue ? 1 : 0;
     SaveGameplaySettings();
