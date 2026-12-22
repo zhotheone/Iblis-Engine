@@ -29,7 +29,7 @@ mkdir -p "$OBJ"
 # The 2005 code's needs: Microsoft's extensions, 2-byte wchar_t, the patch layer's widths (long 32 bits), the
 # aliasing and overflow MSVC allows. The game's names stay inside the program, as in Game.exe: none is exported, so
 # the libraries it loads (SDL's, the graphics driver's) keep the C++ library's operator new and their own names.
-COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-pic -fdata-sections -target x86_64-linux-gnu
+COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fno-strict-return -fwrapv -fno-delete-null-pointer-checks -fno-pic -fdata-sections -target x86_64-linux-gnu
         -fms-extensions -fdeclspec -fshort-wchar -w
         "-DD2_SIZE_T=unsigned long" "-DD2_INTPTR=long long" "-DD2_UINTPTR=unsigned long long"
         "-DD2_LONGPTR=long long" "-DD2_ULONGPTR=unsigned long long" -DD2_MEM_LAYOUT_CHECK_FAIL=1

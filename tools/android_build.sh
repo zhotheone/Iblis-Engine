@@ -36,7 +36,7 @@ mkdir -p "$OBJ"
 
 # ARM64 Android flags: -fPIC (required for Android shared libraries), Microsoft extensions, 2-byte wchar_t,
 # 32-bit D2_LONG, hidden visibility so game symbols stay inside libmain.so.
-COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fPIC -fdata-sections -fsigned-char
+COMMON=(-c ${OPT:--O1} -fno-strict-aliasing -fno-strict-return -fwrapv -fno-delete-null-pointer-checks -fPIC -fdata-sections -fsigned-char
         -fms-extensions -fdeclspec -fshort-wchar -w
         "-DD2_SIZE_T=unsigned long" "-DD2_INTPTR=long long" "-DD2_UINTPTR=unsigned long long"
         "-DD2_LONGPTR=long long" "-DD2_ULONGPTR=unsigned long long" -DD2_MEM_LAYOUT_CHECK_FAIL=1

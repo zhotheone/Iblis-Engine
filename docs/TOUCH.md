@@ -1,7 +1,8 @@
 # The touch interface (Android; `-touch` elsewhere)
 
 The phone's interface, drawn in Diablo II's own art and fonts, read from the player's MPQs at run time. It is on in the
-Android build and with `-touch`; without it nothing here runs and the game is unchanged.
+Android build and with `-touch`; without it nothing here runs and the game is unchanged. Building the app, and
+what was done for Android and why: docs/ANDROID.md.
 
 | Part | File |
 |---|---|
@@ -54,5 +55,6 @@ one before; X and Y are fractions of the screen:
 
     MS tap X Y          MS down X Y     MS move X Y     MS up X Y
     MS key VK           MS text WORD    MS shot FILE.bmp    MS quit
+    MS down2 X Y        MS move2 X Y    MS up2 X Y      a second finger
     MS wait KEY[:INDEX]         until the published value isn't 0 (20 s at most)
     MS wait interact KIND       until the context button offers that kind
