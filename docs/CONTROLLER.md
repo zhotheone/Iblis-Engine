@@ -34,10 +34,10 @@ skills.txt columns (so a mod's skills get it too):
 | Skill | Aims at |
 | --- | --- |
 | `TargetCorpse` (Raise Skeleton, Corpse Explosion, Find Item, ...) | Corpses |
-| `TargetItem` (Telekinesis, Iron Golem) | Items on the ground |
+| `TargetItem` (Telekinesis, Iron Golem) | Items on the ground; Telekinesis enemies too |
 | `TargetPet` | The player's own summons |
 | `TargetAlly` (Holy Bolt, ...) | Allies (players and their summons) and enemies |
-| range `none` (Battle Orders, Frozen Armor, ...) | Nothing: cast where the player stands |
+| cast on oneself, by its server function (Battle Orders, Frozen Armor, ...) | Nothing: cast where the player stands |
 | Any other | Enemies |
 
 A's left skill, when it aims at enemies, also takes townsfolk, objects and items on the ground (D2R's

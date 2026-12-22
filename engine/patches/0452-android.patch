@@ -1,0 +1,1454 @@
+--- a/Source/D2BNClient/BnDownload.cpp
++++ b/Source/D2BNClient/BnDownload.cpp
+@@ -574,7 +574,12 @@
+ {
+     char szBuffer[0x200];
+     gtBnLogLock.Enter();
+-#ifdef __linux__   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
++#ifdef __aarch64__
++    __builtin_va_list iblis_args;
++    __builtin_va_start(iblis_args, szFormat);
++    IblisCrt_vsnprintf_ptr(szBuffer, sizeof(szBuffer), szFormat, &iblis_args);
++    __builtin_va_end(iblis_args);
++#elif defined(__linux__)   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
+     __builtin_va_list iblis_args;
+     __builtin_va_start(iblis_args, szFormat);
+     _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -2742,6 +2742,7 @@
+     return pLevelsTxtRecord->dwBlankScreen;
+ }
+ 
++extern "C" int IBLIS_TouchEnabled();
+ // 0x0044C990
+ // Iblis Engine: -hudlayer (docs/ENGINE_HUD_LAYER.md). The world is drawn into its own frame at the world's size,
+ // as the game would draw it at that resolution: the screen size, the view's rectangles and position and the draw
+@@ -2903,7 +2904,7 @@
+     UI_DrawUIPanels(gpClientView);
+     D2Win_UpdateAndDraw();
+     sub_00468820_Nop(10, 10);
+-    if (!bNoCursor && !gnClearScreenCount && IBLIS_VSyncActive())
++    if (!bNoCursor && !gnClearScreenCount && (IBLIS_VSyncActive() || IBLIS_TouchEnabled()))   // touch: the cursor on a layer of its own (0452)
+     {
+         VIEW_DrawFpsStats();
+         IBLIS_SaveScene(IBLIS_GAME_SCENE);
+@@ -5369,6 +5370,22 @@
+     return ARCHIVE_LoadClientCellFile(szPath, 0);
+ }
+ 
++// Iblis Engine: a file of the game's for the touch interface (engine/platform/TouchArt.cpp), which draws with the
++// player's own art; 0 when there is none of that name. IBLIS_TouchFreeFile gives it back.
++extern "C" void* IBLIS_TouchReadFile(const char* szPath, unsigned int* pnSize)
++{
++    void* hFile = 0;
++    if (!ARCHIVE_OpenFile(0, szPath, &hFile, 1) || !hFile)
++        return 0;
++    ARCHIVE_CloseFile(0, hFile);
++    return ARCHIVE_AllocateBufferAndReadFile(0, szPath, pnSize, __FILE__, __LINE__);
++}
++
++extern "C" void IBLIS_TouchFreeFile(void* pData)
++{
++    FOG_Free(pData, __FILE__, __LINE__, 0);
++}
++
+ // 0x00452130
+ void __cdecl GAME_InitColors()
+ {
+--- a/Source/D2Client/UI/Hireables.cpp
++++ b/Source/D2Client/UI/Hireables.cpp
+@@ -1970,13 +1970,14 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_TouchEnabled();   // engine/platform/TouchControls.cpp
+ // 0x00494020
+ void __cdecl HIREABLES_DrawPetIcons()
+ {
+     D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
+     int nY = 0x48;
+     int bAlternate = 0;
+-    int nX = 0xF;
++    int nX = IBLIS_TouchEnabled() ? 0x4C : 0xF;   // Iblis Engine (0452): the touch interface has the player's own icon there
+     const int nMode = UI_GetPanelSlideMode();
+     if (nMode != 3 && nMode != 2 && !GAME_GetUIVarState(9) && !GAME_GetUIVarState(0xB) && gnPetIconPopupState != 2)
+     {
+--- a/Source/D2Client/UI/QuestLog.cpp
++++ b/Source/D2Client/UI/QuestLog.cpp
+@@ -2636,3 +2636,29 @@
+     (const void*)"14"
+ }; // 0x00723768
+ struct D2CelFileStrc;
++
++// Iblis Engine: the act's quest in hand for the touch interface's tracker (engine/platform/TouchUi.cpp;
++// engine/patches/0452): the first quest in progress, its name and its next step
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++extern "C" void __cdecl QUESTLOG_IblisTouchUi(int nAct)
++{
++    if (!MONSTER_GetQuestFlags())
++        return;
++    for (int i = 0; i < 0x2A; ++i)
++    {
++        const D2QuestTableStrc* pEntry = &gaQuestTable[i];
++        if (pEntry->nPage != nAct || !pEntry->bEnabled)
++            continue;
++        static D2QuestTextMsgStrc tMsg;
++        memset(&tMsg, 0, sizeof(tMsg));
++        tMsg.nQuestId = pEntry->nQuestId;
++        TEXT_BuildQuestText(&tMsg);
++        if (tMsg.nState != 3 || !tMsg.bValid || !tMsg.wszText[0].wChar || tMsg.wTitle == 0xE8C)
++            continue;
++        IBLIS_TouchUiText("quest", 0, D2LANG_GetStringFromTblIndex(tMsg.wTitle));
++        IBLIS_TouchUiText("quest", 1, tMsg.wszText);
++        return;
++    }
++}
+--- a/Source/D2Client/UI/dialog.cpp
++++ b/Source/D2Client/UI/dialog.cpp
+@@ -35,7 +35,7 @@
+ class D2DialogWidget
+ {
+ public:
+-    virtual void V0();
++    virtual ~D2DialogWidget();   // Iblis Engine (0452): as UIWidget has it: a destructor is two vtable entries on Linux and Android
+     virtual void Draw();
+     virtual int OnMouseWheel(SMSGHANDLER_PARAMS* pMsg);
+     virtual int OnLButtonDown(SMSGHANDLER_PARAMS* pMsg);
+@@ -828,6 +828,20 @@
+ }
+ 
+ // 0x004B8100
++// Iblis Engine: the dialog drawn last (townsfolk's menus, hiring, questions), for the touch interface to show it larger
++// (engine/platform/TouchUi.cpp; 0452)
++static int gaIblisDrawn[4];
++static D2_ULONG gnIblisDrawnTick;
++
++int DIALOG_IblisTouchRect(int* pRect)
++{
++    if (!gnIblisDrawnTick || GetTickCount() - gnIblisDrawnTick > 120)
++        return 0;
++    for (int i = 0; i < 4; ++i)
++        pRect[i] = gaIblisDrawn[i];
++    return 1;
++}
++
+ void __fastcall DIALOG_DrawDialog(D2ClientDialogStrc* pDialog)
+ {
+     D2_ASSERT(pDialog, 0x48E);
+@@ -839,6 +853,11 @@
+     memset(&tContext, 0, sizeof(tContext));
+ 
+     ++pDlg->nState;
++    gaIblisDrawn[0] = pDlg->nX;
++    gaIblisDrawn[1] = pDlg->nY;
++    gaIblisDrawn[2] = pDlg->nWidth;
++    gaIblisDrawn[3] = pDlg->nHeight;
++    gnIblisDrawnTick = GetTickCount();
+ 
+     tContext.nDirection = 0;
+     D2RectStrc tRect;
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -11742,3 +11742,122 @@
+     }
+     return nCount;
+ }
++
++// Iblis Engine: the open item panels as the touch interface's screens need them (engine/platform/TouchUi.cpp;
++// engine/patches/0452): each open grid and body slot in the game's coordinates, the item under the cursor and what can
++// be done with it, and, with an item held, where a click puts it down in each grid and on the body.
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++static void INV_IblisTouchGrid(const char* szKey, const D2InventoryGridInfoStrc* pGrid)
++{
++    IBLIS_TouchUiInt(szKey, 0, pGrid->nGridLeft);
++    IBLIS_TouchUiInt(szKey, 1, pGrid->nGridTop);
++    IBLIS_TouchUiInt(szKey, 2, pGrid->nGridX * pGrid->nGridBoxWidth);
++    IBLIS_TouchUiInt(szKey, 3, pGrid->nGridY * pGrid->nGridBoxHeight);
++    IBLIS_TouchUiInt(szKey, 4, pGrid->nGridX);
++    IBLIS_TouchUiInt(szKey, 5, pGrid->nGridY);
++}
++
++static void INV_IblisTouchFree(const char* szKey, D2UnitStrc* pPlayer, D2UnitStrc* pItem, const D2InventoryGridInfoStrc* pGrid, int nPage)
++{
++    int nX = 0, nY = 0;
++    if (!INVENTORY_GetFreePosition(pPlayer->pInventory, pItem, UNITS_GetInventoryRecordId(pPlayer, nPage, GAME_IsExpansion()), &nX, &nY, (unsigned char)nPage))
++        return;
++    unsigned char nWidth, nHeight;
++    ITEMS_GetDimensions(pItem, &nWidth, &nHeight, __FILE__, __LINE__);
++    IBLIS_TouchUiInt(szKey, 0, pGrid->nGridLeft + (2 * nX + nWidth) * pGrid->nGridBoxWidth / 2);
++    IBLIS_TouchUiInt(szKey, 1, pGrid->nGridTop + (2 * nY + nHeight) * pGrid->nGridBoxHeight / 2);
++}
++
++static int INV_IblisTouchBodyLoc(D2UnitStrc* pUnit, D2UnitStrc* pItem, const D2InvCompGridStrc* pSlots)
++{
++    int nFound = 0;
++    for (int i = 1; i <= 10; ++i)
++    {
++        if (pSlots[i].rect.nLeft <= 0 || !ITEMS_CheckBodyLocation(pItem, i))   // the mercenary has no such slot
++            continue;
++        if (!INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, i))
++            return i;
++        if (!nFound)
++            nFound = i;
++    }
++    return nFound;
++}
++
++extern "C" void __cdecl INV_IblisTouchUi()
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pPlayer || !pPlayer->pInventory)
++        return;
++    IBLIS_TouchUiInt("inv.gold", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_GOLD, 0));
++    IBLIS_TouchUiInt("inv.swap", 0, gbWeaponSwitch);
++    if (!gbUiRecordsLoaded)   // until a panel first opens
++        return;
++    const int bMerc = GAME_GetUIVarState(0x24) != 0;
++    D2UnitStrc* pBody = bMerc ? INV_GetMercUnit() : pPlayer;
++    const D2InvCompGridStrc* pSlots = bMerc ? gaBodyLocRects : gaCompGrids;
++    D2UnitStrc* pHeld = INVENTORY_GetCursorItem(pPlayer->pInventory);
++    IBLIS_TouchUiInt("inv.mode", 0, gnInvPanelMode);
++    IBLIS_TouchUiInt("inv.stashgold", 0, IBLIS_InvStashGold());
++    // the shop, trade, stash and cube draw the bag themselves
++    const int bBag = GAME_GetUIVarState(0x01) || GAME_GetUIVarState(0x0C) || GAME_GetUIVarState(0x17) || GAME_GetUIVarState(0x19) || GAME_GetUIVarState(0x1A);
++    if (bBag || bMerc)
++    {
++        INV_IblisTouchGrid("grid.bag", &gtPlayerInvGrid);
++        for (int i = 1; i <= 10; ++i)
++        {
++            IBLIS_TouchUiInt("slot", i * 4, pSlots[i].rect.nLeft);
++            IBLIS_TouchUiInt("slot", i * 4 + 1, pSlots[i].rect.nTop);
++            IBLIS_TouchUiInt("slot", i * 4 + 2, pSlots[i].rect.nRight - pSlots[i].rect.nLeft);
++            IBLIS_TouchUiInt("slot", i * 4 + 3, pSlots[i].rect.nBottom - pSlots[i].rect.nTop);
++        }
++    }
++    const D2InventoryGridInfoStrc* pBank = GAME_IsExpansion() ? &gtBigBankGrid : &gtBankGrid;
++    const int bBank = GAME_GetUIVarState(0x19) != 0;
++    if (bBank)
++    {
++        IBLIS_TouchUiInt("stash.tab", 0, gnIblisStashTab);
++        IBLIS_TouchUiInt("stash.pages", 0, INV_IblisSharedPages());
++        if (INV_IblisAdvTab() < 0)
++            INV_IblisTouchGrid("grid.stash", pBank);
++    }
++    else if (GAME_GetUIVarState(0x1A))
++        INV_IblisTouchGrid("grid.cube", &gtCubeGrid);
++    else if (GAME_GetUIVarState(0x0C) && gbNpcUiRecordsLoaded)
++        INV_IblisTouchGrid("grid.shop", &gtNpcInvGrid);
++
++    if (pHeld)
++    {
++        IBLIS_TouchUiInt("held", 0, 1);
++        if (bBag || bMerc)
++            INV_IblisTouchFree("free.bag", pPlayer, pHeld, &gtPlayerInvGrid, 0);
++        if (bBank && INV_IblisAdvTab() < 0)
++            INV_IblisTouchFree("free.stash", pPlayer, pHeld, pBank, 4);
++        else if (GAME_GetUIVarState(0x1A))
++            INV_IblisTouchFree("free.cube", pPlayer, pHeld, &gtCubeGrid, 3);
++        const int nLoc = pBody && pBody->pInventory ? INV_IblisTouchBodyLoc(pBody, pHeld, pSlots) : 0;
++        if (nLoc)
++        {
++            IBLIS_TouchUiInt("free.body", 0, (pSlots[nLoc].rect.nLeft + pSlots[nLoc].rect.nRight) / 2);
++            IBLIS_TouchUiInt("free.body", 1, (pSlots[nLoc].rect.nTop + pSlots[nLoc].rect.nBottom) / 2);
++        }
++    }
++    else if (gpHoverItem && (bBag || bMerc))
++    {
++        IBLIS_TouchUiInt("hover", 0, (int)gpHoverItem->dwUnitId);
++        unsigned char nWidth, nHeight;
++        ITEMS_GetDimensions(gpHoverItem, &nWidth, &nHeight, __FILE__, __LINE__);
++        if (gbHoverInGrid)
++        {
++            IBLIS_TouchUiInt("hover.rect", 0, gnHoverTopX - nWidth * gtPlayerInvGrid.nGridBoxWidth / 2);
++            IBLIS_TouchUiInt("hover.rect", 1, gnHoverTopY);
++            IBLIS_TouchUiInt("hover.rect", 2, nWidth * gtPlayerInvGrid.nGridBoxWidth);
++            IBLIS_TouchUiInt("hover.rect", 3, gnHoverBottomY - gnHoverTopY);
++        }
++        IBLIS_TouchUiInt("hover.canequip", 0, pBody && pBody->pInventory && INV_IblisTouchBodyLoc(pBody, gpHoverItem, pSlots));
++        IBLIS_TouchUiInt("hover.canuse", 0, ITEMS_CheckIfUseable(gpHoverItem) != 0);
++        IBLIS_TouchUiInt("hover.canbelt", 0, ITEMS_CheckIfBeltable(gpHoverItem) != 0);
++        IBLIS_TouchUiInt("hover.filler", 0, ITEMS_IsSocketFiller(gpHoverItem) != 0);
++    }
++}
+--- a/Source/D2Client/UI/panel.cpp
++++ b/Source/D2Client/UI/panel.cpp
+@@ -3847,3 +3847,19 @@
+     (const void*)"Unknown",
+     (const void*)"14"
+ }; // 0x00722318
++
++// Iblis Engine: the belt's four bottom boxes for the touch interface's own (engine/platform/TouchControls.cpp; 0452)
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++extern "C" void __cdecl PANEL_IblisTouchUi()
++{
++    IblisHudScope tHud;   // -hud's centred control panel
++    D2BeltsTxt tRecord;
++    DATATBLS_GetBeltsTxtRecord(gnUiRecordIndex, gnBeltUiRecordRow, &tRecord);
++    IBLIS_ShiftBelt(&tRecord);
++    IBLIS_TouchUiInt("belt", 0, tRecord.beltBoxes[0].nLeft + IblisHudScope::ActiveShift());
++    IBLIS_TouchUiInt("belt", 1, tRecord.beltBoxes[0].nTop);
++    IBLIS_TouchUiInt("belt", 2, tRecord.beltBoxes[3].nRight + IblisHudScope::ActiveShift());
++    IBLIS_TouchUiInt("belt", 3, tRecord.beltBoxes[3].nBottom);
++}
+--- a/Source/D2Client/UI/text_0049C9C0.cpp
++++ b/Source/D2Client/UI/text_0049C9C0.cpp
+@@ -185,3 +185,42 @@
+     }
+ }
+ 
++#include "D2LevelTxt.h"
++#include "D2Txt.h"
++unsigned char __cdecl GAME_GetDifficulty(); // 0x0044DCD0
++D2LevelsTxt* __stdcall DATATBLS_GetLevelsTxtRecord(int nLevelId); // 0x0061DB70
++// Iblis Engine: the waypoint panel for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452)
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++int __fastcall GAME_GetUIVarState(unsigned int nUIVar); // 0x004538D0
++
++extern "C" void __cdecl TEXT_IblisTouchWaypoints()
++{
++    if (!GAME_GetUIVarState(20) || !CUNIT_GetPlayerUnit() || !UNITS_GetRoom(CUNIT_GetPlayerUnit()))
++        return;
++    static const int kQuest[5] = { 0, 7, 15, 23, 26 };
++    const int bExpansion = FOG_IsExpansion() && GAME_IsExpansion();
++    IBLIS_TouchUiInt("way.act", 0, gnWaypointAct);
++    for (int i = 0; i < (bExpansion ? 5 : 4); ++i)
++    {
++        IBLIS_TouchUiInt("way.open", i, !i || QUESTRECORD_GetQuestState(MONSTER_GetQuestFlags(), kQuest[i], 0));
++        IBLIS_TouchUiInt("way.tabx", i, gnPanelOffsetX + (bExpansion ? 5 + 62 * i : 3 + 78 * i) + 30);
++        IBLIS_TouchUiInt("way.taby", i, 18 - gnPanelOffsetY);
++    }
++    const int nHere = DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(CUNIT_GetPlayerUnit()));
++    IBLIS_TouchUiText("way.herename", 0, UI_GetLevelName(nHere));
++    for (int i = 0; i < gnWaypointCount; ++i)
++    {
++        IBLIS_TouchUiText("way.name", i, UI_GetLevelName(gaWaypointEntries[i].nLevelId));
++        IBLIS_TouchUiInt("way.on", i, gaWaypointEntries[i].bEnabled != 0);
++        IBLIS_TouchUiInt("way.here", i, gaWaypointEntries[i].nLevelId == nHere);
++        IBLIS_TouchUiInt("way.level", i, gaWaypointEntries[i].nLevelId);
++        IBLIS_TouchUiInt("way.x", i, gaLayouts[i].nRowX + 140 + gnPanelOffsetX);
++        IBLIS_TouchUiInt("way.y", i, gaLayouts[i].nRowY + 15 - gnPanelOffsetY);
++        D2LevelsTxt* pLevel = DATATBLS_GetLevelsTxtRecord(gaWaypointEntries[i].nLevelId);
++        const int nDifficulty = GAME_GetDifficulty();
++        if (pLevel)
++            IBLIS_TouchUiInt("way.mlvl", i, GAME_IsExpansion() ? pLevel->wMonLvlEx[nDifficulty] : pLevel->wMonLvl[nDifficulty]);
++    }
++}
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -1143,6 +1143,7 @@
+ }
+ 
+ // 0x00453910
++extern "C" int IBLIS_TouchEnabled();   // engine/platform/TouchControls.cpp
+ static int UI_CanSetUIVar(int nUIVar, int nState)
+ {
+     D2_ASSERT(gnUIVarCount == 0x26, 0x1397);
+@@ -1553,6 +1554,31 @@
+     return 1;
+ }
+ 
++// Iblis Engine: the gold dialog for the touch interface's number pad (engine/platform/TouchUi.cpp; 0452): the most it
++// takes, and its answer, -1 to cancel
++int UI_IblisTouchGoldMax(int* pMode)
++{
++    *pMode = gnGoldPanelMode;
++    if (!gpGoldPanel)
++        return -1;
++    return gnGoldPanelMode == 4 ? IBLIS_InvStashGold() : STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), STAT_GOLD, 0);
++}
++
++void UI_IblisTouchGoldAnswer(int nAmount)
++{
++    int nMode;
++    const int nMax = UI_IblisTouchGoldMax(&nMode);
++    if (nMax < 0 || !gpGoldControlB)
++        return;
++    if (nAmount < 0)
++    {
++        UI_CancelGoldDialog();
++        return;
++    }
++    gpGoldControlB->SetValue(nAmount < nMax ? nAmount : nMax);
++    UI_ConfirmGoldDialog();
++}
++
+ // 0x00454150
+ void __fastcall UI_OpenGoldPanel(int nMode)
+ {
+@@ -2882,6 +2908,8 @@
+     }
+ 
+ mini_panel:
++    if (IBLIS_TouchEnabled())   // Iblis Engine (0452): the touch interface has its own buttons for these two
++        goto load_cels;
+     UI_ToggleMiniPanel();
+     {
+         const int bWasOn = gaUIVarStates[0x22];
+--- a/Source/D2Client/UNIT/Player.cpp
++++ b/Source/D2Client/UNIT/Player.cpp
+@@ -2879,7 +2879,7 @@
+ // quests, waypoints, party, trade, messages, stash, cube, help and the hireling; or an item is on the cursor.
+ static int PLAYER_IblisPadPanelOpen(D2UnitStrc* pPlayer)
+ {
+-    static const unsigned char kPanels[] = { 1, 2, 3, 4, 5, 8, 9, 0x0B, 0x0C, 0x0E, 0x0F, 0x11, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1F, 0x21 };
++    static const unsigned char kPanels[] = { 1, 2, 3, 4, 5, 8, 9, 0x0B, 0x0C, 0x0E, 0x0F, 0x11, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1F, 0x21, 0x24 };
+     for (int i = 0; i < (int)(sizeof(kPanels) / sizeof(kPanels[0])); ++i)
+     {
+         if (GAME_GetUIVarState(kPanels[i]))
+@@ -2915,8 +2915,8 @@
+ 
+ // What a skill aims at, as D2R's controllerskillsettings.json targetGroup does per skill, read here from the skill's
+ // own skills.txt columns: TargetCorpse (corpses), TargetItem (items on the ground), TargetPet (the player's own
+-// summons), TargetAlly (allies, and enemies too: Holy Bolt); a skill of range "none" aims at nothing (it is cast where
+-// the player stands: D2R's self-cast usage); any other skill at enemies.
++// summons), TargetAlly (allies, and enemies too: Holy Bolt); a skill cast where the player stands (D2R's self-cast
++// usage: PLAYER_IblisSkillIsSelf) aims at nothing; any other skill at enemies.
+ enum
+ {
+     IBLIS_PAD_AIM_ENEMY = 1,       // hostile monsters and players
+@@ -2932,6 +2932,19 @@
+     return (pSkillsTxt->nFlags[nFlag >> 3] & gdwBitMasks[nFlag & 7]) != 0;
+ }
+ 
++// A skill of range "none" that is cast where the player stands, by its server function (skills.txt srvdofunc). Range
++// "none" alone doesn't say so: every spell that is thrown or placed has it too (Fire Bolt, Blizzard, the curses).
++static int PLAYER_IblisSkillIsSelf(int nSrvDo)
++{
++    switch (nSrvDo)
++    {
++    case 18: case 23: case 29: case 54:      // armors and other buffs, Blaze and Energy Shield, Thunder Storm, Blade Shield
++    case 68: case 114: case 116: case 124:   // shouts, Raven, shape shifts, Armageddon and Hurricane
++        return 1;
++    }
++    return 0;
++}
++
+ static unsigned int PLAYER_IblisPadSkillAim(D2SkillStrc* pSkill)
+ {
+     const D2SkillsTxt* pSkillsTxt = pSkill ? SKILLS_GetSkillsTxtRecordFromSkill(pSkill) : 0;
+@@ -2939,19 +2952,41 @@
+         return IBLIS_PAD_AIM_ENEMY;
+     if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 24))   // TargetCorpse
+         return IBLIS_PAD_AIM_CORPSE;
+-    if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 27))   // TargetItem
+-        return IBLIS_PAD_AIM_ITEM;
++    if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 27))   // TargetItem; Telekinesis (21) strikes enemies as well
++        return IBLIS_PAD_AIM_ITEM | (pSkillsTxt->wSrvDoFunc == 21 ? IBLIS_PAD_AIM_ENEMY : 0);
+     unsigned int nAim = 0;
+     if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 25))   // TargetPet
+         nAim |= IBLIS_PAD_AIM_PET;
+     if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 26))   // TargetAlly
+         nAim |= IBLIS_PAD_AIM_ALLY | IBLIS_PAD_AIM_ENEMY;
+     // the range column (0x14, named nAuraTargetState in D2Txt.h): 0 is "none"
+-    if (!nAim && pSkillsTxt->nAuraTargetState != 0)
++    if (!nAim && (pSkillsTxt->nAuraTargetState != 0 || !PLAYER_IblisSkillIsSelf(pSkillsTxt->wSrvDoFunc)))
+         nAim = IBLIS_PAD_AIM_ENEMY;
+     return nAim;
+ }
+ 
++// The touch controls' own aim: all around the player, since a thumb seldom faces what it fights; a skill's button
++// dragged narrows it to that way. The enemy aimed at last is kept while another is only a little better, and one behind
++// a wall is taken only when nothing else is there.
++extern "C" int IBLIS_TouchEnabled();
++int __stdcall UNITS_TestCollisionWithUnit(D2UnitStrc* pUnit1, D2UnitStrc* pUnit2, int nCollisionMask); // 0x00622AA0
++static float gfIblisTouchCone = 360.0f, gfIblisTouchWeight = 0.6f;
++static unsigned int gnIblisTouchTarget = ~0u;   // its unit id
++
++static void PLAYER_IblisTouchConsider(IblisPadTarget* pBest, D2UnitStrc* pPlayer, D2UnitStrc* pUnit, float fDistance, float fDirX, float fDirY, float fDX, float fDY)
++{
++    IblisPadTarget tOne = { 0, 0.0f };
++    PLAYER_IblisPadConsider(&tOne, pUnit, fDistance, fDirX, fDirY, fDX, fDY, 22.0f, gfIblisTouchCone, gfIblisTouchWeight);
++    if (!tOne.pUnit)
++        return;
++    if (pUnit->dwUnitId == gnIblisTouchTarget)
++        tOne.fScore -= 0.12f;
++    if (UNITS_TestCollisionWithUnit(pPlayer, pUnit, 4))   // what stops a missile
++        tOne.fScore += 2.0f;
++    if (!pBest->pUnit || tOne.fScore < pBest->fScore)
++        *pBest = tOne;
++}
++
+ // The best target around the player toward the screen direction (fDirX, fDirY), of the kinds nAim names. Whether a
+ // unit can be a target at all is the game's own test (CUNIT_IsUnitSelectable), which follows the selected skills: a
+ // corpse or an ally is selectable only while a skill that takes one is selected, as with the mouse.
+@@ -3002,7 +3037,9 @@
+                 if (CUNIT_IsHostileTo(pPlayer, pUnit))
+                 {
+                     // Primary_TargetingData_MonsterMiddleGround_BaseSettings: 180°, 22, weight 0.35
+-                    if (nAim & IBLIS_PAD_AIM_ENEMY)
++                    if ((nAim & IBLIS_PAD_AIM_ENEMY) && IBLIS_TouchEnabled())
++                        PLAYER_IblisTouchConsider(&tBest, pPlayer, pUnit, fDistance, fWorldX, fWorldY, fDX, fDY);
++                    else if (nAim & IBLIS_PAD_AIM_ENEMY)
+                         PLAYER_IblisPadConsider(&tBest, pUnit, fDistance, fWorldX, fWorldY, fDX, fDY, 22.0f, 180.0f, 0.35f);
+                     break;
+                 }
+@@ -3035,9 +3072,15 @@
+             }
+         }
+     }
++    if (tBest.pUnit && tBest.pUnit->dwUnitType == UNIT_MONSTER)
++        gnIblisTouchTarget = tBest.pUnit->dwUnitId;
+     return tBest.pUnit;
+ }
+ 
++static int gbIblisTouchStandStill = 0;
++static int gbIblisTouchPoint;   // a skill placed by hand: cast at this point of the frame, at no unit
++static int gnIblisTouchPointX, gnIblisTouchPointY;
++
+ // A press of the mouse button nButton (0 left, 1 right) at the target, or, without one, at a point ahead of the player.
+ static void PLAYER_IblisPadPress(D2UnitStrc* pPlayer, D2UnitStrc* pTarget, int nButton, int nCommand)
+ {
+@@ -3048,6 +3091,12 @@
+         PLAYER_IblisPadScreenPos(pTarget, &nX, &nY);
+         SELECT_RefreshHoverUnit(pTarget);
+     }
++    else if (gbIblisTouchPoint)
++    {
++        nX = gnIblisTouchPointX;
++        nY = gnIblisTouchPointY;
++        SELECT_RefreshHoverUnit(0);
++    }
+     else
+     {
+         PLAYER_IblisPadScreenPos(pPlayer, &nX, &nY);
+@@ -3055,7 +3104,12 @@
+         nY += (int)(gfIblisPadFaceY * 30);
+         SELECT_RefreshHoverUnit(0);
+     }
+-    PLAYER_PlayerCommand(nButton ? 3 + nCommand : nCommand, nX, nY, GAME_GetClickFlags());
++    int nFlags = GAME_GetClickFlags();
++    if (gbIblisTouchStandStill && (!pTarget || (pTarget->dwUnitType != UNIT_OBJECT && pTarget->dwUnitType != UNIT_ITEM && (pTarget->dwUnitType != UNIT_MONSTER || CUNIT_IsHostileTo(pPlayer, pTarget)))))
++        nFlags |= 4;
++    if (!pTarget && IBLIS_TouchEnabled())   // nothing to hit: swing or cast in place, the stick does the walking
++        nFlags |= 4;
++    PLAYER_PlayerCommand(nButton ? 3 + nCommand : nCommand, nX, nY, nFlags);
+ }
+ 
+ // A hotkey's skill cast at once at what it aims at (PLAYER_IblisPadSkillAim) toward the stick, then the skill its mouse
+@@ -3076,7 +3130,7 @@
+     // a passive skill (flag 4) or an aura (flag 5) is only selected
+     if (!pSkillsTxt || (pSkillsTxt->nFlags[0] & gdwBitMasks[4]) || (pSkillsTxt->nFlags[0] & gdwBitMasks[5]) || nOldSkill < 0)
+         return;
+-    D2UnitStrc* pTarget = PLAYER_IblisPadFindTarget(pPlayer, gfIblisPadFaceX, gfIblisPadFaceY, PLAYER_IblisPadSkillAim(pNew));
++    D2UnitStrc* pTarget = gbIblisTouchPoint ? 0 : PLAYER_IblisPadFindTarget(pPlayer, gfIblisPadFaceX, gfIblisPadFaceY, PLAYER_IblisPadSkillAim(pNew));
+     PLAYER_ClearCommandPending();
+     PLAYER_IblisPadPress(pPlayer, pTarget, bLeft ? 0 : 1, 0);
+     PLAYER_ClearCommandPending();
+@@ -3192,6 +3246,480 @@
+                           gnScreenWidth, gnScreenHeight);
+ }
+ 
++#include "D2Skills.h"
++#include "D2Records.h"
++
++enum
++{
++    IBLIS_TOUCH_PANEL_GRID        = 1 << 0,
++    IBLIS_TOUCH_PANEL_NPC_MENU    = 1 << 1,
++    IBLIS_TOUCH_PANEL_SKILL_TREE  = 1 << 2,
++    IBLIS_TOUCH_PANEL_STAT_SCREEN = 1 << 3,
++    IBLIS_TOUCH_PANEL_ESC_MENU    = 1 << 4,
++    IBLIS_TOUCH_PANEL_CHAT_BOX    = 1 << 5,
++    IBLIS_TOUCH_PANEL_CURSOR_ITEM = 1 << 6,
++    IBLIS_TOUCH_PANEL_IN_TOWN     = 1 << 7,
++    IBLIS_TOUCH_PANEL_NEW_STATS   = 1 << 8,
++    IBLIS_TOUCH_PANEL_NEW_SKILLS  = 1 << 9,
++};
++
++struct IblisTouchSync
++{
++    int bPanelOpen;
++    unsigned int nPanelFlags;
++    int aHotkeySkills[8];
++    int nLeftSkillId;
++    int nRightSkillId;
++    int aBeltType[4];
++    int aBeltCount[4];
++    int nInteractKind;
++    char szInteractName[32];
++    const int* pSkillIds;
++    const char (*pSkillNames)[32];
++    int nSkillCount;
++    int nBindSlotOut;
++    int nBindSkillIdOut;
++    int bInteractOut;
++    int bStandStillOut;
++};
++
++extern "C" int IBLIS_TouchEnabled();
++extern "C" void IBLIS_TouchSyncGameState(IblisTouchSync* pSync);
++D2SkillDescTxt* __fastcall TEXT_GetSkillDescTxtRecord(int nSkillId); // 0x004A89D0
++const Unicode* __fastcall D2LANG_GetStringFromTblIndex(unsigned short nIndex); // 0x00524A30
++
++static void PLAYER_IblisCopyWStr(char* pDst, int nMax, const unsigned short* pSrc)
++{
++    int j = 0;
++    if (pSrc)
++    {
++        while (j < nMax - 1 && pSrc[j])
++        {
++            unsigned short ch = pSrc[j];
++            pDst[j] = (ch >= 32 && ch < 127) ? (char)ch : ' ';
++            ++j;
++        }
++    }
++    pDst[j] = 0;
++}
++
++static const void* gpIblisInteractName;   // the name in the game's own language, for the touch interface (0452)
++static D2UnitStrc* PLAYER_IblisTouchFindInteract(D2UnitStrc* pPlayer, int* pOutKind, char* pOutName, int nNameMax)
++{
++    if (pOutKind) *pOutKind = 0;
++    if (pOutName && nNameMax > 0) pOutName[0] = 0;
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++    if (!pRoom)
++        return 0;
++    const int nPlayerX = CLIENTS_GetUnitX(pPlayer);
++    const int nPlayerY = CLIENTS_GetUnitY(pPlayer);
++    float fWorldX = gfIblisPadFaceX / 2 + gfIblisPadFaceY;
++    float fWorldY = gfIblisPadFaceY - gfIblisPadFaceX / 2;
++    const float fLen = (float)sqrt(fWorldX * fWorldX + fWorldY * fWorldY);
++    if (fLen > 0.001f) { fWorldX /= fLen; fWorldY /= fLen; }
++
++    IblisPadTarget tBest = { 0, 0.0f };
++    int nBestKind = 0;
++    D2ActiveRoomStrc** ppRooms = 0;
++    int nRooms = 0;
++    DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++    for (int r = 0; r < nRooms; ++r)
++    {
++        int nCount = 0;
++        for (D2UnitStrc* pUnit = ppRooms[r]->pUnitFirst; pUnit && nCount < 4000; pUnit = pUnit->ptRoomNext, ++nCount)
++        {
++            if (pUnit == pPlayer || !CUNIT_IsUnitSelectable(pUnit, 0, 0, 0))
++                continue;
++            const float fDX = (float)(CLIENTS_GetUnitX(pUnit) - nPlayerX);
++            const float fDY = (float)(CLIENTS_GetUnitY(pUnit) - nPlayerY);
++            const float fDist = (float)sqrt(fDX * fDX + fDY * fDY);
++            D2UnitStrc* pPrev = tBest.pUnit;
++            if (pUnit->dwUnitType == UNIT_MONSTER && !CUNIT_IsDeadOrDying(pUnit))   // townsfolk pass for hostile (0452)
++            {
++                D2MonStatsTxt* pMon = DATATBLS_GetMonStatsTxtRecord(pUnit->dwClassId);
++                if (pMon && (pMon->nMonStatsFlags[1] & gdwBitMasks[1]))
++                {
++                    PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.5f, 360.0f, 0.85f);
++                    if (tBest.pUnit != pPrev) nBestKind = 1;
++                }
++            }
++            else if (pUnit->dwUnitType == UNIT_OBJECT)
++            {
++                PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.5f, 360.0f, 0.90f);
++                if (tBest.pUnit != pPrev) nBestKind = 2;
++            }
++            else if (pUnit->dwUnitType == UNIT_ITEM && pUnit->dwAnimMode == IBLIS_PAD_ITEM_ONGROUND)
++            {
++                PLAYER_IblisPadConsider(&tBest, pUnit, fDist, fWorldX, fWorldY, fDX, fDY, 5.0f, 360.0f, 0.95f);
++                if (tBest.pUnit != pPrev) nBestKind = 3;
++            }
++        }
++    }
++    if (!tBest.pUnit)
++        return 0;
++    if (pOutKind) *pOutKind = nBestKind;
++    if (pOutName && nNameMax > 0)
++    {
++        if (nBestKind == 1)
++        {
++            D2MonStatsTxt* pMon = DATATBLS_GetMonStatsTxtRecord(tBest.pUnit->dwClassId);
++            if (pMon)
++                PLAYER_IblisCopyWStr(pOutName, nNameMax, (const unsigned short*)(gpIblisInteractName = D2LANG_GetStringFromTblIndex(pMon->wNameStr)));
++        }
++        else if (nBestKind == 2)
++        {
++            D2ObjectsTxt* pObj = DATATBLS_GetObjectsTxtRecord(tBest.pUnit->dwClassId);
++            if (pObj)
++            {
++                if (pObj->wszName[0])
++                    PLAYER_IblisCopyWStr(pOutName, nNameMax, (const unsigned short*)(gpIblisInteractName = pObj->wszName));
++                else
++                {
++                    int j = 0;
++                    while (j < nNameMax - 1 && pObj->szName[j]) { pOutName[j] = pObj->szName[j]; ++j; }
++                    pOutName[j] = 0;
++                }
++            }
++        }
++        else if (nBestKind == 3)
++        {
++            D2ItemsTxt* pIt = DATATBLS_GetItemsTxtRecord(tBest.pUnit->dwClassId);
++            if (pIt)
++                PLAYER_IblisCopyWStr(pOutName, nNameMax, (const unsigned short*)(gpIblisInteractName = D2LANG_GetStringFromTblIndex(pIt->wNameStr)));
++        }
++    }
++    return tBest.pUnit;
++}
++
++// The touch interface's screens (engine/platform/TouchUi.cpp; engine/patches/0452): each panel's own file hands over
++// what its screen shows; the screens act by clicking the game's panels, open underneath, and by asking for a panel here.
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++extern "C" void IBLIS_TouchUiBegin();
++extern "C" int IBLIS_TouchUiEnd();   // the panel (a UI var) a screen's tab asks for, -1 to close all, or 0; -10 - n opens
++                                     // the gold dialog in mode n, -20 answers it
++extern "C" int IBLIS_TouchUiGold();
++int UI_IblisTouchGoldMax(int* pMode);   // UI/ui.cpp
++int DIALOG_IblisTouchRect(int* pRect);   // UI/dialog.cpp
++void UI_IblisTouchGoldAnswer(int nAmount);
++extern "C" void __cdecl INV_IblisTouchUi();
++extern "C" void __cdecl PANEL_IblisTouchUi();
++int __cdecl UI_IsGoldPanelOpen();   // UI/ui.cpp
++extern "C" void __cdecl TEXT_IblisTouchWaypoints();
++extern "C" void __cdecl SKILLTREE_IblisTouchUi();
++extern "C" void __cdecl TEXT_IblisTouchStats();
++extern "C" void __cdecl QUESTLOG_IblisTouchUi(int nAct);
++void __fastcall QUESTLOG_ToggleQuestLog(int nMode); // 0x004A3FE0
++extern int gnPanelOffsetX;
++extern int gnPanelOffsetY;
++
++static int gnIblisAimOn, gnIblisAimX, gnIblisAimY, gnIblisAimFromX, gnIblisAimFromY;   // PLAYER_IblisTouchSkill's marker: 1 free ground, 2 blocked
++
++static void PLAYER_IblisTouchUi(D2UnitStrc* pPlayer)
++{
++    IBLIS_TouchUiBegin();
++    IBLIS_TouchUiInt("aim.on", 0, gnIblisAimOn);
++    IBLIS_TouchUiInt("aim.at", 0, gnIblisAimX);
++    IBLIS_TouchUiInt("aim.at", 1, gnIblisAimY);
++    IBLIS_TouchUiInt("aim.from", 0, gnIblisAimFromX);
++    IBLIS_TouchUiInt("aim.from", 1, gnIblisAimFromY);
++    static const unsigned char kVars[] = { 1, 2, 3, 4, 5, 8, 9, 10, 12, 15, 20, 22, 23, 25, 26, 33, 36 };
++    for (int i = 0; i < (int)sizeof(kVars); ++i)
++        if (GAME_GetUIVarState(kVars[i]))
++            IBLIS_TouchUiInt("var", kVars[i], 1);
++    IBLIS_TouchUiText("interact", 0, gpIblisInteractName);
++    IBLIS_TouchUiInt("frame", 0, gnScreenWidth);
++    IBLIS_TouchUiInt("frame", 1, gnScreenHeight);
++    IBLIS_TouchUiInt("frame", 2, gnPanelOffsetX);
++    IBLIS_TouchUiInt("frame", 3, gnPanelOffsetY);
++    for (D2SkillStrc* pSkill = pPlayer->pSkills ? pPlayer->pSkills->pFirstSkill : 0; pSkill; pSkill = pSkill->pNextSkill)
++    {
++        const int nSkillId = SKILLS_GetSkillIdFromSkill(pSkill, __FILE__, __LINE__);
++        if (D2SkillDescTxt* pDesc = TEXT_GetSkillDescTxtRecord(nSkillId))
++        {
++            IBLIS_TouchUiInt("skill.icon", nSkillId, pDesc->nIconCel);
++            IBLIS_TouchUiText("skill.name", nSkillId, D2LANG_GetStringFromTblIndex(pDesc->wStrName));
++            IBLIS_TouchUiInt("skill.class", nSkillId, SKILLS_GetClassIdFromSkillId(nSkillId));
++        }
++    }
++    // not INV_GetMercUnit: that toggles the mercenary's panel when there is none
++    const int nMercId = ROSTERPETS_FindPetIdByOwner(pPlayer, 7, 0);
++    const int bMerc = nMercId != -1 && CUNIT_FindClientUnit(nMercId, 1) != 0;
++    IBLIS_TouchUiInt("merc", 0, bMerc);
++    if (UI_IsGoldPanelOpen())
++    {
++        int nGoldMode;
++        IBLIS_TouchUiInt("gold.max", 0, UI_IblisTouchGoldMax(&nGoldMode));
++        IBLIS_TouchUiInt("gold.mode", 0, nGoldMode);
++    }
++    int aDialog[4];
++    if (DIALOG_IblisTouchRect(aDialog))
++        for (int i = 0; i < 4; ++i)
++            IBLIS_TouchUiInt("dialog", i, aDialog[i]);
++    PANEL_IblisTouchUi();
++    TEXT_IblisTouchStats();
++    INV_IblisTouchUi();
++    TEXT_IblisTouchWaypoints();
++    SKILLTREE_IblisTouchUi();
++    if (D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer))
++        QUESTLOG_IblisTouchUi(DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom)));
++    const int nWant = IBLIS_TouchUiEnd();
++    if (!nWant)
++        return;
++    if (nWant <= -10)
++    {
++        if (nWant == -20)
++            UI_IblisTouchGoldAnswer(IBLIS_TouchUiGold());
++        else if (!UI_IsGoldPanelOpen())
++            UI_OpenGoldPanel(-10 - nWant);
++        return;
++    }
++    if (UI_IsGoldPanelOpen())
++        UI_IblisTouchGoldAnswer(-1);
++    UI_CloseUIVars(0, 0);
++    if (nWant == 15)
++        QUESTLOG_ToggleQuestLog(1);
++    else if (nWant > 0 && (nWant != 36 || bMerc))
++    {
++        if (nWant == 36)   // the bag beside the mercenary's panel
++            UI_SetUIVar(1, 0, 1);
++        UI_SetUIVar(nWant, 0, 1);
++    }
++}
++
++static int PLAYER_IblisTouchSync(D2UnitStrc* pPlayer, int bPanel, D2UnitStrc** ppInteractOut)
++{
++    if (ppInteractOut) *ppInteractOut = 0;
++    if (!IBLIS_TouchEnabled())
++        return 0;
++
++    int aIds[64];
++    char aNames[64][32];
++    int nCount = 0;
++    D2SkillListStrc* pList = pPlayer->pSkills;
++    if (pList)
++    {
++        for (D2SkillStrc* pSkill = pList->pFirstSkill; pSkill && nCount < 64; pSkill = pSkill->pNextSkill)
++        {
++            const D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecordFromSkill(pSkill);
++            if (!pTxt || (pTxt->nFlags[0] & gdwBitMasks[4]))   // skip passive skills
++                continue;
++            if (SKILLS_GetSkillLevel(pPlayer, pSkill, 1) <= 0)
++                continue;
++            const int nId = pTxt->nSkillId;
++            int bDup = 0;
++            for (int k = 0; k < nCount; ++k)
++                if (aIds[k] == nId) { bDup = 1; break; }
++            if (bDup)
++                continue;
++            aIds[nCount] = nId;
++            aNames[nCount][0] = 0;
++            D2SkillDescTxt* pDesc = TEXT_GetSkillDescTxtRecord(nId);
++            if (pDesc)
++                PLAYER_IblisCopyWStr(aNames[nCount], 32, (const unsigned short*)D2LANG_GetStringFromTblIndex(pDesc->wStrName));
++            ++nCount;
++        }
++    }
++
++    IblisTouchSync tSync = {};
++    tSync.bPanelOpen = bPanel;
++    if (GAME_GetUIVarState(0x01) || GAME_GetUIVarState(0x0C) || GAME_GetUIVarState(0x17)
++        || GAME_GetUIVarState(0x19) || GAME_GetUIVarState(0x1A) || GAME_GetUIVarState(0x24))
++        tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_GRID;
++    if (GAME_GetUIVarState(0x08)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NPC_MENU;
++    if (GAME_GetUIVarState(0x04)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_SKILL_TREE;
++    if (GAME_GetUIVarState(0x02)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_STAT_SCREEN;
++    if (GAME_GetUIVarState(0x09)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_ESC_MENU;
++    if (GAME_GetUIVarState(0x05)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_CHAT_BOX;
++    if (pPlayer->pInventory && INVENTORY_GetCursorItem(pPlayer->pInventory))
++        tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_CURSOR_ITEM;
++    if (D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer))
++        if (DUNGEON_IsRoomInTown(pRoom))
++            tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_IN_TOWN;
++    if (GAME_GetUIVarState(0x06)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NEW_STATS;
++    if (GAME_GetUIVarState(0x07)) tSync.nPanelFlags |= IBLIS_TOUCH_PANEL_NEW_SKILLS;
++
++    for (int i = 0; i < 8; ++i)
++        tSync.aHotkeySkills[i] = gaHotkeySkills[i];
++    D2SkillStrc* pLeft = UNITS_GetLeftSkill(pPlayer);
++    D2SkillStrc* pRight = UNITS_GetRightSkill(pPlayer);
++    tSync.nLeftSkillId = pLeft ? SKILLS_GetSkillIdFromSkill(pLeft, __FILE__, __LINE__) : -1;
++    tSync.nRightSkillId = pRight ? SKILLS_GetSkillIdFromSkill(pRight, __FILE__, __LINE__) : -1;
++
++    if (pPlayer->pInventory)
++    {
++        for (int col = 0; col < 4; ++col)
++        {
++            int nColCount = 0;
++            int nColType = 0;
++            for (int row = 0; row < 4; ++row)
++            {
++                D2UnitStrc* pBeltItem = INVENTORY_GetItemFromBeltSlot(pPlayer->pInventory, col + row * 4);
++                if (!pBeltItem)
++                    continue;
++                ++nColCount;
++                if (row == 0)
++                {
++                    const int nType = ITEMS_GetItemType(pBeltItem);
++                    if (nType == 76) nColType = 1;       // HP
++                    else if (nType == 77) nColType = 2;  // MP
++                    else if (nType == 78) nColType = 3;  // Rejuv
++                    else if (nType == 79) nColType = 4;  // Stamina
++                    else if (nType == 80) nColType = 5;  // Antidote
++                    else if (nType == 81) nColType = 6;  // Thawing
++                    else if (nType == 22) nColType = 7;  // Scroll
++                    else nColType = 8;
++                }
++            }
++            tSync.aBeltType[col] = nColType;
++            tSync.aBeltCount[col] = nColCount;
++        }
++    }
++
++    gpIblisInteractName = 0;
++    D2UnitStrc* pInteract = bPanel ? 0 : PLAYER_IblisTouchFindInteract(pPlayer, &tSync.nInteractKind, tSync.szInteractName, 32);
++    if (ppInteractOut) *ppInteractOut = pInteract;
++
++    tSync.pSkillIds = aIds;
++    tSync.pSkillNames = aNames;
++    tSync.nSkillCount = nCount;
++    tSync.nBindSlotOut = -1;
++    tSync.nBindSkillIdOut = -1;
++    tSync.bInteractOut = 0;
++    tSync.bStandStillOut = 0;
++
++    PLAYER_IblisTouchUi(pPlayer);
++    IBLIS_TouchSyncGameState(&tSync);
++
++    if (tSync.nBindSlotOut >= 0 && tSync.nBindSlotOut < 8)
++    {
++        gaHotkeySkills[tSync.nBindSlotOut] = tSync.nBindSkillIdOut;
++        gaHotkeyOwners[tSync.nBindSlotOut] = -1;
++        gaHotkeyLeft[tSync.nBindSlotOut] = 0;
++    }
++    gbIblisTouchStandStill = tSync.bStandStillOut ? 1 : 0;
++    return tSync.bInteractOut;
++}
++
++// The touch controls' skill button in use (TouchControls.cpp): its slot, how far it is dragged (-1..1 each way, 0 at
++// rest) and IBLIS_TOUCH_SKILL_*
++enum { IBLIS_TOUCH_SKILL_HELD = 1, IBLIS_TOUCH_SKILL_RELEASED = 2, IBLIS_TOUCH_SKILL_CANCEL = 4, IBLIS_TOUCH_SKILL_PRESSED = 8, IBLIS_TOUCH_SKILL_LONG = 16 };
++extern "C" int IBLIS_TouchSkill(int* pnSlot, float* pfX, float* pfY);
++void __fastcall AUTOMAP_ScreenToMap(int* pX, int* pY); // 0x0045AF50
++unsigned short __stdcall COLLISION_CheckMaskWithSize(D2ActiveRoomStrc* pRoom, int nX, int nY, int nUnitSize, unsigned short nMask); // 0x0064D9B0
++
++// A skill placed on the ground, by its server function: 1 at an enemy unless placed by hand, 2 moves the player, so the
++// way the stick points. 0: fired at once, and again while its button is held.
++static int PLAYER_IblisSkillPlaced(int nSrvDo)
++{
++    switch (nSrvDo)
++    {
++    case 27: case 77:                                       // Teleport, Leap
++        return 2;
++    case 15: case 16: case 49: case 56: case 115: case 119: // Decoy, Valkyrie, shadows, golems, vines, spirits and beasts
++    case 24: case 28: case 123: case 144:                   // Fire Wall, Meteor and Blizzard, Volcano, Hydra
++    case 30: case 61: case 60: case 62:                     // curses, Confuse, Bone Wall, Bone Prison
++    case 43: case 44: case 45: case 76:                     // Shock Web, Blade Sentinel, traps, Whirlwind
++        return 1;
++    }
++    return 0;
++}
++
++static int PLAYER_IblisTouchPointFree(D2UnitStrc* pPlayer, int nX, int nY, int nPlaced)
++{
++    AUTOMAP_ScreenToMap(&nX, &nY);
++    // a walking player's mask, or what stops a missile
++    return !COLLISION_CheckMaskWithSize(UNITS_GetRoom(pPlayer), nX, nY, nPlaced == 2 ? 2 : 1, nPlaced == 2 ? 0x1C09 : 5);
++}
++
++// The frame's point fShare of the way (fDirX, fDirY, of length 1) from the player to the edge of what the bars leave
++static void PLAYER_IblisTouchReach(D2UnitStrc* pPlayer, float fDirX, float fDirY, float fShare, int* pnX, int* pnY)
++{
++    PLAYER_IblisPadScreenPos(pPlayer, pnX, pnY);
++    const float fSideX = fDirX < 0 ? (float)(*pnX - 40) : (float)(gnScreenWidth - 40 - *pnX);
++    const float fSideY = fDirY < 0 ? (float)(*pnY - 30) : (float)(gnScreenHeight - 100 - *pnY);
++    const float fAbsX = fDirX < 0 ? -fDirX : fDirX, fAbsY = fDirY < 0 ? -fDirY : fDirY;
++    float fReach = fAbsX > 0.001f ? fSideX / fAbsX : 1.0e6f;
++    if (fAbsY > 0.001f && fSideY / fAbsY < fReach)
++        fReach = fSideY / fAbsY;
++    if (fReach < 0.0f)
++        fReach = 0.0f;
++    *pnX += (int)(fDirX * fReach * fShare);
++    *pnY += (int)(fDirY * fReach * fShare);
++}
++
++// Returns whether a skill was cast this turn
++static int PLAYER_IblisTouchSkill(D2UnitStrc* pPlayer, unsigned int nNow)
++{
++    int nSlot = -1;
++    float fX = 0.0f, fY = 0.0f;
++    const int nState = IBLIS_TouchSkill(&nSlot, &fX, &fY);
++    gnIblisAimOn = 0;
++    if (!nState || nSlot < 0 || nSlot >= 8 || gaHotkeySkills[nSlot] < 0 || gaHotkeySkills[nSlot] >= sgptDataTables->nSkillsTxtRecordCount)
++        return 0;
++    const D2SkillsTxt* pSkillsTxt = &sgptDataTables->pSkillsTxt[gaHotkeySkills[nSlot]];
++    const float fDrag = (float)sqrt(fX * fX + fY * fY);
++    const int nPlaced = PLAYER_IblisSkillPlaced(pSkillsTxt->wSrvDoFunc);
++    if (!nPlaced)
++    {
++        static unsigned int s_nLast;
++        const int bSelects = (pSkillsTxt->nFlags[0] & (gdwBitMasks[4] | gdwBitMasks[5])) != 0;   // a passive or an aura: once
++        if (!(nState & IBLIS_TOUCH_SKILL_PRESSED) && (bSelects || !(nState & IBLIS_TOUCH_SKILL_HELD) || nNow - s_nLast < 220))
++            return 0;
++        s_nLast = nNow;
++        if (fDrag > 0.0f)
++        {
++            gfIblisPadFaceX = fX / fDrag;
++            gfIblisPadFaceY = fY / fDrag;
++            gfIblisTouchCone = 70.0f;
++            gfIblisTouchWeight = 0.3f;
++        }
++        PLAYER_IblisPadStopWalking();
++        PLAYER_IblisPadReleaseHeld(pPlayer);
++        PLAYER_IblisPadHotkey(pPlayer, nSlot);
++        gfIblisTouchCone = 360.0f;
++        return 1;
++    }
++
++    if (nState & IBLIS_TOUCH_SKILL_CANCEL)
++        return 0;
++    int nX = 0, nY = 0;
++    D2UnitStrc* pTarget = 0;
++    if (fDrag > 0.0f)
++        PLAYER_IblisTouchReach(pPlayer, fX / fDrag, fY / fDrag, fDrag, &nX, &nY);
++    else if (nPlaced == 1 && (pTarget = PLAYER_IblisPadFindTarget(pPlayer, gfIblisPadFaceX, gfIblisPadFaceY, IBLIS_PAD_AIM_ENEMY)) != 0)
++        PLAYER_IblisPadScreenPos(pTarget, &nX, &nY);
++    else
++    {
++        // ahead: as far as there is free ground
++        for (float fShare = nPlaced == 2 ? 0.8f : 0.35f; ; fShare -= 0.1f)
++        {
++            PLAYER_IblisTouchReach(pPlayer, gfIblisPadFaceX, gfIblisPadFaceY, fShare, &nX, &nY);
++            if (fShare < 0.2f || PLAYER_IblisTouchPointFree(pPlayer, nX, nY, nPlaced))
++                break;
++        }
++    }
++    if (nState & IBLIS_TOUCH_SKILL_HELD)
++    {
++        if (fDrag > 0.0f || (nState & IBLIS_TOUCH_SKILL_LONG))   // not for a quick tap
++        {
++            gnIblisAimOn = PLAYER_IblisTouchPointFree(pPlayer, nX, nY, nPlaced) ? 1 : 2;
++            gnIblisAimX = nX;
++            gnIblisAimY = nY;
++            PLAYER_IblisPadScreenPos(pPlayer, &gnIblisAimFromX, &gnIblisAimFromY);
++        }
++        return 0;
++    }
++    PLAYER_IblisPadStopWalking();
++    PLAYER_IblisPadReleaseHeld(pPlayer);
++    gbIblisTouchPoint = 1;
++    gnIblisTouchPointX = nX;
++    gnIblisTouchPointY = nY;
++    PLAYER_IblisPadHotkey(pPlayer, nSlot);
++    gbIblisTouchPoint = 0;
++    return 1;
++}
++
+ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
+ void __cdecl PLAYER_IblisControllerUpdate()
+ {
+@@ -3223,6 +3751,8 @@
+         gbIblisPadCursor = !gbIblisPadCursor;
+ 
+     const int bPanel = PLAYER_IblisPadPanelOpen(pPlayer);
++    D2UnitStrc* pTouchInteract = 0;
++    const int bDoTouchInteract = PLAYER_IblisTouchSync(pPlayer, bPanel, &pTouchInteract);
+     if (bPanel || gbIblisPadCursor)
+     {
+         PLAYER_IblisPadStopWalking();
+@@ -3269,6 +3799,13 @@
+         gfIblisPadFaceY = tPad.fLeftY / fStick;
+     }
+ 
++    if (IBLIS_TouchEnabled())
++    {
++        gfIblisTouchWeight = fStick > 0.0f ? 0.6f : 0.85f;   // the stick at rest: mostly the nearest
++        if (PLAYER_IblisTouchSkill(pPlayer, nIblisPadNow))
++            return;
++    }
++
+     // the target, highlighted as the hover unit is
+     // A's: what the left skill aims at, and townsfolk, objects and items when that is enemies (D2R's
+     // allowInteractOnDefaultAttack); B's: what the right skill aims at
+@@ -3302,16 +3839,36 @@
+         s_bIblisPadHover = 0;
+     }
+ 
+-    // the skill slots: X, Y, LB, RB are F1 to F4, with RT F5 to F8
++    // Dedicated touch contextual interact (NPC / Object / Ground Item — never swings at enemies)
++    if (bDoTouchInteract && pTouchInteract)
++    {
++        PLAYER_IblisPadStopWalking();
++        PLAYER_IblisPadReleaseHeld(pPlayer);
++        PLAYER_ClearCommandPending();
++        PLAYER_IblisPadPress(pPlayer, pTouchInteract, 0, 0);
++        PLAYER_ClearCommandPending();
++        PLAYER_IblisPadPress(pPlayer, pTouchInteract, 0, 2);
++        return;
++    }
++
++    // the skill slots: X, Y, LB, RB are F1 to F4, with RT F5 to F8 (tap immediately, hold to repeat-cast)
++    static unsigned int s_nIblisPadLastSlotCast = 0;
+     static const unsigned int kSlots[4] = { IBLIS_PAD_X, IBLIS_PAD_Y, IBLIS_PAD_LB, IBLIS_PAD_RB };
+     for (int i = 0; i < 4; ++i)
+     {
+-        if (tPad.nPressed & kSlots[i])
++        const int bJustPressed = (tPad.nPressed & kSlots[i]) != 0;
++        const int bHeldRepeat = (tPad.nButtons & kSlots[i]) && (nIblisPadNow - s_nIblisPadLastSlotCast >= 220);
++        if (bJustPressed || bHeldRepeat)
+         {
++            const int nSlot = i + ((tPad.nButtons & IBLIS_PAD_RT) ? 4 : 0);
++            if (!bJustPressed && (nSlot < 0 || nSlot >= 16 || gaHotkeySkills[nSlot] < 0))
++                continue;
+             PLAYER_IblisPadStopWalking();
+             PLAYER_IblisPadReleaseHeld(pPlayer);
+-            PLAYER_IblisPadHotkey(pPlayer, i + ((tPad.nButtons & IBLIS_PAD_RT) ? 4 : 0));
+-            IBLIS_PadRumble(0.25f, 0.2f, 100);   // D2R's DefaultSkillUseRumble
++            PLAYER_IblisPadHotkey(pPlayer, nSlot);
++            s_nIblisPadLastSlotCast = nIblisPadNow;
++            if (bJustPressed)
++                IBLIS_PadRumble(0.25f, 0.2f, 100);   // D2R's DefaultSkillUseRumble
+             return;
+         }
+     }
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -5096,3 +5096,88 @@
+         SMsgBreakHandlerChain(pMsg);
+     }
+ }
++
++// Iblis Engine: the character for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452), the values as
++// TEXT_DrawCharStats works them out
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++static int IBLIS_TouchResist(D2UnitStrc* pUnit, int nStat, int nMaxStat, int* pMax)
++{
++    int nValue = STATLIST_UnitGetStatValue(pUnit, nStat, 0);
++    if (!IBLIS_ResistPenaltyFor(pUnit))
++        ;
++    else if (GAME_IsExpansion())
++        nValue += DATATBLS_GetDifficultyLevelsTxtRecord(GAME_GetDifficulty())->dwResistPenalty;
++    else if (GAME_GetDifficulty())
++        nValue -= GAME_GetDifficulty() == 1 ? 20 : 50;
++    *pMax = D2_MIN(STATLIST_UnitGetStatValue(pUnit, nMaxStat, 0) + 75, 95);
++    return D2_MIN(D2_MAX(nValue, -100), *pMax);
++}
++
++extern "C" void __cdecl TEXT_IblisTouchStats()
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pPlayer)
++        return;
++    const int nClass = pPlayer->dwClassId;
++    const int nLevel = STATLIST_GetUnitBaseStat(pPlayer, STAT_LEVEL, 0);
++    IBLIS_TouchUiInt("char.class", 0, nClass);
++    IBLIS_TouchUiInt("char.level", 0, nLevel);
++    IBLIS_TouchUiInt("char.difficulty", 0, GAME_GetDifficulty());
++    if (D2CharStatsTxt* pTxt = sub_CharStatsTxtRecord(nClass))
++        IBLIS_TouchUiText("char.classname", 0, pTxt->wszClassName);
++    Unicode wszName[64];
++    win2Unicode(wszName, ROSTER_GetUnitName(pPlayer), 63);
++    IBLIS_TouchUiText("char.name", 0, wszName);
++    IBLIS_TouchUiInt("char.life", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_HITPOINTS, 0) >> 8);
++    IBLIS_TouchUiInt("char.life", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXHP, 0) >> 8);
++    static const int kStats[4] = { 0, 2, 3, 1 }, kResists[4][2] = { { 39, 40 }, { 43, 44 }, { 41, 42 }, { 45, 46 } };
++    D2UnitStrc* pShown = GAME_GetUIVarState(0x24) ? INV_GetMercUnit() : pPlayer;
++    if (pShown && pShown != pPlayer)
++    {
++        IBLIS_TouchUiInt("merc.level", 0, STATLIST_UnitGetStatValue(pShown, STAT_LEVEL, 0));
++        IBLIS_TouchUiInt("merc.life", 0, STATLIST_GetMaxLifeFromUnit(pShown) >> 8);
++        IBLIS_TouchUiInt("merc.defense", 0, UNITS_GetDefense(pShown));
++    }
++    if (pShown && (GAME_GetUIVarState(1) || GAME_GetUIVarState(2) || GAME_GetUIVarState(0x24)))
++        for (int i = 0; i < 4; ++i)
++        {
++            IBLIS_TouchUiInt("char.stat", i, STATLIST_UnitGetStatValue(pShown, kStats[i], 0));
++            IBLIS_TouchUiInt("char.base", i, STATLIST_GetUnitBaseStat(pShown, kStats[i], 0));
++            int nMax;
++            IBLIS_TouchUiInt("char.resist", i, IBLIS_TouchResist(pShown, kResists[i][0], kResists[i][1], &nMax));
++            IBLIS_TouchUiInt("char.resistmax", i, nMax);
++        }
++    IBLIS_TouchUiInt("char.exp", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_EXPERIENCE, 0));
++    if (nLevel < DATATBLS_GetMaxLevel(nClass))
++        IBLIS_TouchUiInt("char.exp", 1, DATATBLS_GetLevelThreshold(nClass, nLevel));
++    IBLIS_TouchUiInt("char.exp", 2, nLevel > 1 ? DATATBLS_GetLevelThreshold(nClass, nLevel - 1) : 0);
++    if (!GAME_GetUIVarState(2))
++        return;
++    IBLIS_TouchUiInt("char.points", 0, STATLIST_GetUnitBaseStat(pPlayer, STAT_STATPTS, 0));
++    for (int i = 0; i < 4; ++i)
++        for (int j = 0; j < 4; ++j)
++            if (gaStatButtons[j].wCode == kStats[i])
++            {
++                IBLIS_TouchUiInt("char.plusx", i, gaStatButtons[j].nX + gnPanelOffsetX + 20);
++                IBLIS_TouchUiInt("char.plusy", i, gaStatButtons[j].nY + gnPanelOffsetY + gnScreenHeight - 0x1E0 - 11);
++            }
++    SKILLDESC_RefreshSkills(pPlayer);
++    for (int bLeft = 0; bLeft < 2; ++bLeft)
++    {
++        const int nRating = SKILLDESC_CallSkillDescFunc(pPlayer, bLeft);
++        IBLIS_TouchUiInt("char.rating", bLeft, nRating);
++        IBLIS_TouchUiInt("char.hit", bLeft, nRating ? TEXT_GetChanceToHit(nRating) : 0);
++    }
++    IBLIS_TouchUiInt("char.defense", 0, UNITS_GetDefense(pPlayer));
++    IBLIS_TouchUiInt("char.behit", 0, MONSTER_GetPlayerDefensePercent());
++    IBLIS_TouchUiInt("char.mana", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0) >> 8);
++    IBLIS_TouchUiInt("char.mana", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXMANA, 0) >> 8);
++    IBLIS_TouchUiInt("char.stamina", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_STAMINA, 0) >> 8);
++    IBLIS_TouchUiInt("char.stamina", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXSTAMINA, 0) >> 8);
++    // hit recovery, run/walk, attack speed, cast rate, block rate, magic find, gold find, life and mana stolen
++    static const int kMore[9] = { 99, 96, 93, 105, 102, 80, 79, 60, 62 };
++    for (int i = 0; i < 9; ++i)
++        IBLIS_TouchUiInt("char.more", i, STATLIST_UnitGetStatValue(pPlayer, kMore[i], 0));
++}
+--- a/Source/D2Client/Unknown_004AA9C0.cpp
++++ b/Source/D2Client/Unknown_004AA9C0.cpp
+@@ -1366,3 +1366,70 @@
+     (const void*)"Unknown",
+     (const void*)"14"
+ }; // 0x00724BB0
++
++// Iblis Engine: the skill tree for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452): the
++// open page's skills with their place, level, icon and needs, the pages' names, the points left
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++extern "C" const char* IBLIS_ModClassArt(int nClass, const char* szWhat);
++extern "C" int IBLIS_DiabloBookShown();
++
++extern "C" void __cdecl SKILLTREE_IblisTouchUi()
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pPlayer || !GAME_GetUIVarState(4) || IBLIS_DiabloBookShown())
++        return;
++    const int nClass = pPlayer->dwClassId;
++    const int nPoints = STATLIST_GetUnitBaseStat(pPlayer, STAT_SKILLPTS, 0);
++    IBLIS_TouchUiInt("tree.page", 0, gnSkillPage);
++    IBLIS_TouchUiInt("tree.points", 0, nPoints);
++    // the pages' names, as SKILLTREE_DrawTexts has them: page 3 on top
++    static const short kNames[7][3][3] = {
++        { { 0x108C, 0x108D, 0x1086 }, { 0x108A, 0x108B, 0x1086 }, { 0x1088, 0x1089, 0x1086 } },
++        { { 0x109B, 0x1087, 0 }, { 0x109A, 0x1087, 0 }, { 0x1099, 0x1087, 0 } },
++        { { 0x1095, 0, 0 }, { 0x1093, 0x1094, 0x1087 }, { 0x1092, 0x1087, 0 } },
++        { { 0x1091, 0x1086, 0 }, { 0x1090, 0x108F, 0 }, { 0x108E, 0x108F, 0 } },
++        { { 0x1097, 0x1086, 0 }, { 0x1097, 0x1098, 0 }, { 0x1096, 0, 0 } },
++        { { 0x57ED, 0, 0 }, { 0x57EE, 0x57EF, 0 }, { 0x57F0, 0, 0 } },
++        { { 0x57F1, 0, 0 }, { 0x57F2, 0x57F3, 0 }, { 0x57F4, 0x57F5, 0 } }
++    };
++    static const int kTabY[3] = { 0x178, 0x10E, 0xA2 };
++    for (int nPage = 0; nPage < 3; ++nPage)
++    {
++        IBLIS_TouchUiInt("tree.taby", nPage, gnScreenHeight + gnPanelOffsetY - 480 + kTabY[nPage]);
++        for (int i = 0; nClass < 7 && i < 3; ++i)
++            if (kNames[nClass][nPage][i])
++                IBLIS_TouchUiText("tree.tab", nPage * 3 + i, D2LANG_GetStringFromTblIndex(kNames[nClass][nPage][i]));
++        const wchar_t* wszText = 0;
++        if (nClass >= 7 && IBLIS_ModStringByKey(IBLIS_ModClassSkillTab(nClass, nPage + 1), &wszText))
++            IBLIS_TouchUiText("tree.tab", nPage * 3, wszText);
++    }
++    IBLIS_TouchUiInt("tree.tabx", 0, gnScreenWidth - gnPanelOffsetX - 0x35);
++    int nCount = 0;
++    for (int i = 0; i < IBLIS_TreeSkillCount(nClass); ++i)
++    {
++        const int nSkillId = IBLIS_TreeSkillId(nClass, i);
++        D2SkillsTxt* pTxt = SKILLTREE_GetSkillsTxtRecord(nSkillId);
++        D2SkillDescTxt* pDesc = SKILLTREE_GetSkillDescRec(nSkillId);
++        if (!pTxt || !pDesc || pDesc->nSkillPage != gnSkillPage)
++            continue;
++        const int nBase = SKILLS_GetSkillLevel(pPlayer, SKILLS_GetSkillById(pPlayer, nSkillId, -1), 0);
++        IBLIS_TouchUiInt("tree.id", nCount, nSkillId);
++        IBLIS_TouchUiInt("tree.row", nCount, pDesc->nSkillRow);
++        IBLIS_TouchUiInt("tree.col", nCount, pDesc->nSkillColumn);
++        IBLIS_TouchUiInt("tree.icon", nCount, pDesc->nIconCel);
++        IBLIS_TouchUiInt("tree.base", nCount, nBase);
++        IBLIS_TouchUiInt("tree.bonus", nCount, SKILLS_GetBonusSkillLevelFromSkillId(pPlayer, nSkillId));
++        IBLIS_TouchUiInt("tree.max", nCount, SPELLSEL_GetSkillMaxLevel(nSkillId));
++        IBLIS_TouchUiInt("tree.passive", nCount, (pTxt->nFlags[0] & gdwBitMasks[4]) != 0);
++        // SKILLTREE_Refresh marks what can't be learnt now; without points it doesn't run, and nothing can be
++        IBLIS_TouchUiInt("tree.can", nCount, nPoints > 0 && gaSkillButtonState[i] != -1);
++        IBLIS_TouchUiInt("tree.x", nCount, SKILLTREE_GetSkillColumnX(pDesc->nSkillColumn) + 24);
++        IBLIS_TouchUiInt("tree.y", nCount, SKILLTREE_GetSkillRowY(pDesc->nSkillRow) - 24);
++        for (int r = 0; r < 3; ++r)
++            IBLIS_TouchUiInt("tree.req", nCount * 3 + r, pTxt->nReqSkill[r] > 0 ? pTxt->nReqSkill[r] : -1);
++        IBLIS_TouchUiText("tree.name", nCount, D2LANG_GetStringFromTblIndex(pDesc->wStrName));
++        ++nCount;
++    }
++    IBLIS_TouchUiInt("tree.count", 0, nCount);
++}
+--- a/Source/D2Client/Unknown_004BC1B0.cpp
++++ b/Source/D2Client/Unknown_004BC1B0.cpp
+@@ -234,27 +234,31 @@
+ }
+ 
+ // 0x004BE340
++// Iblis Engine (0452): read as the list box it is; D2TextPanelStrc has the 32-bit offsets, which counted no line here
+ int __fastcall PANEL_CountLinesInView(D2TextPanelStrc* pPanel)
+ {
+-    const int nLineCount = pPanel->nLineCount;
++    ListBoxImplementation* pList = (ListBoxImplementation*)pPanel;
++    const int nLineCount = pList->nEntryCount;
+     int nTotal = 0;
+     for (int i = 0; i < nLineCount; ++i)
+     {
+-        if (i >= pPanel->nFirstLine && i < nLineCount)
++        if (i >= pList->nTopIndex)
+         {
++            const Unicode* const aTexts[6] = { pList->aLines[i].wszText0, pList->aLines[i].wszText1, pList->aLines[i].wszText2,
++                                               pList->aLines[i].wszText3, pList->aLines[i].wszText4, pList->aLines[i].wszText5 };
+             for (int k = 0; k < 6; ++k)
+             {
+-                if (pPanel->pLines[i].wszText[k][0].wChar)
++                if (aTexts[k][0].wChar)
+                 {
+-                    nTotal += *(int*)pPanel->nLineStep;
++                    nTotal += pList->nScrollStep;
+                 }
+             }
+-            nTotal += *(int*)pPanel->nLineGap;
++            nTotal += pList->nArg10;
+         }
+ 
+-        if (nTotal > pPanel->nHeight - 20)
++        if (nTotal > pList->nRectHeight - 20)
+         {
+-            i -= pPanel->nFirstLine;
++            i -= pList->nTopIndex;
+             if (i < 1)
+             {
+                 i = 1;
+--- a/Source/D2Gfx/SRC/Window.cpp
++++ b/Source/D2Gfx/SRC/Window.cpp
+@@ -2057,7 +2057,9 @@
+     va_list va;
+ 
+     va_start(va, szFormat);
+-#ifdef __linux__   // Linux build: the va_list state as the interface's char* (docs/LINUX.md)
++#ifdef __aarch64__
++    return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)&va);
++#elif defined(__linux__)   // Linux build: the va_list state as the interface's char* (docs/LINUX.md)
+     return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)va);
+ #else
+     return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
+--- a/Source/D2Win/Src/D2WinFont.cpp
++++ b/Source/D2Win/Src/D2WinFont.cpp
+@@ -1457,8 +1457,12 @@
+ }
+ 
+ // 0x00503000
++extern "C" int IBLIS_TouchUiTooltip(const void* pText, int nColor);   // engine/platform/TouchUi.cpp
+ void __stdcall FONT_DrawQueuedFramedText()
+ {
++    // Iblis Engine (0452): the touch interface's screens show the text themselves, large, clear of the finger
++    if (IBLIS_TouchUiTooltip(gwszFramedText, gnFramedTextColor))
++        return;
+     const int nSavedFont = gnCurrentFont;
+     int nFont = gnCurrentFont;
+ 
+@@ -1579,3 +1583,9 @@
+ int gnFontMetric3 = 3; // 0x0072E008
+ 
+ extern "C" unsigned char gData_0072E00C[4] = { 0 }; // 0x0072E00C
++
++// Iblis Engine (0452): the folder of the language's fonts ("Latin\\"), for the touch interface's text
++extern "C" const char* IBLIS_TouchFontFolder()
++{
++    return gszFontLanguage;
++}
+--- a/Source/D2Win/Src/D2WinMain.cpp
++++ b/Source/D2Win/Src/D2WinMain.cpp
+@@ -936,9 +936,10 @@
+ }
+ 
+ // 0x004F97E0
++extern "C" int IBLIS_TouchEnabled();   // engine/platform/TouchControls.cpp
+ void __cdecl CURSOR_Draw()
+ {
+-    if (gpCursorCellFile && gbDrawCursor)
++    if (gpCursorCellFile && gbDrawCursor && !IBLIS_TouchEnabled())   // Iblis Engine (0452): a finger needs none
+     {
+         int nX = gtMousePosition.x;
+         int nY = gtMousePosition.y;
+--- a/Source/Fog/Src/ErrorManager.cpp
++++ b/Source/Fog/Src/ErrorManager.cpp
+@@ -3745,7 +3745,7 @@
+         // int: the index came out small or negative, and the large block was freed as a slot of the chunk (a stray
+         // bit cleared, or a read far outside it). Past the chunk is large, as 1.14d means.
+         const D2_INTPTR nOffset = (char*)*ppMemory - (char*)pBlock->pMemory;
+-        const int nIndex = nOffset >= (D2_INTPTR)pPool->nBlockSize * pPool->nBlocksPerChunk ? pPool->nBlocksPerChunk : (int)(nOffset / pPool->nBlockSize);
++        const int nIndex = (nOffset < 0 || nOffset >= (D2_INTPTR)pPool->nBlockSize * pPool->nBlocksPerChunk) ? pPool->nBlocksPerChunk : (int)(nOffset / pPool->nBlockSize);
+         if (nIndex >= pPool->nBlocksPerChunk)
+         {
+             ERRORMANAGER_PoolFreeLarge(pSystem, *ppMemory, szFile, nLine);
+--- a/Source/Fog/Src/System/system.cpp
++++ b/Source/Fog/Src/System/system.cpp
+@@ -113,11 +113,40 @@
+     }
+ }
+ #else
++#ifdef __aarch64__
++static volatile int gnIblisAtomic64Lock;
++static inline void IblisAtomic64Lock()
++{
++    while (__atomic_exchange_n(&gnIblisAtomic64Lock, 1, __ATOMIC_ACQUIRE))
++        __asm__ volatile("yield" ::: "memory");
++}
++static inline void IblisAtomic64Unlock()
++{
++    __atomic_store_n(&gnIblisAtomic64Lock, 0, __ATOMIC_RELEASE);
++}
++#endif
++
+ void __fastcall SYSTEM_AtomicStore64(void* pDest, const void* pSource)
+ {
+     __int64* pDest64 = static_cast<__int64*>(pDest);
+     const __int64* pSource64 = static_cast<const __int64*>(pSource);
+-#ifdef __linux__   // Linux build: Clang's _InterlockedExchange64 takes LP64's long (docs/LINUX.md)
++#ifdef __aarch64__
++    // ARM64 hardware-traps (SIGBUS BUS_ADRALN) on 64-bit atomic ops if pDest is only 4-byte aligned.
++    if ((((unsigned long)pDest) & 7u) == 0 && (((unsigned long)pSource) & 7u) == 0)
++    {
++        __atomic_store_n(pDest64, *pSource64, __ATOMIC_SEQ_CST);
++    }
++    else
++    {
++        unsigned int lo, hi;
++        __builtin_memcpy(&lo, pSource, 4);
++        __builtin_memcpy(&hi, (const char*)pSource + 4, 4);
++        IblisAtomic64Lock();
++        __builtin_memcpy(pDest, &lo, 4);
++        __builtin_memcpy((char*)pDest + 4, &hi, 4);
++        IblisAtomic64Unlock();
++    }
++#elif defined(__linux__)   // Linux build: Clang's _InterlockedExchange64 takes LP64's long (docs/LINUX.md)
+     __atomic_store_n(pDest64, *pSource64, __ATOMIC_SEQ_CST);
+ #else
+     _InterlockedExchange64(pDest64, *pSource64);
+@@ -149,7 +178,24 @@
+ {
+     __int64* pDest64 = static_cast<__int64*>(pDest);
+     __int64* pSource64 = static_cast<__int64*>(const_cast<void*>(pSource));
++#ifdef __aarch64__
++    if ((((unsigned long)pSource) & 7u) == 0 && (((unsigned long)pDest) & 7u) == 0)
++    {
++        *pDest64 = __atomic_load_n(pSource64, __ATOMIC_SEQ_CST);
++    }
++    else
++    {
++        unsigned int lo, hi;
++        IblisAtomic64Lock();
++        __builtin_memcpy(&lo, pSource, 4);
++        __builtin_memcpy(&hi, (const char*)pSource + 4, 4);
++        IblisAtomic64Unlock();
++        __builtin_memcpy(pDest, &lo, 4);
++        __builtin_memcpy((char*)pDest + 4, &hi, 4);
++    }
++#else
+     *pDest64 = _InterlockedCompareExchange64(pSource64, 0, 0);
++#endif
+ }
+ #endif
+ 
+--- a/Source/Storm/SOURCE/SERR.CPP
++++ b/Source/Storm/SOURCE/SERR.CPP
+@@ -489,7 +489,12 @@
+ int __cdecl SErrDisplayErrorFmt(int code, const char* file, int line, int recoverable, int exitCode, const char* format, ...)
+ {
+     char buffer[0x400];
+-#ifdef __linux__   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
++#ifdef __aarch64__
++    va_list args;
++    __builtin_va_start(args, format);
++    IblisCrt_vsprintf_ptr(buffer, format, &args);
++    __builtin_va_end(args);
++#elif defined(__linux__)   // Linux build: System V passes variadic arguments in registers (docs/LINUX.md)
+     va_list args;
+     __builtin_va_start(args, format);
+     vsprintf(buffer, format, (char*)args);
+@@ -560,7 +565,9 @@
+     char szText[0x400];
+     va_list args;
+     va_start(args, szFormat);
+-#ifdef __linux__   // Linux build: vsprintf takes the va_list state's pointer (docs/LINUX.md)
++#ifdef __aarch64__
++    IblisCrt_vsprintf_ptr(szText, szFormat, &args);
++#elif defined(__linux__)   // Linux build: vsprintf takes the va_list state's pointer (docs/LINUX.md)
+     vsprintf(szText, szFormat, (char*)args);
+ #else
+     vsprintf(szText, szFormat, args);

@@ -23,6 +23,7 @@
 
 extern "C" const char* IBLIS_CommandLine();
 extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer);
+extern "C" int IBLIS_TouchHidesCursor();
 
 namespace
 {
@@ -602,22 +603,23 @@ extern "C" int IBLIS_SDL_RestoreScene(int owner, unsigned char* pixels)
     return 1;
 }
 
-// Upload only the rows touched by the cursor (including a held item), with untouched pixels transparent.
-static void DrawCursorLayer()
+// Upload only the rows touched by the cursor (including a held item), with untouched pixels transparent; the rows, or
+// false when it touches none.
+static bool UploadCursorLayer(int* pTop, int* pEnd)
 {
     const int w = gnTextureWidth, h = gnTextureHeight;
     int top = 0, end = h;
     while (top < h && !std::memcmp(gpBackground + top*w, gpCursorFrame + top*w, w))
         ++top;
     if (top == h)
-        return;
+        return false;
     while (!std::memcmp(gpBackground + (end-1)*w, gpCursorFrame + (end-1)*w, w))
         --end;
     SDL_Rect rows = { 0, top, w, end - top };
     void* bits;
     int pitch;
     if (!SDL_LockTexture(gpCursor, &rows, &bits, &pitch))
-        return;
+        return false;
     std::uint32_t colors[256];
     std::memcpy(colors, gpCursorColors, sizeof(colors));
     for (int y = top; y < end; ++y)
@@ -630,8 +632,37 @@ static void DrawCursorLayer()
         }
     }
     SDL_UnlockTexture(gpCursor);
+    *pTop = top;
+    *pEnd = end;
+    return true;
+}
+
+static void DrawCursorLayer()
+{
+    const int w = gnTextureWidth, h = gnTextureHeight;
+    int top, end;
+    if (!UploadCursorLayer(&top, &end))
+        return;
     const SDL_FRect src = { 0, float(top), float(w), float(end-top) };
     const SDL_FRect dst = { gtFrameRect.x, gtFrameRect.y + gtFrameRect.h*top/h, gtFrameRect.w, gtFrameRect.h*(end-top)/h };
+    SDL_SetTextureScaleMode(gpCursor, SDL_SCALEMODE_NEAREST);
+    SDL_RenderTexture(gpRenderer, gpCursor, &src, &dst);
+}
+
+// The touch interface's screens (TouchUi.cpp): the game's frame, without its cursor, and the item the cursor holds,
+// drawn fScale times its size about a point of the screen
+extern "C" SDL_Texture* IBLIS_SDL_FrameTexture()
+{
+    return gpHud ? gpHud : gpScene;
+}
+
+extern "C" void IBLIS_SDL_DrawHeldItem(int nX, int nY, float fScreenX, float fScreenY, float fScale)
+{
+    int top, end;
+    if (!gnCursorOwner || !UploadCursorLayer(&top, &end))
+        return;
+    const SDL_FRect src = { float(nX - 60), float(top), 120, float(end - top) };
+    const SDL_FRect dst = { fScreenX - 60 * fScale, fScreenY + (top - nY) * fScale, 120 * fScale, (end - top) * fScale };
     SDL_SetTextureScaleMode(gpCursor, SDL_SCALEMODE_NEAREST);
     SDL_RenderTexture(gpRenderer, gpCursor, &src, &dst);
 }
@@ -643,11 +674,11 @@ extern "C" void IBLIS_SDL_PresentScene()
     SDL_RenderTexture(gpRenderer, gpScene, nullptr, &gtSceneRect);
     if (gpHud)
         SDL_RenderTexture(gpRenderer, gpHud, nullptr, &gtFrameRect);
-    if (gnCursorOwner)
+    if (gnCursorOwner && !IBLIS_TouchHidesCursor())
         DrawCursorLayer();
     IBLIS_TouchRender(gpRenderer);
     SDL_RenderPresent(gpRenderer);
-#ifndef __ANDROID__
+#ifndef __linux__   // the Linux and Android window layer (win32/window.cpp) takes its input from this queue
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 #endif
 }

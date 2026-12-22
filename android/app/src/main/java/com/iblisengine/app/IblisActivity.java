@@ -1,5 +1,6 @@
 package com.iblisengine.app;
 
+import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -41,6 +42,12 @@ public class IblisActivity extends SDLActivity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             );
         }
+    }
+
+    // SDL would let its resizable window follow the phone into portrait, over the manifest's landscape
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override

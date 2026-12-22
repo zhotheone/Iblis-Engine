@@ -5,7 +5,8 @@
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Mods.cpp)
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/VideoOptions.cpp)
 # Controller play (docs/CONTROLLER.md): the gamepad, read through SDL 3, for engine/patches/0125-controller.patch.
-target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Gamepad.cpp ${CMAKE_SOURCE_DIR}/engine/platform/TouchControls.cpp)
+target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Gamepad.cpp ${CMAKE_SOURCE_DIR}/engine/platform/TouchControls.cpp
+    ${CMAKE_SOURCE_DIR}/engine/platform/TouchUi.cpp ${CMAKE_SOURCE_DIR}/engine/platform/TouchScript.cpp)
 # Crossroads in the game (docs/CROSSROADS.md, C5): the server list, the status queries, the rename.
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/CrossroadsClient.cpp)
 # Crossroads' game server (C8): the game's -server module (engine/patches/0104-game-server.patch).
