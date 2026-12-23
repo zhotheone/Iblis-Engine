@@ -1,0 +1,67 @@
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -3422,6 +3422,14 @@
+ 
+ extern "C" int IBLIS_ModRotw();   // engine/platform/Mods.cpp
+ 
++// Iblis (RotW): whether a hireling follows D2R's rules (engine/patches/0206), which read its attack from monstats aip2
++// (a skill slot) or aip3 (a mode). 1.14d's monstats.txt has 0 in both, and mode 0 is death: with a mod that has d2rMode
++// "rotw" over 1.14d's table a hireling fell dead at his first attack, so there he keeps 1.14d's rules (engine/patches/0411).
++int __fastcall AITHINK_IblisRotwHireling(D2MonStatsTxt* pMonStatsTxt, int nDifficulty)
++{
++    return IBLIS_ModRotw() && pMonStatsTxt && (pMonStatsTxt->wAiParam[1][nDifficulty] || pMonStatsTxt->wAiParam[2][nDifficulty]);
++}
++
+ // 0x005E4D30
+ void __fastcall AITHINK_SelectHirelingAction(D2GameStrc* pGame, D2UnitStrc* pUnit, int nMonsterId, int nHirelingId, D2UnitStrc* pTarget, D2SeedStrc* pSeed)
+ {
+@@ -3518,7 +3526,7 @@
+         }
+     }
+ 
+-    if (IBLIS_ModRotw())
++    if (AITHINK_IblisRotwHireling(pMonStatsTxtRecord, pGame->nDifficulty))
+     {
+         // Iblis (RotW): D2R's basic attack comes from monstats: aip1 range type (1 ranged skips the melee check),
+         // aip2 the monstats skill slot to use (1-based), else aip3 the mode to attack in.
+@@ -3578,8 +3586,9 @@
+     D2AiControlStrc* pAiControl = pAiTickParam->pAiControl;
+     int nChance;
+     // Iblis (RotW): D2R tests aip1 (range type) for melee instead of the class: melee (2) always acts at 98%.
+-    const int bRotwMelee = IBLIS_ModRotw() && pMonStatsTxt->wAiParam[0][pGame->nDifficulty] == 2;
+-    if (IBLIS_ModRotw() ? bRotwMelee : (nMonsterId == MONSTER_ACT2HIRE || nMonsterId > 559 && nMonsterId <= 561))
++    const int bRotw = AITHINK_IblisRotwHireling(pMonStatsTxt, pGame->nDifficulty);
++    const int bRotwMelee = bRotw && pMonStatsTxt->wAiParam[0][pGame->nDifficulty] == 2;
++    if (bRotw ? bRotwMelee : (nMonsterId == MONSTER_ACT2HIRE || nMonsterId > 559 && nMonsterId <= 561))
+         nChance = 98;
+     else
+     {
+@@ -3603,7 +3612,7 @@
+     }
+     else
+         pAiControl->dwAiParam[0] += 10;
+-    if (IBLIS_ModRotw() ? !bRotwMelee : !pMonStatsTxt->wAiParam[0][pGame->nDifficulty])
++    if (bRotw ? !bRotwMelee : !pMonStatsTxt->wAiParam[0][pGame->nDifficulty])
+     {
+         if (nDistance < 4 && (int)(RollSeed(pSeed) % 100) < 50)
+         {
+--- a/Source/D2Game/SKILLS/SkillDruid.cpp
++++ b/Source/D2Game/SKILLS/SkillDruid.cpp
+@@ -2099,7 +2099,7 @@
+ 
+ 
+ // 0x005E52D0
+-extern "C" int IBLIS_ModRotw();   // engine/platform/Mods.cpp
++int __fastcall AITHINK_IblisRotwHireling(D2MonStatsTxt* pMonStatsTxt, int nDifficulty);   // Ai/AiThink4.cpp (0411)
+ 
+ void __fastcall AITHINK_Fn061_Hireable(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pTick)
+ {
+@@ -2190,7 +2190,7 @@
+     default: bRanged = 1; break;
+     }
+     // Iblis (RotW): D2R's Hireable reads monstats aip1 as the range type (1 ranged, 2 melee, 3 hybrid), not the class.
+-    if (IBLIS_ModRotw() && pTick->pMonstatsTxt)
++    if (AITHINK_IblisRotwHireling(pTick->pMonstatsTxt, pGame->nDifficulty))
+     {
+         bRanged = pTick->pMonstatsTxt->wAiParam[0][pGame->nDifficulty] != 2;
+     }

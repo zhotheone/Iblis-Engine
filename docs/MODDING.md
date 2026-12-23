@@ -136,6 +136,12 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   profile that has it wins.
 - `charmInventory` (true or false) gives charms an inventory tab of their own (see "Charm inventory" under "Saves per
   profile").
+- `mercenaryGear` (true or false) lets mercenaries wear gloves, boots and a belt (see "Mercenary gear" under "Saves per
+  profile").
+- `damageNumbers` (true or false) shows the life monsters lose as numbers that rise over them, in single player
+  (engine/patches/0455-damage-numbers.patch; `Mods/damage-numbers` has it). White is physical, red fire, blue cold, yellow
+  lightning, orange magic and green poison: the colour is the hit's largest part. Poison and burning add up in one number
+  for a second. Damage to the player, his pets and his mercenary isn't shown.
 - `showLevelInfo` (true or false) enables item levels in tooltips and adds the area level and loaded mod count
   under the automap version. Chronicle enables it. The launch flag `-levelinfo` works with any profile or none.
   The area level comes from the current difficulty and Classic or Expansion column of levels.txt. Terror Zone
@@ -1263,7 +1269,8 @@ them to the game's file when it loads; without them a new character folder's ani
 
 ## Saves per profile
 
-- Each profile saves in `Profiles\<profile>\` inside 1.14d's save folder (`Saved Games\Diablo II\` by default), so
+- Each profile saves in `Profiles\<profile>\` inside 1.14d's save folder (`Saved Games\Diablo II\` by default, `Save\` beside the game in
+  [portable play](ENGINE_SETTINGS.md#portable-play)), so
   saves stay in the player's own folder rather than next to the exe, which may not be writable. Vanilla (no profile)
   keeps 1.14d's save folder and writes `.d2s` files byte for byte as 1.14d does.
 - A modded character records the profile's mods and their versions in `<name>.mods` beside its `.d2s`, which stays
@@ -1320,8 +1327,10 @@ left out so a mod's update keeps the stash. Its files are in `Stash <id>\` besid
 loaded (above); played on, it uses the stash of the load order it's in now, and since every load order of a profile
 numbers the rows its mods add the same way ("Row numbers"), that stash's items read as its own do. The stash from
 before 0416 (beside the profile's saves) became the stash of the first load order to open it. A mod whose folder
-holds only its `manifest.json` (such as `Mods/charm-inventory`) adds no items, so it doesn't count (0451): adding or
+holds only its `manifest.json` (such as `Mods/projectd2`) adds no items, so it doesn't count (0451): adding or
 removing one keeps the stash. A stash kept under the whole list's id moves to the new place if that has none.
+So does one kept under a mod's former id: `holy-grail` is now `d2resurrected` and `charm-inventory` is `projectd2`, and
+profiles and characters' `.mods` files that name the old ids load the new ones (`kRenamedMods` in Mods.cpp).
 
 - The stash's grid holds the page shown, as PlugY does: a switch takes the grid's items out into the page left and
   puts the new page's items in (D2Game PLAYER/PlrSave.cpp, `IBLIS_StashSelectTab`). An item on the cursor stays there,
@@ -1356,7 +1365,7 @@ removing one keeps the stash. A stash kept under the whole list's id moves to th
 ### Charm inventory
 
 With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
-Charms (engine/patches/0448-charm-inventory.patch; `Mods/charm-inventory` does only this). The Charms tab is a second
+Charms (engine/patches/0448-charm-inventory.patch; `Mods/projectd2` has it). The Charms tab is a second
 grid of the same size (10x4 with 1.14d's inventory.txt) that takes charms alone, and charms work only from there: one in
 the Items tab, the stash or the cube does nothing.
 
@@ -1369,6 +1378,56 @@ the Items tab, the stash or the cube does nothing.
 - 1.14d itself doesn't know the page: turn the mod off and save once before taking such a character to it.
 - The tabs' names are the strings `CharmTabItems` and `CharmTabCharms`, "Items" and "Charms" without them.
 
+### Maps
+
+A mod's `maps` gives the game items that open a level of their own, made dense and dangerous by what the item rolled
+(engine/patches/0454-maps.patch; `Mods/d2resurrected` has ten). Hell and the Expansion only.
+
+```json
+"maps": { "treasureClass": "Maps 1", "chance": [15, 100, 60, 800], "atlasBonus": 5,
+          "list": [ { "item": "ma1", "levels": ["Map Restless Crypt 1", "Map Restless Crypt 2"], "boss": "Gravewarden Morvane" } ] }
+```
+
+- **The item** (`item`) is a misc.txt row with `pSpell` 16. Right-clicked in Hell, in its levels' act, it opens a red
+  portal to one of `levels` not opened yet in this game and is used up; else the player reads why (the mod's strings
+  `MapOnlyHell`, `MapOtherAct`, `MapAllOpen`) and keeps it. At most 32 maps.
+- **The levels** are copies of a level: rows of `levels.txt`, with a row each in `lvlmaze.txt` (whose `Level` may be the
+  level's `Name`) or `lvlprest.txt`. A character's own game keeps its seed, so a copy has the same layout each time.
+  Give each a `Layer` from 100 up: 1.14d uses all of 0 to 99, and those from 100 are kept in a second automap file
+  (`.mb0` beside `.ma0`). Keep x + y under 8191 tiles, or the automap halts.
+- **Outdoor levels** (`DrlgType` 3, no row in `lvlmaze.txt` or `lvlprest.txt`) are laid out as one of 1.14d's own by
+  `LevelType`: 2 as the Moo Moo Farm, 16 as the Canyon of the Magi, 27 as the Outer Steppes. Take the size and the
+  `Sub...` columns from that level (39, 134, 104). Other level types have no outdoor layout for a mod's level.
+- **Resistances**: no monster in an open map has a resistance over 75 of its own, so none is immune, whatever its kind,
+  its unique mods or the map's rolls give it.
+- **The boss** (`boss`) is a superuniques.txt row. It comes in the room farthest from the portal, or in another when
+  that one has no place for it. The rooms made with the portal, where the players arrive, stay without monsters.
+- **What an item can roll**, by the itemstatcost.txt stats the mod adds: `map_density`, `map_life`, `map_damage` (percent
+  more monsters, and life and damage for each), `map_resist` (taken off the players' resistances), `map_rarity` (magic
+  find there), `map_quantity` (the chance that a monster drops twice), and `map_umod<N>`, which gives every monster
+  monumod.txt's mod N.
+- **Where they come from**: any monster killed in Hell drops from `treasureClass` with the `chance` of its kind, in ten
+  thousandths: normal, champion, unique and minion, superunique.
+- **The atlas**: the first time a character kills a map's boss, it is marked for good, and each mark adds `atlasBonus`
+  percent to the chance of a map and to magic find in maps. It is kept in the mod's state file beside the save.
+- **The Maps tab**: with `sharedStashPages` too, the stash has one more shared page, for maps alone, as its last tab
+  (string `maps`, `MapsStashOnlyMaps`). It is the shared file's page after the others, so an older file's pages stay
+  as they are.
+
+A cubemain.txt output `corrupt` changes a finished item once and for all: `mod 1` is always given, then one of `mod 2`
+to `mod 5` by its chance in a hundred, or the item turns into a rare of its base (`lvl`, the chance), or nothing more
+happens. An item with the stat `item_corrupted` is refused by the cube afterwards.
+
+### Mercenary gear
+
+With a mod's `mercenaryGear` in a single-player Expansion game, a mercenary wears gloves, boots and a belt as well
+(engine/patches/0453-portable-and-mercenary-gear.patch; `Mods/projectd2` has it). Their places are in the strip under
+his statistics; a mod whose inventory.txt gives the hireling's record its own places for them keeps those. The items
+need his level, strength and dexterity as his other gear does, and are saved with him in the `.d2s` as that is.
+
+- With the mod off, or in a TCP/IP game, the three places aren't shown and take nothing. What he wears there stays on
+  him, works and is saved; to take it off, turn the mod on again.
+
 ### Advanced stash
 
 With a mod's `advancedStash` beside `sharedStashPages`, in the same games as the shared stash, the tab bar has D2R's
@@ -1376,7 +1435,7 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **The pages:** each of the last three is a panel of slots, and each slot keeps one item kind (by its code) and a
   count, up to the manifest's `limit`. Its item is drawn in it, faded when there are none, with the count in its
   corner. The slot under the mouse shows the item's name and count, and "Click: take one, Shift-click: take all" when
-  it holds some (the string `StashSlotHint`).
+  it holds some, with "Ctrl+Shift: to the cube" for a player who has one (the string `StashSlotHint`).
 - **Shared, as D2R's:** every character of the profile sees the same counts. Softcore characters' are in
   `AdvancedStashSoftCoreV2.d2i` and hardcore ones' in `AdvancedStashHardCoreV2.d2i`, beside the saves. The file is
   "IBAS", the number of entries, then each entry's item code and count, four bytes each. Entries no slot keeps (a
@@ -1391,7 +1450,15 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Shortcuts (0447)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
   one. Shift-click to deposit every matching item from the backpack up to the slot limit. The slot is
   chosen by item code. Click or Ctrl-click a slot to withdraw one. Shift-click withdraws as many as fit.
-  The cube, belt and equipped items stay untouched. Shift takes priority when both keys are down.
+  The belt and equipped items stay untouched.
+- **On Personal and Shared too (0451):** Ctrl-click a gem, material or rune in the backpack puts one in its slot
+  without turning to its tab; Shift-click puts in every matching one. Shift-click on one lying on the stash page does
+  the same for that page. With the slot full, the item goes to the page as any other. Other items keep Ctrl-click's
+  move between backpack and page.
+- **The Horadric Cube (0451):** with the stash open, Ctrl+Shift-click an item in the backpack or on the page puts it
+  in the cube, and Ctrl+Shift-click a slot withdraws one into it. Ctrl-click an item in the cube's grid takes it out
+  to the backpack. With the cube's own window open, Ctrl-click moves items both ways. The cube refuses what doesn't
+  fit, and itself.
 - **Saving:** each transfer saves the counts and the character once.
 - **Messages:** message 0x4F uses 0x65 for cursor deposits, 0x66 and 0x67 for one or all (item ID),
   and 0x63 for withdrawals (slot in the low word, high word 1 for a stack). 0x62 belongs to ground drops. The
@@ -1450,23 +1517,31 @@ In chat:
 The Linux build has no clipboard: there, the code goes into `LootFilter.json` by hand.
 
 The loot filter screen (engine/patches/0217): L opens it, when the player has bound nothing to L. Escape, L or its
-X closes it.
-- **Profiles:** New, Delete (twice) and Off. A click selects a profile, and the profile in use is the one edited.
-  A new profile is "Profile N"; `/lootfilter rename <name>` renames the selected one.
-- **Rules:** enabled or not, Show or Hide, in order (New, Delete, Up, Down). A new rule is "Rule N".
-- **The chosen rule's tests:** rarity with ethereal/socketed, quality, the equipment and the other items'
-  categories, and gold piles (-1000 to +1000 steps).
-- **Items** (engine/patches/0233): the search box under the tests. Typing lists the base items whose name holds the text
-  (up to 14, over the categories); a click names or un-names the item in the rule, by code: D2R's `equipmentItemCode`
-  for an item of an equipment category, `itemCode` for another. Keys go to the box as on the Chronicle's. The mouse over
-  a listed item shows its inventory picture (engine/patches/0237).
+X closes it. Since 0445:
+- **Profile bar:** the arrows go through the profiles, and the one shown is in use and edited. A click on its name
+  renames it. New, Delete (twice), Presets and Off.
+- **Rules, at the left:** in use or not, Show or Hide, each in the color it gives. New, Copy, Delete (twice), Up, Down.
+- **The chosen rule:** its name (a text box), rarity, normal/exceptional/elite, ethereal/socketed, and gold piles above
+  or below an amount that is typed in.
+- **Items:** the categories, each with how many of its base items the rule has. A click on a name lists its base items,
+  with their exceptional and elite versions beside them; a check box takes a whole category or one item (an Aegis and
+  no other shield). Taking one item out of a category that was checked whole keeps the others, by code. The search box
+  finds a base item by name. In the profile code these are D2R's `equipmentCategory`, `itemCategory`,
+  `equipmentItemCode` and `itemCode`.
+- **How a Show rule's items look:** a color of the game's font, a sound as they drop, and a text for the label, where
+  `%name%` stands for the item's own name. Each is taken from the first rule in the list that fits the item and sets it. They are
+  the engine's own keys in the profile code (`iblisColor` 0 to 12, `iblisSound`, `iblisName`); whether D2R takes a code
+  that has them was not tried.
+- **Your own sounds:** `.wav` files in a `LootSounds` folder beside the game (up to 64, names up to 48 characters)
+  are offered after the game's. They are read when the game starts. 16-bit PCM, 22050 Hz, mono is what the game's own are.
 - **Saving:** each edit saves at once, in D2R's profile code.
 
 ### D2:R (Resurrection) mod (formerly Chronicle)
 
-Copy `Mods/holy-grail` next to the other mods in your game folder and enable it in a profile.
-The displayed name is **D2:R (Resurrection)**. The folder ID (`holy-grail`) and `chronicle.holyGrail` setting keep
-existing profiles, shared stashes and `Chronicle.json` progress working. Use an x64 engine with patches through 0451.
+Copy `Mods/d2resurrected` next to the other mods in your game folder and enable it in a profile.
+The displayed name is **D2:R (Resurrection)**. Its folder and id were `holy-grail` before: existing
+profiles, shared stashes and `Chronicle.json` progress keep working ("Shared stash"), but remove the old folder. The
+setting is still `chronicle.holyGrail`. Use an x64 engine with patches through 0453.
 
 - **D2:R gameplay & conveniences:** enables `d2rMode: "rotw"`, offline **Terror Zones** (`terrorZones: true` with
   `data/hd/global/excel/desecratedzones.json` and 5 **Worldstone Shards** `ws1`-`ws5` for Acts I-V), **Sunder Charms**
@@ -1492,7 +1567,7 @@ existing profiles, shared stashes and `Chronicle.json` progress working. Use an 
 - **Items** counts one per base code across qualities. It covers spawnable and quest rows plus special
   items such as keys, organs, essences and rejuvenation potions. The Legacy category lists the other base rows
   separately so they do not block completion. Random affix combinations share a base.
-  Each tab uses the Chronicle's 1,024-entry limit.
+  Each tab uses the Chronicle's 2,048-entry limit.
 - **Sources** show an example from the expansion act bosses' ordinary treasure classes at a sufficient
   level, vendor availability, quest guidance or a cube recipe. The boss search checks Normal through Hell.
   These are leads, not drop probabilities. Scripted sources assume stock rules. Custom tables, event conditions
@@ -1502,6 +1577,22 @@ existing profiles, shared stashes and `Chronicle.json` progress working. Use an 
   gear, belt and loaded stash, including starter gear and trades. Unidentified items count toward their
   base only. Items disposed of before a scan can be missed. Open each character to register existing gear.
   Previously discarded items cannot be recovered from a save. No changes to drop rates or character format.
+- **Playtime** (0449) shows at the screen's top left and in `/chronicle`: the time in games of all the profile's
+  characters, counted from the first start with this patch. Loading and time away from the window don't count.
+- **Bestiary** (0449) lists every super unique, boss and other monster with treasure, with its kills (champions and
+  uniques apart). A kill by the player, a hireling or a summon counts, and a party member's kill too, in any area.
+  Earlier kills are not in the saves, so all counts start at 0. A click on a monster opens its **loot table**: each base
+  item (in any quality), unique and set item with the chance that one kill drops at least one, for the difficulty
+  picked under the search box, and for a champion, a unique or a boss's quest drop where that differs. Back or Escape
+  returns. **Remaining** leaves the items not collected yet.
+  - The chances are worked out from the profile's own tables as the drop is rolled: NoDrop for the players setting, the
+    character's magic find, the classes' quality bonuses and the limit of six items (`IBLIS_LootTable`, D2Game
+    ITEMS/Items.cpp; `tests/bestiary_test.cpp` compares it with rolled drops).
+  - The level is the monster's own from `monstats.txt`. In Nightmare and Hell an ordinary monster takes its area's level
+    in the game, so a high area can drop more than its table shows. Terror Zone treasure and a unique that already
+    dropped in the game are not taken into account. The Pandemonium bosses' event drops are not listed.
+  - Kills and playtime are in `Bestiary.json` beside `Chronicle.json`, by row of `monstats.txt` and `superuniques.txt`,
+    written every 30 seconds and on leaving a game.
 
 ### Chronicle
 

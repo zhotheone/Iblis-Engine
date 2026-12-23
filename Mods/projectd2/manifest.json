@@ -1,0 +1,11 @@
+{
+  "id": "projectd2",
+  "name": "Project D2",
+  "version": "1.1.0",
+  "engine": ">=0.1 <0.2",
+  "kind": "gameplay",
+  "author": "Iblis Engine",
+  "description": "Charms get a 10x4 inventory tab of their own and no longer take room from your items. They work from the Charms tab only. Mercenaries wear gloves, boots and belts too. Single player.",
+  "charmInventory": true,
+  "mercenaryGear": true
+}

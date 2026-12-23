@@ -24,6 +24,19 @@
 extern "C" const char* IBLIS_CommandLine();
 extern "C" void IBLIS_TouchRender(SDL_Renderer* pRenderer);
 extern "C" int IBLIS_TouchHidesCursor();
+// The look chosen in Video Options (Looks.cpp)
+extern "C" void IBLIS_LookColors(std::uint32_t* pColors, int nCount);
+extern "C" void IBLIS_LookDraw(SDL_Renderer* pRenderer, SDL_Texture* pScene, const SDL_FRect* pRect);
+extern "C" void IBLIS_LookClose();
+// The Ctrl+O screen's effects (Effects.cpp) and the text and cursor at the screen's resolution (HdText.cpp)
+extern "C" int IBLIS_FxUpscale(SDL_Renderer* pRenderer, SDL_Texture* pScene, const SDL_FRect* pRect);
+extern "C" void IBLIS_FxBegin(SDL_Renderer* pRenderer);
+extern "C" void IBLIS_FxEnd(SDL_Renderer* pRenderer);
+extern "C" void IBLIS_FxClose();
+extern "C" const unsigned char* IBLIS_HdTextTake(const unsigned char* pPixels, int nWidth, int nHeight, const std::uint32_t* pColors, float fScale);
+extern "C" void IBLIS_HdTextDraw(SDL_Renderer* pRenderer, const SDL_FRect* pFrame, int nWidth, const std::uint32_t* pColors);
+extern "C" int IBLIS_HdCursorDraw(SDL_Renderer* pRenderer, const SDL_FRect* pFrame, int nFrameWidth, const std::uint32_t* pPixels, int nX, int nY, int nWidth, int nHeight);
+extern "C" void IBLIS_HdTextClose();
 
 namespace
 {
@@ -129,6 +142,7 @@ void PlaceFrame(int nWidth, int nHeight)
 SDL_Texture* gpScene;
 SDL_Texture* gpHud;
 SDL_FRect gtSceneRect;
+std::uint32_t gaFrameColors[256];   // the last frame's, with the look on them
 SDL_Texture* gpCursor;
 unsigned char* gpBackground;
 const unsigned char* gpCursorFrame;
@@ -217,12 +231,21 @@ extern "C" int IBLIS_SDL_Open(void* hWnd, int nWidth, int nHeight)
 #else
     SDL_PropertiesID nProps = SDL_CreateProperties();
     SDL_SetPointerProperty(nProps, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, hWnd);
+    // SDL can't make a window that isn't its own fit for OpenGL later
+    SDL_SetBooleanProperty(nProps, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true);
     gpWindow = SDL_CreateWindowWithProperties(nProps);
     SDL_DestroyProperties(nProps);
 #endif
     if (!gpWindow)
         return 0;
-    gpRenderer = SDL_CreateRenderer(gpWindow, nullptr);
+    // OpenGL, which the effects' shaders need (Effects.cpp), unless SDL_RENDER_DRIVER names another; else SDL's choice
+    const char* szDriver = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
+#ifndef __ANDROID__
+    if (!szDriver || !*szDriver)
+        gpRenderer = SDL_CreateRenderer(gpWindow, "opengl");
+#endif
+    if (!gpRenderer)
+        gpRenderer = SDL_CreateRenderer(gpWindow, nullptr);
     if (!gpRenderer || !MakeTexture(nWidth, nHeight))
         return 0;
     SDL_SetRenderDrawColor(gpRenderer, 0, 0, 0, 255);
@@ -542,6 +565,7 @@ static void D1Colours(std::uint32_t* pD1)
     }
     for (int c = 0; c < 256; ++c)
         pD1[c] = 0xFF000000u | (aRgb[3 * c] << 16) | (aRgb[3 * c + 1] << 8) | aRgb[3 * c + 2];
+    IBLIS_LookColors(pD1, 256);
 }
 
 // A frame's palette indexes as colours into a locked texture: where the palette layer covers it (IBLIS_D1Begin, the
@@ -622,6 +646,7 @@ static bool UploadCursorLayer(int* pTop, int* pEnd)
         return false;
     std::uint32_t colors[256];
     std::memcpy(colors, gpCursorColors, sizeof(colors));
+    IBLIS_LookColors(colors, 256);
     for (int y = top; y < end; ++y)
     {
         auto* dst = reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(bits) + (y-top)*pitch);
@@ -637,10 +662,47 @@ static bool UploadCursorLayer(int* pTop, int* pEnd)
     return true;
 }
 
+// The cursor at the screen's resolution, from the pixels it changed (Effects' "HD cursor").
+static bool DrawHdCursor()
+{
+    const int w = gnTextureWidth, h = gnTextureHeight;
+    int left = w, top = h, right = 0, bottom = 0;
+    for (int y = 0; y < h; ++y)
+    {
+        const unsigned char* a = gpBackground + y*w;
+        const unsigned char* b = gpCursorFrame + y*w;
+        if (!std::memcmp(a, b, w))
+            continue;
+        int first = 0, last = w - 1;
+        while (a[first] == b[first])
+            ++first;
+        while (a[last] == b[last])
+            --last;
+        left = first < left ? first : left;
+        right = last + 1 > right ? last + 1 : right;
+        top = y < top ? y : top;
+        bottom = y + 1;
+    }
+    if (left >= right)
+        return true;
+    std::uint32_t colors[256];
+    std::memcpy(colors, gpCursorColors, sizeof(colors));
+    IBLIS_LookColors(colors, 256);
+    static std::vector<std::uint32_t> pixels;
+    pixels.assign(static_cast<size_t>(right - left) * (bottom - top), 0);
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x)
+            if (gpCursorFrame[y*w + x] != gpBackground[y*w + x])
+                pixels[(y - top) * (right - left) + x - left] = colors[gpCursorFrame[y*w + x]] | 0xFF000000u;
+    return IBLIS_HdCursorDraw(gpRenderer, &gtFrameRect, w, pixels.data(), left, top, right - left, bottom - top) != 0;
+}
+
 static void DrawCursorLayer()
 {
     const int w = gnTextureWidth, h = gnTextureHeight;
     int top, end;
+    if (DrawHdCursor())
+        return;
     if (!UploadCursorLayer(&top, &end))
         return;
     const SDL_FRect src = { 0, float(top), float(w), float(end-top) };
@@ -671,9 +733,14 @@ extern "C" void IBLIS_SDL_PresentScene()
 {
     SDL_SetRenderDrawColor(gpRenderer, 0, 0, 0, 255);
     SDL_RenderClear(gpRenderer);
-    SDL_RenderTexture(gpRenderer, gpScene, nullptr, &gtSceneRect);
+    IBLIS_FxBegin(gpRenderer);
+    if (!IBLIS_FxUpscale(gpRenderer, gpScene, &gtSceneRect))
+        SDL_RenderTexture(gpRenderer, gpScene, nullptr, &gtSceneRect);
+    IBLIS_LookDraw(gpRenderer, gpScene, &gtSceneRect);
     if (gpHud)
         SDL_RenderTexture(gpRenderer, gpHud, nullptr, &gtFrameRect);
+    IBLIS_FxEnd(gpRenderer);
+    IBLIS_HdTextDraw(gpRenderer, &gtFrameRect, gnTextureWidth, gaFrameColors);
     if (gnCursorOwner && !IBLIS_TouchHidesCursor())
         DrawCursorLayer();
     IBLIS_TouchRender(gpRenderer);
@@ -696,6 +763,10 @@ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int 
         pPixels = gpBackground;
     std::uint32_t aColors[256];
     std::memcpy(aColors, pColors, sizeof(aColors));
+    IBLIS_LookColors(aColors, 256);
+    std::memcpy(gaFrameColors, aColors, sizeof(aColors));
+    PlaceFrame(nWidth, nHeight);
+    pPixels = IBLIS_HdTextTake(pPixels, nWidth, nHeight, aColors, gtFrameRect.w / nWidth);
     void* pBits;
     int nPitch;
     if (!SDL_LockTexture(gpTexture, nullptr, &pBits, &nPitch))
@@ -703,7 +774,6 @@ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int 
     WriteFrame(pPixels, nWidth, nHeight, aColors, pBits, nPitch);
     SDL_UnlockTexture(gpTexture);
 
-    PlaceFrame(nWidth, nHeight);
     gpScene = gpTexture;
     gpHud = nullptr;
     gtSceneRect = gtFrameRect;
@@ -751,6 +821,10 @@ extern "C" void IBLIS_SDL_PresentLayers(const unsigned char* pWorld, int nWorldW
 
     std::uint32_t aColors[256];
     std::memcpy(aColors, pColors, sizeof(aColors));
+    IBLIS_LookColors(aColors, 256);
+    std::memcpy(gaFrameColors, aColors, sizeof(aColors));
+    PlaceFrame(nWidth, nHeight);
+    pHud = IBLIS_HdTextTake(pHud, nWidth, nHeight, aColors, gtFrameRect.w / nWidth);
     void* pBits;
     int nPitch;
     if (!SDL_LockTexture(spWorld, nullptr, &pBits, &nPitch))
@@ -771,7 +845,6 @@ extern "C" void IBLIS_SDL_PresentLayers(const unsigned char* pWorld, int nWorldW
     }
     SDL_UnlockTexture(spHud);
 
-    PlaceFrame(nWidth, nHeight);
     SDL_SetTextureScaleMode(spHud, gtFrameRect.w == nWidth ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_PIXELART);
     // The world centred on the HUD's rectangle, one HUD pixel covering nNum / nDen world pixels as in the game
     // (IblisResolution.h's IBLIS_HudLayerScale): it fills the screen, and the HUD fits in it (by its width on a 5:4
@@ -871,6 +944,9 @@ extern "C" void IBLIS_SDL_Close()
     ResetScene();
     if (gpTexture)
         SDL_DestroyTexture(gpTexture);
+    IBLIS_LookClose();
+    IBLIS_FxClose();
+    IBLIS_HdTextClose();
     if (gpRenderer)
         SDL_DestroyRenderer(gpRenderer);
 #ifndef __linux__   // on Linux the window is the game's, and goes with DestroyWindow

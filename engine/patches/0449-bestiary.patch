@@ -1,0 +1,1128 @@
+--- a/Source/D2Client/UI/chat.cpp
++++ b/Source/D2Client/UI/chat.cpp
+@@ -1596,6 +1596,9 @@
+ extern "C" int IBLIS_ModChronicleExcluded(int nType, const char* szName);
+ extern "C" int IBLIS_ChronicleFound(int nType);
+ extern "C" int IBLIS_ChronicleRecent(int nIndex, char* szOut, int nOut);
++extern "C" int IBLIS_HolyGrail();
++extern "C" int IBLIS_BestiaryPlayed(unsigned int nMilliseconds);
++extern "C" int IBLIS_BestiaryKills(int nRow, int nRank);
+ D2RuneDataTbl* __fastcall DATATBLS_GetRuneDataTables(); // 0x00639CB0
+ static void IBLIS_ChronicleChatLine(const char* szLine)
+ {
+@@ -1626,6 +1629,12 @@
+             IBLIS_ChronicleFound(0), aTotal[0], IBLIS_ChronicleFound(2), aTotal[2]);
+     (void)aszNames;
+     IBLIS_ChronicleChatLine(szLine);
++    if (IBLIS_HolyGrail())   // 0449
++    {
++        const int nMinutes = IBLIS_BestiaryPlayed(0) / 60;
++        sprintf(szLine, "Playtime %dh %02dm, monsters killed %d", nMinutes / 60, nMinutes % 60, IBLIS_BestiaryKills(-1, -1));
++        IBLIS_ChronicleChatLine(szLine);
++    }
+     for (int i = 0; i < 5 && IBLIS_ChronicleRecent(i, szLine, sizeof(szLine)); ++i)
+         IBLIS_ChronicleChatLine(szLine);
+ }
+--- a/Source/D2Client/UI/text.cpp
++++ b/Source/D2Client/UI/text.cpp
+@@ -2267,6 +2267,7 @@
+ }
+ 
+ extern "C" const char* IBLIS_ChrUniqueKey(int i);
++extern "C" void IBLIS_BestiaryRecord(unsigned int nParam);
+ static void IBLIS_TextChronicleRecorded(unsigned int dwParam, Unicode* wszBuffer)
+ {
+     const int nType = (int)(dwParam >> 30);
+@@ -2502,6 +2503,11 @@
+         IBLIS_TextChronicleRecorded(pPacket->dwParam, wszBuffer);   // Iblis Engine: a Chronicle entry found (0215)
+         return;
+     }
++    if (pPacket->nType == 118)
++    {
++        IBLIS_BestiaryRecord(pPacket->dwParam);   // Iblis Engine: a kill for the Chronicle's bestiary (Unknown_004A6460.cpp, 0449)
++        return;
++    }
+     if (pPacket->nType == 113)
+     {
+         IBLIS_InvSetAdvStashCube(pPacket->dwParam);   // Iblis Engine: the cube on the advanced stash tabs (UI/inv.cpp, 0211)
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -683,12 +683,14 @@
+ 
+ static void IBLIS_ChrFreePicture();   // Iblis Engine: the Chronicle screen's picture, further down (0232)
+ static void IBLIS_ChrFreeCels();      // Iblis Engine: the Chronicle screen's art (0244)
++extern "C" void IBLIS_BestiarySave();   // Iblis Engine: engine/platform/Mods.cpp (0449)
+ 
+ // 0x004A6480
+ void __cdecl TEXT_FreeLevelCels()
+ {
+     IBLIS_ChrFreePicture();   // Iblis Engine: with the game's other cels (0232)
+     IBLIS_ChrFreeCels();      // and the Chronicle screen's (0244)
++    IBLIS_BestiarySave();     // the game is left: the kills and the playtime (0449)
+     if (gpLevelCel)
+     {
+         ARCHIVE_FreeClientCellFile(gpLevelCel);
+@@ -2904,14 +2906,18 @@
+     return szVariant;
+ }
+ 
+-static const Unicode* IBLIS_GrailName(int nName)
++static const Unicode* IBLIS_GrailText(const Unicode* p)
+ {
+-    const Unicode* p = D2LANG_GetStringFromTblIndex(nName);
+     if (p && p[0].wChar == '[' && p[1].wChar && p[2].wChar && p[3].wChar == ']')
+         return p + 4;   // grammatical gender marker in localized item strings
+     return p;
+ }
+ 
++static const Unicode* IBLIS_GrailName(int nName)
++{
++    return IBLIS_GrailText(D2LANG_GetStringFromTblIndex(nName));
++}
++
+ static void IBLIS_GrailRecord(int nType, const char* szKey, int nName, const char* szPlayer)
+ {
+     if (IBLIS_ChronicleHas(nType, szKey))
+@@ -2971,7 +2977,7 @@
+ #define IBLIS_CHR_H 476
+ #define IBLIS_CHR_ENTRY_ROWS 7
+ #define IBLIS_CHR_CAT_ROWS 9
+-#define IBLIS_CHR_MAX 1024
++#define IBLIS_CHR_MAX 2048   // a monster's loot: its bases, uniques and set items (0449)
+ #define IBLIS_CHR_MAX_CATEGORIES 96
+ 
+ struct IblisChrEntry
+@@ -2997,7 +3003,7 @@
+ static int gbIblisChr;
+ static char gszIblisChrSearch[32];   // the search box's text, lower case (0231)
+ static int gbIblisChrSearchFocus;    // 1 while the search box has the keys
+-static int gnIblisChrTab;          // 0 uniques, 1 sets, 2 runewords
++static int gnIblisChrTab;          // 0 uniques, 1 sets, 2 runewords, 3 items, 4 bestiary, 5 a monster's loot (0449)
+ static int gnIblisChrFilter;       // 0 all, 2 Remaining (D2R's box, 0244)
+ static int gnIblisChrTiers = 7;    // the quality boxes: 1 normal, 2 exceptional, 4 elite
+ static int gnIblisChrCategory;
+@@ -3051,24 +3057,136 @@
+     wszOut[n].wChar = 0;
+ }
+ 
+-static const char* IBLIS_ChrKey(int nRow)
++// Iblis Engine: the Chronicle's bestiary (engine/patches/0449), with the Holy Grail: the superuniques, the bosses and
++// every other monster with treasure, with the player's kills (engine/platform/Mods.cpp's Bestiary.json), and a click on
++// one shows its loot table in the difficulty chosen: every base item, unique and set item it can drop, with the chance that a kill
++// drops one (D2Game ITEMS/Items.cpp, IBLIS_LootTable). The table's level is the monster's own from monstats.txt: past
++// Normal the game gives an ordinary monster its area's level instead, which can open more.
++#include "IblisLoot.h"
++extern int gnVirtualPlayerCount;   // 0x00883D70
++extern "C" int IBLIS_BestiaryPlayed(unsigned int nMilliseconds);   // engine/platform/Mods.cpp
++extern "C" void IBLIS_BestiaryKill(int nRow, int nRank);
++extern "C" int IBLIS_BestiaryKills(int nRow, int nRank);
++extern "C" int IBLIS_BestiaryFound();
++#define IBLIS_BST_SUPER 0x10000   // added to a superunique's row
++#define IBLIS_BST_ROWS 12         // the loot rows on show
++#define IBLIS_BST_PITCH 26
++#define IBLIS_BST_HEAD 52         // the monster's box over them
++
++static IblisLoot gaIblisLoot[IBLIS_CHR_MAX];   // the monster's loot; the tab's entries are its rows
++static int gnIblisBstMonster;                  // whose
++static int gnIblisBstDifficulty;
++static int gnIblisBstRank;                     // 0 ordinary, 1 champion, 2 unique, 3 a boss's quest drop
++static int ganIblisBstBack[3];                 // the bestiary's category, its scroll and its categories' scroll, to go back to
++static char gszIblisBstSearch[32];             // and its search
++
++static const D2MonStatsTxt* IBLIS_BstClass(int nRow)
+ {
+-    if (gnIblisChrTab == 0)
++    return DATATBLS_GetMonStatsTxtRecord(nRow & IBLIS_BST_SUPER ? sgptDataTables->pSuperUniquesTxt[nRow & 0xFFFF].dwClass : nRow);
++}
++
++static int IBLIS_BstBoss(const D2MonStatsTxt* pMonster)
++{
++    return pMonster->nMonStatsFlags[0] & 0xC0;   // boss, primeevil
++}
++
++static const Unicode* IBLIS_BstName(int nRow)
++{
++    return D2LANG_GetStringFromTblIndex(nRow & IBLIS_BST_SUPER ? sgptDataTables->pSuperUniquesTxt[nRow & 0xFFFF].wNameStr : IBLIS_BstClass(nRow)->wNameStr);
++}
++
++static int IBLIS_BstTreasure(int nRow, int nDifficulty, int nRank)
++{
++    return nRow & IBLIS_BST_SUPER ? sgptDataTables->pSuperUniquesTxt[nRow & 0xFFFF].wTC[nDifficulty] : IBLIS_BstClass(nRow)->wTreasureClass[nDifficulty][nRank];
++}
++
++// Whether a monster has a rank of its own to show: a superunique and a boss are never champions, and only a boss has
++// a quest drop.
++static int IBLIS_BstHasRank(int nRow, int nRank)
++{
++    if (!nRank)
++        return 1;
++    if (nRow & IBLIS_BST_SUPER)
++        return 0;
++    const D2MonStatsTxt* pMonster = IBLIS_BstClass(nRow);
++    return (nRank == 3) == (IBLIS_BstBoss(pMonster) != 0) && (nRank < 3 || pMonster->nTCQuestId) && pMonster->wTreasureClass[gnIblisBstDifficulty][nRank];
++}
++
++static int IBLIS_BstLevel(int nRow, int nRank)
++{
++    const D2MonStatsTxt* pMonster = IBLIS_BstClass(nRow);
++    return pMonster->nLevel[gnIblisBstDifficulty]
++        + (nRow & IBLIS_BST_SUPER ? 3 : IBLIS_BstBoss(pMonster) ? 0 : nRank == 1 ? 2 : nRank == 2 ? 3 : 0);
++}
++
++// monstats.txt repeats a monster for later areas: the first row with its name and base stands for all of them.
++static int IBLIS_BstFirst(int nRow)
++{
++    const D2MonStatsTxt* pMonsters = sgptDataTables->pMonStatsTxt;
++    for (int i = 0; i < nRow; ++i)
++        if (pMonsters[i].wNameStr == pMonsters[nRow].wNameStr && pMonsters[i].nBaseId == pMonsters[nRow].nBaseId)
++            return i;
++    return nRow;
++}
++
++static int IBLIS_BstListed(int nRow)
++{
++    const D2MonStatsTxt& t = sgptDataTables->pMonStatsTxt[nRow];
++    int bTreasure = 0;
++    for (int i = 0; i < 12; ++i)
++        bTreasure |= t.wTreasureClass[i / 4][i % 4];
++    const int bUber = nRow >= MONSTER_UBERMEPHISTO && nRow <= MONSTER_UBERBAAL;   // three have scripted treasure alone
++    if (!(t.nMonStatsFlags[1] & 0x80) || (t.nMonStatsFlags[1] & 1) || t.nAlign || t.nLevel[0] <= 0 || !(bTreasure || bUber))   // killable, npc
++        return 0;
++    for (int i = 0; IBLIS_BstBoss(&t) && i < sgptDataTables->nSuperUniquesTxtRecordCount; ++i)
++        if (sgptDataTables->pSuperUniquesTxt[i].dwClass == nRow)
++            return 0;   // a boss that is only ever that superunique (Radament)
++    return IBLIS_BstFirst(nRow) == nRow;
++}
++
++// A kill the server tells of (UI/text.cpp; D2Game GAME/Clients.cpp's IBLIS_BestiaryKilled has its form).
++extern "C" void IBLIS_BestiaryRecord(unsigned int nParam)
++{
++    const int nRow = (int)(nParam & 0xFFFF);
++    if (nParam >> 31)
++    {
++        if (nRow < sgptDataTables->nSuperUniquesTxtRecordCount)
++            IBLIS_BestiaryKill(nRow | IBLIS_BST_SUPER, 0);
++    }
++    else if (nRow < sgptDataTables->nMonStatsTxtRecordCount && IBLIS_BstListed(IBLIS_BstFirst(nRow)))
++        IBLIS_BestiaryKill(IBLIS_BstFirst(nRow), (int)(nParam >> 16));
++}
++
++// A loot entry's row holds its kind (IblisLoot) over its table row: the tab that has that kind.
++static int IBLIS_BstLootTab(int nRow)
++{
++    return nRow >> 16 ? (nRow >> 16) - 1 : 3;
++}
++
++static const char* IBLIS_ChrKey(int nRow, int nTab = gnIblisChrTab)
++{
++    if (nTab == 5)
++        return IBLIS_ChrKey(nRow & 0xFFFF, IBLIS_BstLootTab(nRow));
++    if (nTab == 0)
+         return IBLIS_ChrUniqueKey(nRow);
+-    if (gnIblisChrTab == 1)
++    if (nTab == 1)
+         return sgptDataTables->pSetItemsTxt[nRow].szName;
+-    if (gnIblisChrTab == 3)
++    if (nTab == 3)
+         return IBLIS_GrailCode(DATATBLS_GetItemsTxtRecord(nRow));
+     return DATATBLS_GetRuneDataTables()->pRunesTxt[nRow].szName;
+ }
+ 
+-static const Unicode* IBLIS_ChrName(int nRow)
++static const Unicode* IBLIS_ChrName(int nRow, int nTab = gnIblisChrTab)
+ {
+-    if (gnIblisChrTab == 0)
++    if (nTab == 5)
++        return IBLIS_ChrName(nRow & 0xFFFF, IBLIS_BstLootTab(nRow));
++    if (nTab == 4)
++        return IBLIS_BstName(nRow);
++    if (nTab == 0)
+         return D2LANG_GetStringFromTblIndex(sgptDataTables->pUniqueItemsTxt[nRow].wTblIndex);
+-    if (gnIblisChrTab == 1)
++    if (nTab == 1)
+         return D2LANG_GetStringFromTblIndex(sgptDataTables->pSetItemsTxt[nRow].wTblIndex);
+-    if (gnIblisChrTab == 3)
++    if (nTab == 3)
+         return IBLIS_GrailName(DATATBLS_GetItemsTxtRecord(nRow)->wNameStr);
+     return D2LANG_GetStringFromTblIndex(DATATBLS_GetRuneDataTables()->pRunesTxt[nRow].wStringId);
+ }
+@@ -3107,12 +3225,63 @@
+     tCategory.nFound = tCategory.nTotal = 0;
+ }
+ 
++static int IBLIS_ChrItemGroup(const D2ItemsTxt& t, int i)
++{
++    return t.nQuest ? 4 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_WEAPON) ? 0
++        : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_ANY_ARMOR) ? 1
++        : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_RUNE) ? 2 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_GEM) ? 3 : 5;
++}
++
++static void IBLIS_BstAdd(int nRow, int nCategory)
++{
++    if (gnIblisChrEntries >= IBLIS_CHR_MAX)
++        return;
++    IblisChrEntry& tEntry = gaIblisChrEntries[gnIblisChrEntries++];
++    tEntry.nRow = nRow;
++    tEntry.nTier = 0;
++    tEntry.nCategory = nCategory;
++    tEntry.nParent = -1;
++}
++
++// The bestiary's entries: 0 the superuniques, 1 the bosses, then the undead, the demons and the rest.
++static void IBLIS_BstBuildList()
++{
++    for (int i = 0; i < sgptDataTables->nSuperUniquesTxtRecordCount; ++i)
++        if (IBLIS_BstClass(i | IBLIS_BST_SUPER))
++            IBLIS_BstAdd(i | IBLIS_BST_SUPER, 0);
++    for (int i = 0; i < sgptDataTables->nMonStatsTxtRecordCount; ++i)
++        if (IBLIS_BstListed(i))
++        {
++            const D2MonStatsTxt& t = sgptDataTables->pMonStatsTxt[i];
++            IBLIS_BstAdd(i, IBLIS_BstBoss(&t) ? 1 : t.nMonStatsFlags[1] & 0x18 ? 2 : t.nMonStatsFlags[1] & 0x20 ? 3 : 4);
++        }
++}
++
++static void IBLIS_BstBuildLoot()
++{
++    if (!IBLIS_BstHasRank(gnIblisBstMonster, gnIblisBstRank))
++        gnIblisBstRank = 0;
++    const D2MonStatsTxt* pMonster = IBLIS_BstClass(gnIblisBstMonster);
++    const int nLevel = IBLIS_BstLevel(gnIblisBstMonster, gnIblisBstRank);
++    // as ITEMS_DropTreasureClassById: past Normal its level picks the class, but for a boss or one marked noRatio
++    const int nUpgradeLevel = gnIblisBstDifficulty && !(pMonster->nMonStatsFlags[0] & 0x44) ? nLevel : 0;
++    const int bCow = pMonster - sgptDataTables->pMonStatsTxt == MONSTER_HELLBOVINE;
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    const int nCount = IBLIS_LootTable(IBLIS_BstTreasure(gnIblisBstMonster, gnIblisBstDifficulty, gnIblisBstRank), nUpgradeLevel, nLevel,
++        gnIblisBstDifficulty, gnVirtualPlayerCount, pPlayer ? STATLIST_UnitGetItemStatOrSkillStatValue(pPlayer, STAT_ITEM_MAGICBONUS, 0) : 0,
++        bCow, gaIblisLoot, IBLIS_CHR_MAX);
++    for (int i = 0; i < nCount; ++i)
++    {
++        const IblisLoot& t = gaIblisLoot[i];
++        IBLIS_BstAdd(t.nKind << 16 | t.nRow, t.nKind ? 5 + t.nKind : IBLIS_ChrItemGroup(*DATATBLS_GetItemsTxtRecord(t.nRow), t.nRow));
++    }
++}
++
+ // The tab's entries and categories, from the tables and the record.
+ static void IBLIS_ChrBuild()
+ {
+     gnIblisChrEntries = 0;
+     gnIblisChrCategories = 0;
+-    const int nType = gaIblisChrType[gnIblisChrTab];
+     if (gnIblisChrTab == 0)
+     {
+         for (int i = 0; i < sgptDataTables->nUniqueItemsTxtRecordCount && gnIblisChrEntries < IBLIS_CHR_MAX; ++i)
+@@ -3157,11 +3326,13 @@
+             IblisChrEntry& tEntry = gaIblisChrEntries[gnIblisChrEntries++];
+             tEntry.nRow = i;
+             tEntry.nTier = IBLIS_ChrTier(t.dwCode);
+-            tEntry.nCategory = !IBLIS_GrailCollectible(t) ? 6 : t.nQuest ? 4 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_WEAPON) ? 0
+-                : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_ANY_ARMOR) ? 1
+-                : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_RUNE) ? 2 : ITEMS_CheckItemTypeIdByItemId(i, ITEMTYPE_GEM) ? 3 : 5;
++            tEntry.nCategory = !IBLIS_GrailCollectible(t) ? 6 : IBLIS_ChrItemGroup(t, i);
+         }
+     }
++    else if (gnIblisChrTab == 4)
++        IBLIS_BstBuildList();
++    else if (gnIblisChrTab == 5)
++        IBLIS_BstBuildLoot();
+     else if (D2RuneDataTbl* pRunes = DATATBLS_GetRuneDataTables())
+     {
+         for (int i = 0; i < pRunes->nRunesTxtRecordCount && gnIblisChrEntries < IBLIS_CHR_MAX; ++i)
+@@ -3176,9 +3347,16 @@
+     }
+     for (int i = 0; i < gnIblisChrEntries; ++i)
+     {
++        const int nRow = gaIblisChrEntries[i].nRow;
+         gaIblisChrEntries[i].nSource = -2;
+         gaIblisChrEntries[i].nTime = 0;
+-        gaIblisChrEntries[i].bFound = IBLIS_ChronicleEntry(nType, IBLIS_ChrKey(gaIblisChrEntries[i].nRow), &gaIblisChrEntries[i].nTime, 0, 0);
++        if (gnIblisChrTab == 4)
++        {
++            gaIblisChrEntries[i].bFound = IBLIS_BestiaryKills(nRow, -1) > 0;
++            continue;
++        }
++        const int nType = gaIblisChrType[gnIblisChrTab == 5 ? IBLIS_BstLootTab(nRow) : gnIblisChrTab];
++        gaIblisChrEntries[i].bFound = IBLIS_ChronicleEntry(nType, IBLIS_ChrKey(nRow), &gaIblisChrEntries[i].nTime, 0, 0);
+     }
+ 
+     // the categories: All, then the tab's own
+@@ -3248,6 +3426,24 @@
+             IBLIS_ChrAddCategory(2, j, wszName);
+         }
+     }
++    else if (gnIblisChrTab >= 4)
++    {
++        static const char* const aMonsters[] = { "Super Uniques", "Bosses", "Undead", "Demons", "Others" };
++        static const char* const aLoot[] = { "Uniques", "Set Items", "Weapons", "Armor", "Runes", "Gems", "Quest", "Other" };
++        static const int aLootGroup[] = { 6, 7, 0, 1, 2, 3, 4, 5 };
++        const int bLoot = gnIblisChrTab == 5;
++        for (int j = 0; j < (bLoot ? 8 : 5); ++j)
++        {
++            const int nGroup = bLoot ? aLootGroup[j] : j;
++            int bUsed = 0;
++            for (int i = 0; i < gnIblisChrEntries && !bUsed; ++i)
++                bUsed = gaIblisChrEntries[i].nCategory == nGroup;
++            if (!bUsed)
++                continue;
++            IBLIS_ChrAscii(bLoot ? aLoot[j] : aMonsters[j], wszName, 48);
++            IBLIS_ChrAddCategory(2, nGroup, wszName);
++        }
++    }
+     else
+     {
+         for (int nCategory = 0; nCategory < IBLIS_ChronicleRunewordCategoryCount(); ++nCategory)
+@@ -3266,7 +3462,7 @@
+             }
+     if (gnIblisChrCategory >= gnIblisChrCategories)
+         gnIblisChrCategory = 0;
+-    gnIblisChrBuiltFound = IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2);
++    gnIblisChrBuiltFound = IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2) + IBLIS_BestiaryFound();
+ }
+ 
+ // Iblis Engine: the search box (0231), as D2R's Chronicle has one: an entry shows when its name holds the text, case
+@@ -3359,7 +3555,7 @@
+         const IblisChrEntry& tEntry = gaIblisChrEntries[i];
+         if (!IBLIS_ChrInCategory(tEntry, tCategory))
+             continue;
+-        if (gnIblisChrTab != 2 && !(gnIblisChrTiers & (1 << tEntry.nTier)))
++        if (gnIblisChrTab != 2 && gnIblisChrTab < 4 && !(gnIblisChrTiers & (1 << tEntry.nTier)))
+             continue;
+         if (gnIblisChrFilter == 2 && tEntry.bFound)
+             continue;
+@@ -3816,6 +4012,31 @@
+     D2Win_10127_SetFont(nOldFont);
+ }
+ 
++// The three boxes: the qualities, or in the bestiary the difficulty (0449).
++static const wchar_t* IBLIS_ChrBoxText(int nBox)
++{
++    static const wchar_t* const aDifficulty[3] = { L"Normal", L"Nightmare", L"Hell" };
++    return gnIblisChrTab >= 4 ? aDifficulty[nBox] : gaIblisChrTierText[nBox];
++}
++
++static const char* IBLIS_ChrBoxKey(int nBox)
++{
++    return gnIblisChrTab >= 4 ? 0 : gaIblisChrTierKeys[nBox];
++}
++
++// A tab's left: five of the 128 wide buttons overlap a little to stay inside the edge.
++static int IBLIS_ChrTabX(int nLeft, int nTabs, int nTab)
++{
++    const int nPitch = nTabs > 4 ? 125 : 128;
++    return nLeft + (IBLIS_CHR_W - nPitch * (nTabs - 1) - 128) / 2 + nTab * nPitch;
++}
++
++// The entry rows on show.
++static int IBLIS_ChrRows()
++{
++    return gnIblisChrTab == 5 ? IBLIS_BST_ROWS : IBLIS_CHR_ENTRY_ROWS;
++}
++
+ // Where the quality boxes and Remaining are (each box's left; the search box follows the last quality box).
+ static void IBLIS_ChrCheckPlaces(int nLeft, int* pX)
+ {
+@@ -3824,7 +4045,7 @@
+     {
+         pX[nTier] = nX;
+         int nRight = 0;
+-        IBLIS_ChrCheck(nX, 0, 0, gaIblisChrTierKeys[nTier], gaIblisChrTierText[nTier], &nRight);
++        IBLIS_ChrCheck(nX, 0, 0, IBLIS_ChrBoxKey(nTier), IBLIS_ChrBoxText(nTier), &nRight);
+         nX = nRight + 14;
+     }
+     pX[3] = nX + 4;                    // the search box
+@@ -4134,10 +4355,151 @@
+     IBLIS_ChrDrawA(szLine, nX, nY + 43, 0);
+ }
+ 
++static void IBLIS_ChrDrawRight(const char* szText, int nRight, int nY, int nColor)
++{
++    Unicode wszText[64];
++    IBLIS_ChrAscii(szText, wszText, 64);
++    IBLIS_ChrDraw(wszText, nRight - IBLIS_ChrWidth(wszText), nY, nColor);
++}
++
++// A chance as a percentage: one decimal from 1% up, two figures under it.
++static void IBLIS_BstPercent(double fChance, char* szOut)
++{
++    double f = fChance * 100;
++    int nDecimals = 1;
++    if (f < 1)
++        for (double g = f * 10; g < 10 && nDecimals < 9; g *= 10)
++            ++nDecimals;
++    sprintf(szOut, "%.*f%%", nDecimals, f);
++}
++
++// A row of the bestiary: the kills in the picture's place, then the monster.
++static void IBLIS_BstDrawRow(int nRow, int nX, int nY, int nRight)
++{
++    char szLine[96];
++    const int nKills = IBLIS_BestiaryKills(nRow, -1);
++    const D2MonStatsTxt* pMonster = IBLIS_BstClass(nRow);
++    const int bSuper = nRow & IBLIS_BST_SUPER;
++    Unicode wszCount[16];
++    wsprintfA(szLine, "%d", nKills);
++    IBLIS_ChrAscii(szLine, wszCount, 16);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);   // the other font's 0 is a crossed circle
++    IBLIS_ChrDrawCentred(wszCount, nX + 24, nY + 30, nKills ? 4 : 5);
++    D2Win_10127_SetFont(IBLIS_CHR_FONT);
++    IBLIS_ChrDrawFit(IBLIS_BstName(nRow), nX + 56, nY + 16, bSuper || IBLIS_BstBoss(pMonster) ? 4 : 0, nRight - nX - 165);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawRight(nKills ? "Killed" : "Not killed", nRight - 10, nY + 15, nKills ? 2 : 5);
++    IBLIS_ChrDrawRight("Loot >", nRight - 10, nY + 43, 4);
++    wsprintfA(szLine, "Level %d", IBLIS_BstLevel(nRow, 0));
++    IBLIS_ChrDrawA(szLine, nX + 56, nY + 30, 0);
++    if (bSuper)
++        IBLIS_ChrDrawFit(D2LANG_GetStringFromTblIndex(pMonster->wNameStr), nX + 56, nY + 43, 5, nRight - nX - 130);
++    else if (nRow == MONSTER_DIABLOCLONE)
++        IBLIS_ChrDrawA("Diablo Clone", nX + 56, nY + 43, 5);
++    else if (nRow >= MONSTER_UBERMEPHISTO && nRow <= MONSTER_UBERBAAL)
++        IBLIS_ChrDrawA("Pandemonium Event", nX + 56, nY + 43, 5);
++    else if (!IBLIS_BstBoss(pMonster))
++    {
++        wsprintfA(szLine, "%d champions, %d uniques", IBLIS_BestiaryKills(nRow, 1), IBLIS_BestiaryKills(nRow, 2));
++        IBLIS_ChrDrawA(szLine, nX + 56, nY + 43, 5);
++    }
++}
++
++// The ranks a monster's loot differs by, at the foot of its box; with nClickX, the rank there (-1 none), nothing drawn.
++static int IBLIS_BstRanks(int nX, int nY, int nClickX)
++{
++    static const char* const aRanks[4] = { "Ordinary", "Champion", "Unique", "Quest drop" };
++    int nAny = 0;
++    for (int nRank = 1; nRank < 4; ++nRank)
++        nAny |= IBLIS_BstHasRank(gnIblisBstMonster, nRank);
++    for (int nRank = 0; nAny && nRank < 4; ++nRank)
++    {
++        if (!IBLIS_BstHasRank(gnIblisBstMonster, nRank))
++            continue;
++        Unicode wszRank[16];
++        IBLIS_ChrAscii(aRanks[nRank], wszRank, 16);
++        const int nWidth = IBLIS_ChrWidth(wszRank);
++        if (nClickX < 0)
++        {
++            IBLIS_ChrDraw(wszRank, nX, nY, nRank == gnIblisBstRank ? 4 : 0);
++            if (nRank == gnIblisBstRank)
++                D2GFX_DrawLine(nX, nY + 2, nX + nWidth, nY + 2, IBLIS_CHR_GOLD, 0xFF);
++        }
++        else if (nClickX >= nX - 6 && nClickX < nX + nWidth + 6)
++            return nRank;
++        nX += nWidth + 18;
++    }
++    return -1;
++}
++
++static void IBLIS_BstDrawLoot(int nX, int nTop, int nRight, int nMouseX, int nMouseY)
++{
++    char szLine[128];
++    IBLIS_ChrRow(nX, nTop, nRight, nTop + IBLIS_BST_HEAD - 4, 1);
++    D2Win_10127_SetFont(IBLIS_CHR_FONT);
++    IBLIS_ChrDrawFit(IBLIS_BstName(gnIblisBstMonster), nX + 10, nTop + 16, 4, nRight - nX - 90);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawRight("< Back", nRight - 10, nTop + 15, IBLIS_ChrOver(nMouseX, nMouseY, nRight - 70, nTop, nRight, nTop + 22) ? 9 : 0);
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    wsprintfA(szLine, "Level %d, killed %d. Chances per kill: magic find %d%%, players %d", IBLIS_BstLevel(gnIblisBstMonster, gnIblisBstRank),
++        IBLIS_BestiaryKills(gnIblisBstMonster, -1), pPlayer ? STATLIST_UnitGetItemStatOrSkillStatValue(pPlayer, STAT_ITEM_MAGICBONUS, 0) : 0,
++        gnVirtualPlayerCount > 1 ? gnVirtualPlayerCount : 1);
++    IBLIS_ChrDrawA(szLine, nX + 10, nTop + 30, 0);
++    IBLIS_BstRanks(nX + 10, nTop + 43, -1);
++    if (!gnIblisChrEntries)
++        IBLIS_ChrDrawA("No regular treasure in this difficulty", nX + 10, nTop + IBLIS_BST_HEAD + 18, 5);
++    for (int r = 0; r < IBLIS_BST_ROWS && gnIblisChrTop + r < gnIblisChrShown; ++r)
++    {
++        const int i = gaIblisChrShown[gnIblisChrTop + r];
++        const IblisLoot& tLoot = gaIblisLoot[i];
++        const int nY = nTop + IBLIS_BST_HEAD + r * IBLIS_BST_PITCH;
++        IBLIS_ChrRow(nX, nY, nRight, nY + IBLIS_BST_PITCH - 3, 0);
++        IBLIS_ChrDrawFit(IBLIS_GrailText(IBLIS_ChrName(gaIblisChrEntries[i].nRow)), nX + 10, nY + 16, tLoot.nKind == 1 ? 4 : tLoot.nKind == 2 ? 2 : 0, nRight - nX - 270);
++        if (gaIblisChrEntries[i].bFound)
++            IBLIS_ChrDrawRight("Collected", nRight - 180, nY + 16, 2);
++        IBLIS_BstPercent(tLoot.fChance, szLine);
++        IBLIS_ChrDrawRight(szLine, nRight - 100, nY + 16, 0);
++        if (tLoot.fChance > 1e-9 && tLoot.fChance < 0.5)
++        {
++            sprintf(szLine, "1 in %.0f", 1 / tLoot.fChance);
++            IBLIS_ChrDrawRight(szLine, nRight - 10, nY + 16, 5);
++        }
++    }
++}
++
++static void IBLIS_BstOpen(int nRow)
++{
++    ganIblisBstBack[0] = gnIblisChrCategory;
++    ganIblisBstBack[1] = gnIblisChrTop;
++    ganIblisBstBack[2] = gnIblisChrCategoryTop;
++    memcpy(gszIblisBstSearch, gszIblisChrSearch, sizeof(gszIblisBstSearch));
++    gszIblisChrSearch[0] = 0;
++    gnIblisBstMonster = nRow;
++    gnIblisBstRank = 0;
++    gnIblisChrTab = 5;
++    gnIblisChrCategory = gnIblisChrTop = gnIblisChrCategoryTop = 0;
++    IBLIS_ChrBuild();
++}
++
++static void IBLIS_BstBack()
++{
++    memcpy(gszIblisChrSearch, gszIblisBstSearch, sizeof(gszIblisBstSearch));
++    gnIblisChrTab = 4;
++    gnIblisChrCategory = ganIblisBstBack[0];
++    gnIblisChrTop = ganIblisBstBack[1];
++    gnIblisChrCategoryTop = ganIblisBstBack[2];
++    IBLIS_ChrBuild();
++}
++
+ extern "C" void IBLIS_ChronicleScreenDraw()
+ {
+     const int bGrail = IBLIS_HolyGrail();
+     static unsigned int nLastScan;
++    static unsigned int nLastDraw;   // the playtime (0449): the time between two frames, a second or more left out (loading, away)
++    const unsigned int nNow = GetTickCount();
++    if (bGrail && nNow - nLastDraw < 1000)
++        IBLIS_BestiaryPlayed(nNow - nLastDraw);
++    nLastDraw = nNow;
+     if (bGrail && sgptDataTables && GetTickCount() - nLastScan >= 250)
+     {
+         nLastScan = GetTickCount();
+@@ -4150,7 +4512,7 @@
+         gbIblisChr = 0;
+         return;
+     }
+-    if (gnIblisChrBuiltFound != IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2))
++    if (gnIblisChrBuiltFound != IBLIS_ChronicleFound(3) + IBLIS_ChronicleFound(0) + IBLIS_ChronicleFound(1) + IBLIS_ChronicleFound(2) + IBLIS_BestiaryFound())
+         IBLIS_ChrBuild();
+     IBLIS_ChrFilter();
+     IBLIS_ChrRewardEarned(0);   // the tabs' counts, for the rewards
+@@ -4171,16 +4533,24 @@
+     IBLIS_ChrDrawCentred(IBLIS_ChrWide("Chronicle", L"Chronicle", wszText, 64), nLeft + IBLIS_CHR_W / 2, nTop + 24, 0);
+     const int bOverClose = IBLIS_ChrOver(nMouseX, nMouseY, nRight - 36, nTop + 4, nRight - 4, nTop + 36);
+     IBLIS_ChrDrawCel(IBLIS_CEL_CLOSE, bOverClose ? 11 : 10, nRight - 36, nTop + 36, 5);
++    if (bGrail)
++    {
++        const int nMinutes = IBLIS_BestiaryPlayed(0) / 60;
++        char szPlayed[48];
++        wsprintfA(szPlayed, "Playtime %dh %02dm", nMinutes / 60, nMinutes % 60);
++        D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++        IBLIS_ChrDrawA(szPlayed, nLeft + 16, nTop + 20, 0);
++    }
+ 
+     // the tabs: vanilla ornate stone buttons with burned text (no black text box)
+-    static const char* const aszTabKeys[4] = { "Unique", "Sets", "Runewords", "GrailItems" };
+-    static const wchar_t* const aTabText[4] = { L"Unique", L"Sets", L"Runewords", L"Items" };
++    static const char* const aszTabKeys[5] = { "Unique", "Sets", "Runewords", "GrailItems", "GrailBestiary" };
++    static const wchar_t* const aTabText[5] = { L"Unique", L"Sets", L"Runewords", L"Items", L"Bestiary" };
+     D2Win_10127_SetFont(IBLIS_CHR_FONT);
+-    const int nTabs = bGrail ? 4 : 3;
++    const int nTabs = bGrail ? 5 : 3;
+     for (int nTab = 0; nTab < nTabs; ++nTab)
+     {
+-        const int nX = nLeft + IBLIS_CHR_W / 2 - nTabs * 64 + nTab * 128;
+-        const int bActive = nTab == gnIblisChrTab && !gbIblisChrRewards;
++        const int nX = IBLIS_ChrTabX(nLeft, nTabs, nTab);
++        const int bActive = (nTab == gnIblisChrTab || nTab + 1 == 5 && gnIblisChrTab == 5) && !gbIblisChrRewards;
+         const int bHover = IBLIS_ChrOver(nMouseX, nMouseY, nX, nTop + IBLIS_CHR_TAB_Y, nX + 128, nTop + IBLIS_CHR_TAB_Y + 35);
+         IBLIS_ChrDrawCel(IBLIS_CEL_BUTTON, bActive ? 1 : 0, nX, nTop + IBLIS_CHR_TAB_Y + 35, 5);
+         if (bActive || bHover)
+@@ -4194,7 +4564,8 @@
+     IBLIS_ChrCheckPlaces(nLeft, aCheckX);
+     if (gnIblisChrTab != 2)
+         for (int nTier = 0; nTier < 3; ++nTier)
+-            IBLIS_ChrCheck(aCheckX[nTier], nTop + IBLIS_CHR_CHECK_Y, (gnIblisChrTiers >> nTier) & 1, gaIblisChrTierKeys[nTier], gaIblisChrTierText[nTier], 0);
++            IBLIS_ChrCheck(aCheckX[nTier], nTop + IBLIS_CHR_CHECK_Y, gnIblisChrTab >= 4 ? nTier == gnIblisBstDifficulty : (gnIblisChrTiers >> nTier) & 1,
++                IBLIS_ChrBoxKey(nTier), IBLIS_ChrBoxText(nTier), 0);
+     {
+         const int nX = gnIblisChrTab != 2 ? aCheckX[3] : nLeft + 16;
+         IBLIS_DrawSearch(nX, nTop + IBLIS_CHR_CHECK_Y + 21, gszIblisChrSearch, gbIblisChrSearchFocus,
+@@ -4270,6 +4641,8 @@
+     const int nEntRight = nRight - 28;
+     if (gbIblisChrRewards)
+         IBLIS_ChrDrawRewards(nLeft, nTop, nMouseX, nMouseY);
++    else if (gnIblisChrTab == 5)
++        IBLIS_BstDrawLoot(nLeft + IBLIS_CHR_ENT_X, nListTop, nEntRight, nMouseX, nMouseY);
+     else
+     {
+         Unicode wszHidden[16];
+@@ -4280,8 +4653,14 @@
+             IblisChrEntry& tEntry = gaIblisChrEntries[gaIblisChrShown[gnIblisChrTop + r]];
+             const int nY = nListTop + r * IBLIS_CHR_ENT_PITCH;
+             const int nX = nLeft + IBLIS_CHR_ENT_X;
+-            IBLIS_ChrRow(nX, nY, nEntRight, nY + IBLIS_CHR_ENT_PITCH - 4, 0);
++            IBLIS_ChrRow(nX, nY, nEntRight, nY + IBLIS_CHR_ENT_PITCH - 4, gnIblisChrTab == 4 && IBLIS_ChrOver(nMouseX, nMouseY, nX, nY, nEntRight, nY + IBLIS_CHR_ENT_PITCH - 4));
+             IBLIS_ChrRow(nX + 3, nY + 3, nX + 45, nY + 45, 0);   // the picture's box
++            if (gnIblisChrTab == 4)
++            {
++                D2Win_10127_SetFont(IBLIS_CHR_FONT);
++                IBLIS_BstDrawRow(tEntry.nRow, nX, nY, nEntRight);
++                continue;
++            }
+             if (IblisChrShrunk* pPicture = IBLIS_ChrShrunkPicture(IBLIS_ChrPictureFile(tEntry)))
+             {
+                 D2GfxDataStrc tContext;
+@@ -4318,7 +4697,7 @@
+         if (!gnIblisChrShown)
+             IBLIS_ChrDrawA("-", nLeft + IBLIS_CHR_ENT_X + 14, nListTop + 20, 5);
+     }
+-    IBLIS_ChrScrollBar(nRight - 22, nListTop, nBottom - 10, gbIblisChrRewards ? 0 : gnIblisChrTop, gbIblisChrRewards ? 0 : gnIblisChrShown, IBLIS_CHR_ENTRY_ROWS);
++    IBLIS_ChrScrollBar(nRight - 22, nListTop, nBottom - 10, gbIblisChrRewards ? 0 : gnIblisChrTop, gbIblisChrRewards ? 0 : gnIblisChrShown, IBLIS_ChrRows());
+     D2Win_10127_SetFont(nOldFont);
+ }
+ 
+@@ -4330,6 +4709,7 @@
+     {
+         if (IBLIS_HolyGrail())
+             IBLIS_GrailInventory();
++        gnIblisBstDifficulty = GAME_GetDifficulty();
+         gnIblisChrTop = gnIblisChrCategoryTop = 0;
+         IBLIS_ChrBuild();
+     }
+@@ -4350,12 +4730,14 @@
+     gbIblisChrSearchFocus = 0;
+     if (IBLIS_ChrOver(nX, nY, nRight - 36, nTop + 4, nRight - 4, nTop + 36))
+         gbIblisChr = 0;
+-    const int nTabs = IBLIS_HolyGrail() ? 4 : 3;
++    const int nTabs = IBLIS_HolyGrail() ? 5 : 3;
+     for (int nTab = 0; nTab < nTabs; ++nTab)
+     {
+-        const int nTabX = nLeft + IBLIS_CHR_W / 2 - nTabs * 64 + nTab * 128;
+-        if (IBLIS_ChrOver(nX, nY, nTabX, nTop + IBLIS_CHR_TAB_Y, nTabX + 128, nTop + IBLIS_CHR_TAB_Y + 35) && (nTab != gnIblisChrTab || gbIblisChrRewards))
++        const int nTabX = IBLIS_ChrTabX(nLeft, nTabs, nTab);
++        if (IBLIS_ChrOver(nX, nY, nTabX, nTop + IBLIS_CHR_TAB_Y, nTabX + (nTabs > 4 ? 125 : 128), nTop + IBLIS_CHR_TAB_Y + 35) && (nTab != gnIblisChrTab || gbIblisChrRewards))
+         {
++            if (gnIblisChrTab == 5)
++                IBLIS_BstBack();   // its search
+             gnIblisChrTab = nTab;
+             gbIblisChrRewards = 0;
+             gnIblisChrCategory = gnIblisChrTop = gnIblisChrCategoryTop = 0;
+@@ -4370,7 +4752,17 @@
+         if (gnIblisChrTab != 2)
+             for (int nTier = 0; nTier < 3; ++nTier)
+             {
+-                IBLIS_ChrCheck(aCheckX[nTier], 0, 0, gaIblisChrTierKeys[nTier], gaIblisChrTierText[nTier], &nRight2);
++                IBLIS_ChrCheck(aCheckX[nTier], 0, 0, IBLIS_ChrBoxKey(nTier), IBLIS_ChrBoxText(nTier), &nRight2);
++                if (gnIblisChrTab >= 4)
++                {
++                    if (nX >= aCheckX[nTier] && nX < nRight2 && nTier != gnIblisBstDifficulty)
++                    {
++                        gnIblisBstDifficulty = nTier;
++                        gnIblisChrTop = 0;
++                        IBLIS_ChrBuild();
++                    }
++                    continue;
++                }
+                 if (nX >= aCheckX[nTier] && nX < nRight2 && (gnIblisChrTiers & ~(1 << nTier)))
+                 {
+                     gnIblisChrTiers ^= 1 << nTier;   // at least one stays checked
+@@ -4403,7 +4795,32 @@
+         gbIblisChrRewards = !gbIblisChrRewards;
+     // the entries' scroll bar, or a reward's switch
+     if (nX >= nRight - 22 && nX < nRight - 10 && nY >= nListTop && nY < nBottom - 10 && !gbIblisChrRewards)
+-        gnIblisChrTop = IBLIS_ChrScrollClick(nY, nListTop, nBottom - 10, gnIblisChrTop, gnIblisChrShown, IBLIS_CHR_ENTRY_ROWS);
++        gnIblisChrTop = IBLIS_ChrScrollClick(nY, nListTop, nBottom - 10, gnIblisChrTop, gnIblisChrShown, IBLIS_ChrRows());
++    // the bestiary (0449): a monster, or in its loot Back and the ranks
++    const int nEntX = nLeft + IBLIS_CHR_ENT_X, nEntRight = nRight - 28;
++    if (!gbIblisChrRewards && gnIblisChrTab >= 4 && nX >= nEntX && nX < nEntRight && nY >= nListTop)
++    {
++        const int r = (nY - nListTop) / IBLIS_CHR_ENT_PITCH;
++        if (gnIblisChrTab == 4)
++        {
++            IBLIS_ChrFilter();   // the list as it is now, a click above may have changed it
++            if (r < IBLIS_CHR_ENTRY_ROWS && gnIblisChrTop + r < gnIblisChrShown)
++                IBLIS_BstOpen(gaIblisChrEntries[gaIblisChrShown[gnIblisChrTop + r]].nRow);
++        }
++        else if (nY < nListTop + 22 && nX >= nEntRight - 70)
++            IBLIS_BstBack();
++        else if (nY >= nListTop + 32 && nY < nListTop + IBLIS_BST_HEAD - 4)
++        {
++            D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++            const int nRank = IBLIS_BstRanks(nEntX + 10, 0, nX);
++            if (nRank >= 0 && nRank != gnIblisBstRank)
++            {
++                gnIblisBstRank = nRank;
++                gnIblisChrTop = 0;
++                IBLIS_ChrBuild();
++            }
++        }
++    }
+     if (gbIblisChrRewards)
+         for (int nReward = 0; nReward < 3; ++nReward)
+         {
+@@ -4421,6 +4838,11 @@
+ // Escape closes it. 1 when it took the key.
+ extern "C" int IBLIS_ChronicleScreenKey(int nKey, int bJBound)
+ {
++    if (nKey == 0x1B && gbIblisChr && gnIblisChrTab == 5 && !gbIblisChrRewards)
++    {
++        IBLIS_BstBack();   // a monster's loot: back to the bestiary (0449)
++        return 1;
++    }
+     if (nKey == 0x1B && gbIblisChr)
+     {
+         gbIblisChr = 0;
+@@ -5072,7 +5494,7 @@
+             if (nX < nLeft + IBLIS_CHR_ENT_X)
+                 gnIblisChrCategoryTop = IBLIS_WheelScroll(gnIblisChrCategoryTop, nSteps, gnIblisChrCategories, IBLIS_CHR_CAT_ROWS);
+             else if (!gbIblisChrRewards)
+-                gnIblisChrTop = IBLIS_WheelScroll(gnIblisChrTop, nSteps, gnIblisChrShown, IBLIS_CHR_ENTRY_ROWS);
++                gnIblisChrTop = IBLIS_WheelScroll(gnIblisChrTop, nSteps, gnIblisChrShown, IBLIS_ChrRows());
+         }
+     }
+     else if (gbIblisLf)
+--- a/Source/D2Game/GAME/Clients.cpp
++++ b/Source/D2Game/GAME/Clients.cpp
+@@ -3919,6 +3919,30 @@
+     }
+ }
+ 
++// Iblis Engine: the Chronicle's bestiary (engine/patches/0449; UNIT/SUnitDmg.cpp, SUNITDMG_KillMonster): a kill by a player,
++// his pets or his hireling is told to him and to his party (event 0x5A type 118: 1 << 31 | its superuniques.txt row for a
++// superunique, else 0, 1 for a champion or 2 for a unique << 16 | its monstats.txt row).
++extern "C" int IBLIS_HolyGrail();   // engine/platform/Mods.cpp
++int __fastcall MONSTERUNIQUE_GetSuperUniqueBossHcIdx(D2GameStrc* pGame, D2UnitStrc* pUnit); // 0x005A03A0
++extern "C" void IBLIS_BestiaryKilled(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker)
++{
++    if (!IBLIS_HolyGrail())
++        return;
++    D2UnitStrc* pKiller = pAttacker && pAttacker->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pAttacker) : pAttacker;
++    if (!pKiller || pKiller->dwUnitType != UNIT_PLAYER)
++        return;
++    const int nSuperUnique = MONSTERUNIQUE_GetSuperUniqueBossHcIdx(pGame, pDefender);
++    const unsigned int nParam = nSuperUnique != -1 ? 1u << 31 | (unsigned int)nSuperUnique
++        : (MONSTERUNIQUE_CheckMonTypeFlag(pDefender, 4) ? 1u : MONSTERUNIQUE_CheckMonTypeFlag(pDefender, 8) ? 2u : 0u) << 16 | pDefender->dwClassId;
++    const int nParty = SUNIT_GetPartyId(pKiller);
++    for (D2ClientStrc* pClient = pGame->pClientList; pClient; pClient = pClient->pNext)
++    {
++        D2UnitStrc* pPlayer = CLIENTS_GetPlayerFromClient(pClient, 0);
++        if (pPlayer && (pPlayer == pKiller || (nParty != -1 && SUNIT_GetPartyId(pPlayer) == nParty)))
++            IBLIS_SendStashEvent(pPlayer, 118, nParam);
++    }
++}
++
+ // The player made a runeword (ITEMS/ItemMode.cpp, a socket filled).
+ extern "C" void IBLIS_ChronicleRuneword(D2GameStrc* pGame, D2UnitStrc* pItem, D2UnitStrc* pPlayer)
+ {
+--- a/Source/D2Game/ITEMS/Items.cpp
++++ b/Source/D2Game/ITEMS/Items.cpp
+@@ -2948,6 +2948,278 @@
+     }
+ }
+ 
++// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0449): the chance that one kill drops at least
++// one of each item, worked out as ITEMS_DropTreasureClass above rolls it: the picks in order, NoDrop for the players in
++// the game, the quality bonuses the classes pass down, and its limit of 6 items a kill. Not counted: Terror Zone
++// treasure, a unique that already dropped in the game, and gear on a hireling who makes the kill.
++#include <string.h>
++#include "IblisLoot.h"
++
++struct IblisLootNode
++{
++    unsigned int nStamp;
++    D2TCModsStrc tMods;
++    double aMiss[6];   // [k]: the class drops k items, none of them the one asked for
++    double aHit[6];    // [k]: the one asked for comes after k others
++};
++
++struct IblisLootWalk
++{
++    D2GameStrc* pGame;
++    int nItemLevel, nMagicFind, nPlayers;
++    int nKind, nRow, nItemId;   // what is asked for, and its base item
++    double fShare;              // a unique's or set item's part of its base's uniques or set items
++    unsigned int nStamp;        // the nodes worked out for it
++    IblisLootNode* pNodes;      // one for each treasure class
++};
++
++// The chance ITEMS_RollDropQuality gives quality 7 (unique) or 5 (set).
++static double ITEMS_IblisQualityChance(const IblisLootWalk& t, const D2TCModsStrc& tMods, int nQuality)
++{
++    D2ItemsTxt* pItem = DATATBLS_GetItemsTxtRecord(t.nItemId);
++    D2ItemTypesTxt* pType = sub_C03_GetItemTypesTxtRecord(ITEMS_GetItemTypeFromItemId(t.nItemId));
++    if (!pItem || !pType || pType->nNormal)
++        return 0;
++    if (pItem->nUnique || (pType->nMagic && pItem->nQuest))
++        return nQuality == 7;
++    D2ItemRatioTxt* pRatio = DATATBLS_GetItemRatioTxtRecord(t.nItemId, t.pGame->nDifficulty, 100);
++    if (!pRatio || t.nMagicFind <= -100)
++        return 0;
++    const D2QualityModsStrc* pMods = (const D2QualityModsStrc*)&tMods;
++    const int nLevel = t.nItemLevel - pItem->nLevel;
++    double fLeft = 1;
++    for (int bSet = 0; bSet < 2; ++bSet)
++    {
++        int nChance = ((bSet ? pRatio->dwSet : pRatio->dwUnique) - nLevel / (bSet ? pRatio->dwSetDivisor : pRatio->dwUniqueDivisor)) * 128;
++        if (t.nMagicFind)
++        {
++            const int nFactor = bSet ? 500 : 250;
++            const int nDiminished = ITEMS_GetDiminishedMagicFind(t.nMagicFind + 100, nFactor, nFactor);
++            if (nDiminished)
++                nChance = nChance * 100 / nDiminished;
++        }
++        nChance = D2_MAX(nChance, bSet ? pRatio->dwSetMin : pRatio->dwUniqueMin);
++        nChance -= nChance * (bSet ? pMods->wSet : pMods->wUnique) / 1024;
++        const double fChance = nChance <= 128 ? 1 : 128.0 / nChance;
++        if (nQuality == (bSet ? 5 : 7))
++            return fLeft * fChance;
++        fLeft *= 1 - fChance;
++    }
++    return 0;
++}
++
++// (aMiss, aHit) followed by (aNextMiss, aNextHit), up to 6 items.
++static void ITEMS_IblisLootThen(double* aMiss, double* aHit, const double* aNextMiss, const double* aNextHit)
++{
++    double aOld[6];
++    memcpy(aOld, aMiss, sizeof(aOld));
++    for (int k = 0; k < 6; ++k)
++    {
++        aMiss[k] = 0;
++        for (int i = 0; i <= k; ++i)
++        {
++            aHit[k] += aOld[i] * aNextHit[k - i];
++            aMiss[k] += aOld[i] * aNextMiss[k - i];
++        }
++    }
++}
++
++static const IblisLootNode* ITEMS_IblisLootClass(IblisLootWalk& t, D2TCExShortStrc* pTC, const D2TCModsStrc& tMods, int nDepth);
++
++// Entry i of pTC, picked: added to (aMiss, aHit) with weight fWeight.
++static void ITEMS_IblisLootEntry(IblisLootWalk& t, D2TCExShortStrc* pTC, const D2TCModsStrc& tMods, int i, int nDepth, double fWeight, double* aMiss, double* aHit)
++{
++    const D2TCExInfoStrc& tEntry = pTC->pInfo[i];
++    if (tEntry.nFlags & 4)
++    {
++        D2TCExShortStrc* pSub = DATATBLS_GetTreasureClassExRecordFromIdAndLevel(tEntry.nItemId, 0);
++        if (!pSub || nDepth >= 63)
++        {
++            aMiss[0] += fWeight;
++            return;
++        }
++        D2TCModsStrc tSub;
++        for (int m = 0; m < 6; ++m)
++            tSub.nMods[m] = D2_MAX(tMods.nMods[m], pSub->tMods.nMods[m]);
++        const IblisLootNode* pNode = ITEMS_IblisLootClass(t, pSub, tSub, nDepth + 1);
++        for (int k = 0; k < 6; ++k)
++        {
++            aMiss[k] += fWeight * pNode->aMiss[k];
++            aHit[k] += fWeight * pNode->aHit[k];
++        }
++        return;
++    }
++    if (tEntry.nItemId == 0xFFFF)
++    {
++        aMiss[0] += fWeight;
++        return;
++    }
++    double fHit = 0;
++    if (tEntry.nItemId == t.nItemId)
++    {
++        const int nNamed = tEntry.nFlags & 1 ? 1 : tEntry.nFlags & 2 ? 2 : 0;   // a class may name a unique or a set item
++        if (!t.nKind)
++            fHit = 1;
++        else if (nNamed)
++            fHit = nNamed == t.nKind && tEntry.nTxtRow == t.nRow;
++        else
++            fHit = t.fShare * ITEMS_IblisQualityChance(t, tMods, t.nKind == 1 ? 7 : 5);
++    }
++    aHit[0] += fWeight * fHit;
++    aMiss[1] += fWeight * (1 - fHit);
++}
++
++static const IblisLootNode* ITEMS_IblisLootClass(IblisLootWalk& t, D2TCExShortStrc* pTC, const D2TCModsStrc& tMods, int nDepth)
++{
++    IblisLootNode& tNode = t.pNodes[pTC - sgptDataTables->pTreasureClassEx];
++    if (tNode.nStamp == t.nStamp && !memcmp(&tNode.tMods, &tMods, sizeof(tMods)))
++        return &tNode;
++    double aMiss[6] = { 1 }, aHit[6] = {};
++    int bFiltered;
++    const int nChance = pTC->nProb ? ITEMS_IblisTcChance(t.pGame, 0, pTC, &bFiltered) : 0;
++    const int nPicks = D2_MAX(D2_ABS(pTC->nPicks), 1);
++    if (nChance > 0 && pTC->nPicks >= 0)
++    {
++        int nNoDrop = pTC->nNoDrop;
++        const int nPlayers = 1 + (t.nPlayers - 1) / 2;   // one player, the others by the players setting
++        if (nNoDrop && nPlayers > 1)
++        {
++            const double fBase = (double)nNoDrop / (double)(nNoDrop + nChance);
++            double fRatio = fBase;
++            for (int i = 1; i < nPlayers; ++i)
++                fRatio *= fBase;
++            nNoDrop = (int)(fRatio * nChance / (1.0 - fRatio));
++        }
++        const double fTotal = (double)nNoDrop + nChance;
++        double aOneMiss[6] = { nNoDrop / fTotal }, aOneHit[6] = {};
++        for (int i = 0; i < pTC->nTypes; ++i)
++        {
++            const int nWeight = ITEMS_IblisTcWeight(pTC, i);
++            if (nWeight > 0 && !ITEMS_IblisTcEntryOut(t.pGame, 0, pTC, i))
++                ITEMS_IblisLootEntry(t, pTC, tMods, i, nDepth, nWeight / fTotal, aOneMiss, aOneHit);
++        }
++        for (int i = 0; i < nPicks; ++i)
++            ITEMS_IblisLootThen(aMiss, aHit, aOneMiss, aOneHit);
++    }
++    else if (nChance > 0)   // negative picks: the entries in order, each as often as its weight
++    {
++        int nLeft = nPicks;
++        for (int i = 0; i < pTC->nTypes && nLeft > 0; ++i)
++        {
++            if (ITEMS_IblisTcEntryOut(t.pGame, 0, pTC, i))
++                continue;
++            double aOneMiss[6] = {}, aOneHit[6] = {};
++            ITEMS_IblisLootEntry(t, pTC, tMods, i, nDepth, 1, aOneMiss, aOneHit);
++            for (int nWeight = ITEMS_IblisTcWeight(pTC, i); nWeight > 0 && nLeft > 0; --nWeight, --nLeft)
++                ITEMS_IblisLootThen(aMiss, aHit, aOneMiss, aOneHit);
++        }
++    }
++    tNode.nStamp = t.nStamp;
++    tNode.tMods = tMods;
++    memcpy(tNode.aMiss, aMiss, sizeof(aMiss));
++    memcpy(tNode.aHit, aHit, sizeof(aHit));
++    return &tNode;
++}
++
++// Whether uniqueitems.txt row i (nKind 1) or setitems.txt row i (2) can be rolled on its base, as ITEMS_RollUniqueItem
++// and ITEMS_RollSetItemRecord choose; *pnRarity its weight there and *pdwCode its base.
++static int ITEMS_IblisLootSpecial(D2GameStrc* pGame, int nKind, int i, int nItemLevel, int bCowLevel, int* pnRarity, unsigned int* pdwCode)
++{
++    if (nKind == 1)
++    {
++        const D2UniqueItemsTxt& tUnique = sgptDataTables->pUniqueItemsTxt[i];
++        *pnRarity = D2_MAX(tUnique.nRarity, 1);
++        *pdwCode = tUnique.dwCode;
++        return (tUnique.nUniqueItemFlags[0] & gdwBitMasks[0]) && tUnique.nLevel <= nItemLevel && IBLIS_ModUniqueSpawnable(i)
++            && ITEMS_IblisUniqueDropConditionHolds(pGame, i);
++    }
++    const D2SetItemsTxt& tSet = sgptDataTables->pSetItemsTxt[i];
++    *pnRarity = tSet.dwRarity ? tSet.dwRarity : 1;
++    *pdwCode = tSet.dwItemCode;
++    return tSet.wLvl <= nItemLevel && (tSet.nSetId != 29 || bCowLevel);   // the Cow King's set drops in his level alone
++}
++
++static double ITEMS_IblisLootChance(IblisLootWalk& t, D2TCExShortStrc* pTC)
++{
++    ++t.nStamp;
++    const IblisLootNode* pNode = ITEMS_IblisLootClass(t, pTC, pTC->tMods, 0);
++    double fChance = 0;
++    for (int k = 0; k < 6; ++k)
++        fChance += pNode->aHit[k];
++    return fChance;
++}
++
++static int ITEMS_IblisLootAdd(IblisLoot* pOut, int nCount, int nMax, const IblisLootWalk& t, double fChance)
++{
++    if (fChance <= 0 || nCount >= nMax)
++        return nCount;
++    int i = nCount;
++    for (; i > 0 && pOut[i - 1].fChance < fChance; --i)
++        pOut[i] = pOut[i - 1];
++    pOut[i].nKind = t.nKind;
++    pOut[i].nRow = t.nRow;
++    pOut[i].fChance = fChance;
++    return nCount + 1;
++}
++
++extern "C" int IBLIS_LootTable(int nTC, int nUpgradeLevel, int nItemLevel, int nDifficulty, int nPlayers, int nMagicFind,
++    int bCowLevel, IblisLoot* pOut, int nMax)
++{
++    D2TCExShortStrc* pTC = nTC > 0 ? DATATBLS_GetTreasureClassExRecordFromIdAndLevel(nTC, nUpgradeLevel) : 0;
++    if (!pTC)
++        return 0;
++    static D2GameStrc tGame;   // what the classes' conditions read: the difficulty asked for, no quest done
++    tGame.nDifficulty = (unsigned char)nDifficulty;
++    if (!ITEMS_IblisTcConditionHolds(&tGame, 0, (int)(pTC - sgptDataTables->pTreasureClassEx)))
++        return 0;
++    const D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
++    const int nNodes = sgptDataTables->nTreasureClassEx * (int)sizeof(IblisLootNode);
++    const int nBases = pItems->nItemsTxtRecordCount * (int)sizeof(double);
++    IblisLootWalk t = { &tGame, D2_MAX(nItemLevel, 1), nMagicFind, D2_MIN(D2_MAX(nPlayers, 1), 8) };
++    t.pNodes = (IblisLootNode*)FOG_Alloc(nNodes, __FILE__, __LINE__, 0);
++    double* pBases = (double*)FOG_Alloc(nBases, __FILE__, __LINE__, 0);
++    memset(t.pNodes, 0, nNodes);
++
++    int nCount = 0;
++    for (int i = 0; i < pItems->nItemsTxtRecordCount; ++i)
++    {
++        t.nRow = t.nItemId = i;
++        pBases[i] = ITEMS_IblisLootChance(t, pTC);
++        nCount = ITEMS_IblisLootAdd(pOut, nCount, nMax, t, pBases[i]);
++    }
++    for (t.nKind = 1; t.nKind <= 2; ++t.nKind)
++    {
++        const int nRows = t.nKind == 1 ? sgptDataTables->nUniqueItemsTxtRecordCount : sgptDataTables->nSetItemsTxtRecordCount;
++        for (int i = 0; i < nRows; ++i)
++        {
++            int nRarity;
++            unsigned int dwCode;
++            const int bRolled = ITEMS_IblisLootSpecial(&tGame, t.nKind, i, t.nItemLevel, bCowLevel, &nRarity, &dwCode);
++            t.nItemId = -1;
++            if (!DATATBLS_GetItemRecordFromItemCode(dwCode, &t.nItemId) || t.nItemId < 0 || pBases[t.nItemId] <= 0)
++                continue;
++            t.nRow = i;
++            t.fShare = 0;
++            if (bRolled)
++            {
++                int nTotal = 0;
++                for (int j = 0; j < nRows; ++j)
++                {
++                    int nOther;
++                    unsigned int dwOther;
++                    if (ITEMS_IblisLootSpecial(&tGame, t.nKind, j, t.nItemLevel, bCowLevel, &nOther, &dwOther) && dwOther == dwCode)
++                        nTotal += nOther;
++                }
++                t.fShare = (double)nRarity / nTotal;
++            }
++            nCount = ITEMS_IblisLootAdd(pOut, nCount, nMax, t, ITEMS_IblisLootChance(t, pTC));
++        }
++    }
++    FOG_Free(pBases, __FILE__, __LINE__, 0);
++    FOG_Free(t.pNodes, __FILE__, __LINE__, 0);
++    return nCount;
++}
++
+ // Iblis Engine: a monster.drop behaviour's drop (engine/patches/0089; Mods.cpp IBLIS_ModMonsterDrop). The behaviour
+ // names gold and at most one item by the tables' own names (an affix or unique name a mod shares with Diablo II's
+ // means the mod's, the last of that name); the item is made as ITEMS_CreateDropAtUnit makes a treasure
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -2525,8 +2525,10 @@
+ int __fastcall MONSTERUNIQUE_GetSuperUniqueBossHcIdx(D2GameStrc* pGame, D2UnitStrc* pUnit); // 0x005A03A0
+ const char* __stdcall FOG_GetLinkNodeText(D2TxtLinkStrc* pLink, int nIndex, int bUseFallback);
+ extern "C" void MONSTERUNIQUE_IblisHeraldKill(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);   // MonsterUnique.cpp (0143)
++extern "C" void IBLIS_BestiaryKilled(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);   // GAME/Clients.cpp (0449)
+ void __fastcall SUNITDMG_KillMonster(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker, int bPetKill)
+ {
++    int bIblisPet = 0;   // Iblis Engine: a player's own pet, no kill for the bestiary (0449)
+     unsigned int nUnitType = UNIT_INVALID;
+     if (pDefender)
+     {
+@@ -2556,6 +2558,7 @@
+         }
+ 
+         D2UnitStrc* pOwner = AIGENERAL_GetMinionOwner(pDefender);
++        bIblisPet = pOwner && pOwner->dwUnitType == UNIT_PLAYER;
+         if (bPetKill && pOwner && pOwner->dwUnitType == UNIT_PLAYER)
+         {
+             PLAYERPETS_HandlePetDeath(pGame, pOwner, pDefender);
+@@ -2600,6 +2603,8 @@
+             QUESTS_ParseKill(pGame, pDefender, pAttacker);
+         }
+         IBLIS_ColossalDeath(pGame, pDefender);   // Iblis Engine: a mod's Colossal Ancient falling (D2R); nothing for 1.14d's monsters
++        if (!bIblisPet)
++            IBLIS_BestiaryKilled(pGame, pDefender, pAttacker);   // Iblis Engine: the Chronicle's bestiary (0449)
+         MONSTERUNIQUE_IblisHeraldKill(pGame, pDefender, pAttacker);   // Iblis Engine: the Herald trigger (0143); nothing without Herald tiers
+         if (IBLIS_ModHasQuestEvents())   // Iblis Engine: the quest.event behaviours (0117)
+         {
+--- /dev/null
++++ b/Source/Include/IblisLoot.h
+@@ -0,0 +1,14 @@
++// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0449): what D2Game ITEMS/Items.cpp's
++// IBLIS_LootTable works out and the Chronicle screen (D2Client Unknown_004A6460.cpp) shows.
++#pragma once
++
++struct IblisLoot
++{
++    int nKind;        // 0 a base item in any quality, 1 a unique, 2 a set item
++    int nRow;         // its row in the items table, uniqueitems.txt or setitems.txt
++    double fChance;   // the chance that one kill drops at least one, 0 to 1
++};
++
++// nUpgradeLevel: the level that picks a class of nTC's group, 0 for the class itself. Sorted, the likeliest first.
++extern "C" int IBLIS_LootTable(int nTC, int nUpgradeLevel, int nItemLevel, int nDifficulty, int nPlayers, int nMagicFind,
++    int bCowLevel, IblisLoot* pOut, int nMax);

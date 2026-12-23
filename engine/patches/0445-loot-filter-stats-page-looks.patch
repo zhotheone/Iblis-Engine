@@ -1,0 +1,1732 @@
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -144,10 +144,18 @@
+     int nGold;
+     int bQuest;
+ };
+-extern "C" int IBLIS_LootFilterShows(const IblisLootItem* pItem);   // engine/platform/Mods.cpp
++struct IblisLootStyle
++{
++    int nColor;
++    char szSound[64], szLabel[64];
++};
++extern "C" int IBLIS_LootFilterStyle(const IblisLootItem* pItem, IblisLootStyle* pStyle);   // engine/platform/Mods.cpp
+ 
+-static int IBLIS_LootFilterLabels(D2UnitStrc* pItem)
++// Whether the item is labelled, and how: the colour (-1 its own), sound and text ("" its own) its rule gives it (0445)
++extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle)
+ {
++    *pStyle = IblisLootStyle();
++    pStyle->nColor = -1;
+     D2ItemsTxt* pRecord = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
+     if (!pRecord)
+         return 1;
+@@ -166,10 +174,50 @@
+     tItem.bGold = nType == 4;
+     tItem.nGold = tItem.bGold ? STATLIST_UnitGetStatValue(pItem, 14, 0) : 0;
+     tItem.bQuest = pRecord->nQuest != 0;
+-    return IBLIS_LootFilterShows(&tItem);
++    return IBLIS_LootFilterStyle(&tItem, pStyle);
++}
++
++// A rule's color and text for the label (0445). The item's own colour codes would win over the rule's color, so they go;
++// the text, with the item's own in place of %name%, takes the name's place: the last of its lines, drawn on top.
++static void IBLIS_LootLabelText(const IblisLootStyle& tStyle, Unicode* wszText, int nText)
++{
++    Unicode wszOwn[128];
++    int n = 0, nLine = 0;
++    for (int i = 0; wszText[i].wChar && n < 127; ++i)
++    {
++        if (tStyle.nColor >= 0 && wszText[i].wChar == 0xFF && wszText[i + 1].wChar == 'c' && wszText[i + 2].wChar)
++        {
++            i += 2;
++            continue;
++        }
++        wszOwn[n++] = wszText[i];
++        if (wszText[i].wChar == '\n')
++            nLine = n;
++    }
++    wszOwn[n].wChar = 0;
++    for (n = 0; n < (tStyle.szLabel[0] ? nLine : 127) && wszOwn[n].wChar; ++n)
++        wszText[n] = wszOwn[n];
++    static const char szToken[] = "%name%";
++    const char* szLabel = tStyle.szLabel;
++    for (int i = 0; szLabel[i] && n < nText - 1; )
++    {
++        int k = 0;
++        while (szToken[k] && szLabel[i + k] == szToken[k])
++            ++k;
++        if (!szToken[k])
++        {
++            for (int j = nLine; wszOwn[j].wChar && n < nText - 1; ++j)
++                wszText[n++] = wszOwn[j];
++            i += k;
++        }
++        else
++            wszText[n++].wChar = (unsigned char)szLabel[i++];
++    }
++    wszText[n].wChar = 0;
+ }
+ 
+ // 0x004C0810
++extern "C" int IBLIS_ScreenOpen();   // Unknown_004A6460.cpp
+ extern "C" int IBLIS_ShowItemsToggle();   // engine/platform/Mods.cpp (0221)
+ void __cdecl SHOWITEMS_DrawUnitNames()
+ {
+@@ -186,13 +234,15 @@
+     DUNGEON_GetAdjacentRoomsListFromRoom(pRoom,&ppRooms,&nRoomCount);
+     unsigned char nHighlight=PALETTE_FindPaletteIndex(0,64,128);
+     gnItemLabelCount=0;
++    if(IBLIS_ScreenOpen())return;   // Iblis Engine (0445)
+     int bSelected=0;
+     for(unsigned int nRoom=0;nRoom<nRoomCount;++nRoom)
+     {
+         for(D2UnitStrc* pItem=ppRooms[nRoom]->pUnitFirst;pItem;pItem=pItem->ptRoomNext)
+         {
+             if(!UnitIsSelectable(pItem) || GetUnitType(pItem)!=4 || gnItemLabelCount>=32)continue;
+-            if(!IBLIS_LootFilterLabels(pItem))continue;   // Iblis Engine: the loot filter (0214)
++            IblisLootStyle tStyle;
++            if(!IBLIS_LootFilterLabels(pItem,&tStyle))continue;   // Iblis Engine: the loot filter (0214)
+             D2ItemLabelStrc* pLabel=&gaItemLabels[gnItemLabelCount];
+             pLabel->pItem=pItem;
+             int nX,nY,nBottom;
+@@ -231,6 +281,7 @@
+             if(nX<nMinX || nX>nMaxX || nY<-8 || nY>gnScreenHeight-16)continue;
+             pLabel->wszText[0].wChar=0;
+             UI_BuildItemHoverName(pItem,pLabel->wszText,256);
++            if(tStyle.szLabel[0] || tStyle.nColor>=0)IBLIS_LootLabelText(tStyle,pLabel->wszText,128);   // Iblis Engine (0445)
+             int nWidth,nTop;
+             D2Win_10131_GetTextDimensions(pLabel->wszText,&nWidth,&nTop);
+             nWidth+=8;
+@@ -282,7 +333,7 @@
+                 int nClassId=pItem->dwClassId;
+                 D2ItemsTxt* pRecord=DATATBLS_GetItemsTxtRecord(nClassId);
+                 if(pRecord->nQuest && pRecord->dwCode!=0x2067656C)nColor=4;
+-                pLabel->nTextColor=nColor;
++                pLabel->nTextColor=tStyle.nColor>=0?tStyle.nColor:nColor;
+             }
+             ++gnItemLabelCount;
+         }
+--- a/Source/D2Client/UNIT/Item.cpp
++++ b/Source/D2Client/UNIT/Item.cpp
+@@ -924,11 +924,27 @@
+ }
+ 
+ // 0x004C18B0
++struct IblisLootStyle
++{
++    int nColor;
++    char szSound[64], szLabel[64];
++};
++extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle);   // UI/showitems.cpp (0445)
++extern "C" int IBLIS_LootSoundRow(const char* szKey);                                // engine/platform/Mods.cpp
++
+ static void ITEM_PlayDropSound(D2UnitStrc* pItem)
+ {
+     int nDelay = 0x0C;
+     const int nSound = ITEM_GetDropSoundAndDelay(pItem, &nDelay);
+     SOUNDINST_PlaySound(0xD8, pItem, 0, 0, 0);
++    // Iblis Engine (0445): the sound the loot filter's rule gives the item, as loud wherever it drops
++    IblisLootStyle tStyle;
++    const int nLootSound = IBLIS_LootFilterLabels(pItem, &tStyle) && tStyle.szSound[0] ? IBLIS_LootSoundRow(tStyle.szSound) : 0;
++    if (nLootSound > 0)
++    {
++        SOUNDINST_PlaySound(nLootSound, 0, 0, 0, 0);
++        return;
++    }
+     if (nSound > 0)
+     {
+         const int nHandle = SOUNDINST_PlaySound(nSound, pItem, nDelay, 0, 0);
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1190,6 +1190,13 @@
+ static void __fastcall IBLIS_VideoChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*)
+ {
+     const int option = (int)(entry - gpVideoRows);
++    if (option == IBLIS_LOOK)
++    {
++        // more than the four values an entry holds: nValue only toggles, as the resolution list's does
++        const int nLooks = IBLIS_LookCount();
++        IBLIS_ChangeVideoValue(option, (IBLIS_VideoValue(option) + gnIblisOptionStep + nLooks) % nLooks);
++        return;
++    }
+     IBLIS_ChangeVideoValue(option, entry->nValue);
+     entry->nValue = IBLIS_VideoValue(option);
+     if ((option == IBLIS_HUD || option == IBLIS_HEIGHT) && D2GFX_GetResolutionMode() == 3)
+@@ -1210,7 +1217,8 @@
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Fullscreen", "Windowed", "Borderless" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Classic", "Layered", "Native" } },
+         { 1, 0, 0, "", IBLIS_HeightEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "600", "720", "900", "1080" } },
+-        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } }
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } }   // its look's name (IBLIS_DrawVideoRow)
+     };
+     if (header->nCount == 7)   // Classic has no Resolution cel
+     {
+@@ -1225,26 +1233,26 @@
+     {
+         entries[7 + IBLIS_VIDEO_COUNT] = entries[7];   // Previous
+         header->nCount += IBLIS_VIDEO_COUNT;
+-        header->nHeight = 33;   // twelve rows in 400 pixels at 640x480
+-        header->nArrowOffset = 43;
++        header->nHeight = 30;   // thirteen rows in 400 pixels at 640x480
++        header->nArrowOffset = 40;
+     }
+     gpVideoRows = entries + 7;
+     for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
+     {
+         gpVideoRows[i] = rows[i];
+-        gpVideoRows[i].nValue = IBLIS_VideoValue(i);
++        gpVideoRows[i].nValue = i == IBLIS_LOOK ? 0 : IBLIS_VideoValue(i);
+     }
+ }
+ 
+ static void IBLIS_DrawVideoRow(D2OptionEntryStrc* entry, int y, int enabled)
+ {
+-    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync" };
++    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync", "Look" };
+     const int resolution = entry->pfnChanged == ESCMENU_ResolutionChanged;
+     const char* label = resolution ? "Resolution" : labels[entry - gpVideoRows];
+     const int oldFont = D2Win_10127_SetFont(1);
+     for (int side = 0; side < (resolution ? 1 : 2); ++side)
+     {
+-        const char* text = side ? entry->szValueCels[entry->nValue] : label;
++        const char* text = !side ? label : entry - gpVideoRows == IBLIS_LOOK ? IBLIS_LookName(IBLIS_VideoValue(IBLIS_LOOK)) : entry->szValueCels[entry->nValue];
+         Unicode line[40];
+         int i = 0;
+         for (; text[i] && i < 39; ++i)
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -1606,7 +1606,189 @@
+     D2Win_10127_SetFont(nOldFont);
+ }
+ 
+-// The page (UI/ui.cpp, after the panels): its unit's lines under their headings, a page at a time.
++// The summary, the page's first (0445): what Project Diablo 2's stats page gathers, as one screen. The numbers are the
++// ones the game plays with, after the difficulty's penalty and the caps.
++extern "C" int IBLIS_ActionFrames(D2UnitStrc* pUnit, int nAction, int nBonus, int* pBonus);   // D2Common/UNITS/Units.cpp
++static int IBLIS_ResistPenaltyFor(D2UnitStrc* pUnit);
++int __stdcall STATLIST_GetMaxLifeFromUnit(D2UnitStrc* pUnit);
++
++#ifndef D2_MIN
++#define D2_MIN(a, b) ((a) < (b) ? (a) : (b))
++#endif
++// A resistance as the sheet shows it, and its cap
++static int IBLIS_TouchResist(D2UnitStrc* pUnit, int nStat, int nMaxStat, int* pMax)
++{
++    int nValue = STATLIST_UnitGetStatValue(pUnit, nStat, 0);
++    if (!IBLIS_ResistPenaltyFor(pUnit))
++        ;
++    else if (GAME_IsExpansion())
++        nValue += DATATBLS_GetDifficultyLevelsTxtRecord(GAME_GetDifficulty())->dwResistPenalty;
++    else if (GAME_GetDifficulty())
++        nValue -= GAME_GetDifficulty() == 1 ? 20 : 50;
++    *pMax = D2_MIN(STATLIST_UnitGetStatValue(pUnit, nMaxStat, 0) + 75, 95);
++    return D2_MIN(D2_MAX(nValue, -100), *pMax);
++}
++
++static int IBLIS_AdvText(const char* szText, int nX, int nY, int nColor)
++{
++    Unicode wszText[96];
++    int n = 0;
++    for (; szText[n] && n < 95; ++n)
++        wszText[n].wChar = (unsigned char)szText[n];
++    wszText[n].wChar = 0;
++    D2Win_10117_DrawText(wszText, nX, nY, nColor, 0);
++    return D2Win_10121_GetTextWidth(wszText);
++}
++
++// A named value in one of the two columns, dim when the unit has none of it.
++static void IBLIS_AdvPair(const char* szName, const char* szFormat, int nA, int nB, int nX, int nY)
++{
++    char szValue[64];
++    wsprintfA(szValue, szFormat, nA, nB);
++    IBLIS_AdvText(szName, nX, nY, nA || nB ? 0 : 5);
++    IBLIS_AdvText(szValue, nX + 97, nY, nA || nB ? 4 : 5);
++}
++
++static void IBLIS_DrawAdvSummary(D2UnitStrc* pUnit, int nLeft, int nTop, int nRight, int nBottom)
++{
++    const int bPlayer = pUnit->dwUnitType == UNIT_PLAYER;
++    const int nX = nLeft + 8, nX2 = (nLeft + nRight) / 2 + 4, nPitch = nBottom - nTop > 380 ? 13 : 11;
++    int nY = nTop + 32;
++    char szText[96];
++#define IBLIS_ADV(nStat) STATLIST_UnitGetStatValue(pUnit, nStat, 0)
++
++    // the elements, a row each: resistance and its cap, absorption, the skills' bonus damage and pierce, damage added to attacks
++    static const struct { const char* szName; int nColor, nResist, nMax, nPercent, nFlat, nMastery, nPierce, nMin; } aElements[5] = {
++        { "Fire", 1, 39, 40, 142, 143, 329, 333, 48 }, { "Cold", 3, 43, 44, 148, 149, 331, 335, 54 },
++        { "Lightning", 9, 41, 42, 144, 145, 330, 334, 50 }, { "Poison", 2, 45, 46, -1, -1, 332, 336, 57 },
++        { "Magic", 8, 37, 38, 146, 147, -1, -1, 52 } };
++    static const short anColumns[5] = { 58, 104, 160, 200, 240 };
++    static const char* const aszColumns[5] = { "Resist", "Absorb", "Skills", "Pierce", "Attack" };
++    for (int i = 0; i < 5; ++i)
++        IBLIS_AdvText(aszColumns[i], nX + anColumns[i], nY, 4);
++    nY += nPitch;
++    for (int e = 0; e < 5; ++e, nY += nPitch)
++    {
++        const int nColor = aElements[e].nColor;
++        IBLIS_AdvText(aElements[e].szName, nX, nY, nColor);
++        int nMax, nValue;
++        nValue = IBLIS_TouchResist(pUnit, aElements[e].nResist, aElements[e].nMax, &nMax);
++        if (aElements[e].nResist == 37)   // the difficulty's penalty is a mercenary's too, and never on magic (SUNITDMG_GetEffectiveResistance)
++            nValue = D2_MIN(D2_MAX(IBLIS_ADV(aElements[e].nResist), -100), nMax);
++        wsprintfA(szText, "%d / %d", nValue, nMax);
++        IBLIS_AdvText(szText, nX + anColumns[0], nY, nValue < 0 ? 1 : nColor);
++        if (aElements[e].nPercent >= 0)
++        {
++            const int nPercent = IBLIS_ADV(aElements[e].nPercent), nFlat = IBLIS_ADV(aElements[e].nFlat);
++            wsprintfA(szText, nFlat ? "%d%% +%d" : "%d%%", nPercent, nFlat);
++            IBLIS_AdvText(szText, nX + anColumns[1], nY, nPercent || nFlat ? nColor : 5);
++        }
++        if (aElements[e].nMastery >= 0)
++        {
++            nValue = IBLIS_ADV(aElements[e].nMastery);
++            wsprintfA(szText, "+%d%%", nValue);
++            IBLIS_AdvText(szText, nX + anColumns[2], nY, nValue ? nColor : 5);
++            nValue = IBLIS_ADV(aElements[e].nPierce);
++            wsprintfA(szText, "-%d%%", nValue);
++            IBLIS_AdvText(szText, nX + anColumns[3], nY, nValue ? nColor : 5);
++        }
++        int nLow = IBLIS_ADV(aElements[e].nMin), nHigh = IBLIS_ADV(aElements[e].nMin + 1);
++        if (aElements[e].nMin == 57)   // poison: 256ths a frame, over its length
++        {
++            const int nSources = D2_MAX(IBLIS_ADV(326), 1), nLength = IBLIS_ADV(59) / nSources;
++            nLow = nLow * nLength >> 8;
++            nHigh = nHigh * nLength >> 8;
++        }
++        wsprintfA(szText, "%d-%d", nLow, nHigh);
++        IBLIS_AdvText(szText, nX + anColumns[4], nY, nHigh ? nColor : 5);
++    }
++    nY += 4;
++
++    // the defenses and the attack, in two columns
++    int nRating = 0;
++    if (bPlayer)
++        nRating = SKILLDESC_CallSkillDescFunc(pUnit, 1);
++    if (!nRating)
++        nRating = IBLIS_ADV(19);
++    IBLIS_AdvPair("Defense", "%d", UNITS_GetDefense(pUnit), 0, nX, nY);
++    IBLIS_AdvPair("Attack rating", "%d", nRating, 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Damage taken", "-%d%%, -%d", D2_MIN(IBLIS_ADV(36), 50), IBLIS_ADV(34), nX, nY);
++    IBLIS_AdvPair("One hand", "%d-%d", IBLIS_ADV(21), IBLIS_ADV(22), nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Magic taken", "-%d", IBLIS_ADV(35), 0, nX, nY);
++    IBLIS_AdvPair("Two hands", "%d-%d", IBLIS_ADV(23), IBLIS_ADV(24), nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Poison length", "-%d%%", IBLIS_ADV(110), 0, nX, nY);
++    IBLIS_AdvPair("Crushing blow", "%d%%", IBLIS_ADV(136), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Curse length", "-%d%%", IBLIS_ADV(109), 0, nX, nY);
++    IBLIS_AdvPair("Open wounds", "%d%%", IBLIS_ADV(135), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Freezing", IBLIS_ADV(153) ? "Never" : IBLIS_ADV(118) ? "Half" : "Full", IBLIS_ADV(153) || IBLIS_ADV(118), 0, nX, nY);
++    IBLIS_AdvPair("Deadly strike", "%d%%", IBLIS_ADV(141), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Thorns", "%d +%d", IBLIS_ADV(78), IBLIS_ADV(128), nX, nY);
++    IBLIS_AdvPair("Critical strike", "%d%%", IBLIS_ADV(337), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Life, mana steal", "%d%%, %d%%", IBLIS_ADV(60), IBLIS_ADV(62), nX, nY);
++    IBLIS_AdvPair("Piercing attack", "%d%%", IBLIS_ADV(156), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Life, mana a kill", "%d, %d", IBLIS_ADV(86), IBLIS_ADV(138), nX, nY);
++    IBLIS_AdvPair("Run/walk", "%d%%", IBLIS_ADV(96), 0, nX2, nY);
++    nY += nPitch;
++    IBLIS_AdvPair("Magic find", "%d%%", IBLIS_ADV(80), 0, nX, nY);
++    IBLIS_AdvPair("Gold find", "%d%%", IBLIS_ADV(79), 0, nX2, nY);
++    nY += nPitch;
++    if (bPlayer)
++    {
++        IBLIS_AdvPair("Gold", "%d", IBLIS_ADV(14), 0, nX, nY);
++        IBLIS_AdvPair("Stash gold", "%d", IBLIS_ADV(15), 0, nX2, nY);
++        nY += nPitch;
++    }
++    nY += 4;
++
++    // the speeds: the bonus, the frames it gives, and the bonuses at which a frame is saved, the one reached in green
++    IBLIS_AdvText("Speed", nX, nY, 4);
++    IBLIS_AdvText("Frames", nX + 102, nY, 4);
++    IBLIS_AdvText("Breakpoints", nX + 146, nY, 4);
++    nY += nPitch;
++    static const struct { const char* szName; int nAction; } aSpeeds[4] = { { "Cast", 2 }, { "Attack", 0 }, { "Hit recovery", 1 }, { "Block", 3 } };
++    for (int s = 0; s < 4; ++s, nY += nPitch)
++    {
++        int nBonus = 0;
++        const int nFrames = IBLIS_ActionFrames(pUnit, aSpeeds[s].nAction, -1, &nBonus);
++        IBLIS_AdvText(aSpeeds[s].szName, nX, nY, 0);
++        wsprintfA(szText, "%d%%", nBonus);
++        IBLIS_AdvText(szText, nX + 70, nY, nBonus ? 4 : 5);
++        if (!nFrames)
++            continue;
++        wsprintfA(szText, "%d", nFrames);
++        IBLIS_AdvText(szText, nX + 112, nY, 4);
++        // shortcut: up to 200%, where the last useful ones of the attack and cast are; raise it if a mod gives more
++        int anPoints[40], nPoints = 0, nLast = 0, nReached = 0;
++        for (int b = 0; b <= 200 && nPoints < 40; ++b)
++        {
++            const int nNow = IBLIS_ActionFrames(pUnit, aSpeeds[s].nAction, b, 0);
++            if (b && nNow == nLast)
++                continue;
++            nLast = nNow;
++            if (b <= nBonus)
++                nReached = nPoints;
++            anPoints[nPoints++] = b;
++        }
++        // as many as fit, from the one before the one reached when not all do
++        int nFirst = nPoints > 8 ? D2_MAX(D2_MIN(nReached - 1, nPoints - 8), 0) : 0;
++        for (int nAt = nX + 146; nFirst < nPoints && nAt < nRight - 22; ++nFirst)
++        {
++            wsprintfA(szText, "%d", anPoints[nFirst]);
++            nAt += IBLIS_AdvText(szText, nAt, nY, nFirst == nReached ? 2 : nFirst < nReached ? 5 : 0) + 6;
++        }
++    }
++#undef IBLIS_ADV
++}
++
++// The page (UI/ui.cpp, after the panels): the summary, then its unit's lines under their headings, a page at a time.
+ extern "C" void IBLIS_DrawAdvStatsPage()
+ {
+     D2UnitStrc* pUnit = gbIblisAdvStats && IBLIS_AdvStatsOn() ? IBLIS_AdvStatsUnit() : 0;
+@@ -1630,7 +1812,7 @@
+             aRowLine[nRows++] = -1 - aGroups[i];
+         aRowLine[nRows++] = i;
+     }
+-    gnIblisAdvStatsPages = nRows ? (nRows + IBLIS_ADVSTATS_ROWS - 1) / IBLIS_ADVSTATS_ROWS : 1;
++    gnIblisAdvStatsPages = 1 + (nRows + IBLIS_ADVSTATS_ROWS - 1) / IBLIS_ADVSTATS_ROWS;
+     if (gnIblisAdvStatsPage >= gnIblisAdvStatsPages)
+         gnIblisAdvStatsPage = 0;
+     int nLeft, nTop, nRight, nBottom;
+@@ -1639,16 +1821,17 @@
+     const int nOldFont = D2Win_10127_SetFont(6);
+     Unicode wszTitle[32];
+     IBLIS_AdvStatsString("AdvancedStats", L"Advanced Stats", wszTitle, 32);
+-    D2Win_10117_DrawText(wszTitle, (nLeft + nRight) / 2 - D2Win_10121_GetTextWidth(wszTitle) / 2, nTop + 18, 4, 0);
+-    int nY = nTop + 36;
+-    if (!nLines)
++    if (!gnIblisAdvStatsPage)
+     {
+-        Unicode wszNone[64];
+-        IBLIS_AdvStatsString("IblisAdvancedStatsNone", L"No bonuses", wszNone, 64);
+-        D2Win_10117_DrawText(wszNone, (nLeft + nRight) / 2 - D2Win_10121_GetTextWidth(wszNone) / 2, nY, 0, 0);
++        char szLevel[32];
++        wsprintfA(szLevel, "Level %d", STATLIST_UnitGetStatValue(pUnit, STAT_LEVEL, 0));
++        IBLIS_AdvText(szLevel, nLeft + 8, nTop + 18, 0);
++        IBLIS_DrawAdvSummary(pUnit, nLeft, nTop, nRight, nBottom);
+     }
+-    const int nFirst = gnIblisAdvStatsPage * IBLIS_ADVSTATS_ROWS;
+-    for (int r = nFirst; r < nRows && r < nFirst + IBLIS_ADVSTATS_ROWS && nY < nBottom - 16; ++r, nY += 12)
++    D2Win_10117_DrawText(wszTitle, (nLeft + nRight) / 2 - D2Win_10121_GetTextWidth(wszTitle) / 2, nTop + 18, 4, 0);
++    int nY = nTop + 36;
++    const int nFirst = (gnIblisAdvStatsPage - 1) * IBLIS_ADVSTATS_ROWS;
++    for (int r = nFirst; r >= 0 && r < nRows && r < nFirst + IBLIS_ADVSTATS_ROWS && nY < nBottom - 16; ++r, nY += 12)
+     {
+         if (aRowLine[r] < 0)
+         {
+@@ -4402,8 +4585,8 @@
+ // enabled or not, show or hide, in order) and the chosen rule's tests, as D2R's rule details have them: rarity (with
+ // ethereal/socketed), quality, the equipment and the other items' categories, and gold piles. An edit is saved at once
+ // (engine/platform/Mods.cpp rewrites the profile's code in D2R's names). The profile being edited is the one in use.
+-// What the classic screen has no text box for: names (a new profile is "Profile N", renamed with /lootfilter rename;
+-// a rule is "Rule N") and single item codes (a rule's are kept and counted, imported with its profile).
++// (0445) One rule at a time is shown whole: its name, what it tests, the categories beside the base items of the one
++// chosen (normal, exceptional and elite in columns), and the colour, sound and text it gives what it labels.
+ // D2R's screen in HD only, with art the classic look lacks, so it is the classic font on a dark box (Claude, 2026-12-10).
+ struct IblisLootRuleView
+ {
+@@ -4432,21 +4615,43 @@
+ extern "C" int IBLIS_LootEdMoveRule(int nProfile, int nRule, int nBy);
+ extern "C" int IBLIS_LootEdCategoryCount();
+ extern "C" int IBLIS_LootEdCategory(int nCategory, char* szOut, int nOut, int* pEquipment, int* pParent);
+-extern "C" int IBLIS_LootEdRuleCode(int nProfile, int nRule, unsigned int dwCode, unsigned int dwTypeCode, int bToggle);   // 0233
++struct IblisLootBase
++{
++    unsigned int dwCode, dwTypeCode;
++};
++struct IblisLootStyle
++{
++    int nColor;
++    char szSound[64], szLabel[64];
++};
++extern "C" int IBLIS_LootEdItemCategory(const IblisLootBase* pBase);   // (0445) and those below
++extern "C" int IBLIS_LootEdItemOn(int nProfile, int nRule, const IblisLootBase* pBase);
++extern "C" void IBLIS_LootEdToggleItem(int nProfile, int nRule, const IblisLootBase* pBase, const IblisLootBase* aAll, int nAll);
++extern "C" void IBLIS_LootEdToggleCategory(int nProfile, int nRule, int nCategory, const IblisLootBase* aAll, int nAll);
++extern "C" int IBLIS_LootEdRenameSelected(const char* szName);
++extern "C" void IBLIS_LootEdRenameRule(int nProfile, int nRule, const char* szName);
++extern "C" int IBLIS_LootEdCopyRule(int nProfile, int nRule);
++extern "C" int IBLIS_LootEdRuleStyle(int nProfile, int nRule, IblisLootStyle* pStyle, int bSet);
++extern "C" int IBLIS_LootSoundAt(int nIndex, char* szKey, char* szName, int nOut);
++extern "C" int IBLIS_LootSoundRow(const char* szKey);
+ 
+ #define IBLIS_LF_W 700
+ #define IBLIS_LF_H 476   // the Chronicle's height (0247)
+-#define IBLIS_LF_ROWS 16
+-#define IBLIS_LF_MAX_HITS 160
++#define IBLIS_LF_ROWS 15        // the rules' list
++#define IBLIS_LF_CAT_ROWS 14    // the categories'
++#define IBLIS_LF_ITEM_ROWS 12   // the base items', of three columns
++#define IBLIS_LF_MAX_HITS 200
++#define IBLIS_LF_MAX_BASES 1200
++#define IBLIS_LF_RIGHT 220      // where the chosen rule's side starts
++#define IBLIS_LF_ITEMS 382      // where the base items start
+ 
+ enum IblisLfAction
+ {
+-    IBLIS_LF_CLOSE, IBLIS_LF_PROFILE, IBLIS_LF_NEW_PROFILE, IBLIS_LF_DELETE_PROFILE, IBLIS_LF_OFF,
+-    IBLIS_LF_RULE, IBLIS_LF_RULE_ENABLED, IBLIS_LF_RULE_TYPE, IBLIS_LF_NEW_RULE, IBLIS_LF_DELETE_RULE, IBLIS_LF_RULE_UP,
+-    IBLIS_LF_RULE_DOWN, IBLIS_LF_RARITY, IBLIS_LF_ETHSOCK, IBLIS_LF_TIER, IBLIS_LF_CATEGORY, IBLIS_LF_MISC_CATEGORY,
+-    IBLIS_LF_GOLD, IBLIS_LF_GOLD_BY, IBLIS_LF_PROFILES_PAGE, IBLIS_LF_RULES_PAGE,
+-    IBLIS_LF_SEARCH, IBLIS_LF_ITEM_CODE, IBLIS_LF_NOTHING,
+-    IBLIS_LF_PRESETS,   // 0248: add the mod's preset profiles   // 0233: the item search box, a found item, the list's ground
++    IBLIS_LF_CLOSE = 1, IBLIS_LF_PROFILE_BY, IBLIS_LF_NEW_PROFILE, IBLIS_LF_DELETE_PROFILE, IBLIS_LF_OFF, IBLIS_LF_PRESETS,
++    IBLIS_LF_RULE, IBLIS_LF_RULE_ENABLED, IBLIS_LF_RULE_TYPE, IBLIS_LF_NEW_RULE, IBLIS_LF_COPY_RULE, IBLIS_LF_DELETE_RULE, IBLIS_LF_RULE_MOVE,
++    IBLIS_LF_RARITY, IBLIS_LF_ETHSOCK, IBLIS_LF_TIER, IBLIS_LF_GOLD, IBLIS_LF_CATEGORY, IBLIS_LF_CATEGORY_ON, IBLIS_LF_ITEM,
++    IBLIS_LF_COLOR, IBLIS_LF_SOUND_BY, IBLIS_LF_SOUND_PLAY, IBLIS_LF_LABEL_TOKEN, IBLIS_LF_SCROLL_RULES, IBLIS_LF_SCROLL_CATS, IBLIS_LF_SCROLL_ITEMS,
++    IBLIS_LF_SEARCH, IBLIS_LF_EDIT_PROFILE, IBLIS_LF_EDIT_RULE, IBLIS_LF_EDIT_GOLD, IBLIS_LF_EDIT_LABEL,   // the text boxes, which take the keys
+ };
+ 
+ struct IblisLfHit
+@@ -4456,14 +4661,21 @@
+ 
+ static int gbIblisLf;
+ static int gnIblisLfRule;
+-static int gnIblisLfProfileTop, gnIblisLfRuleTop;
++static int gnIblisLfRuleTop, gnIblisLfCatTop, gnIblisLfItemTop;
++static int gnIblisLfCats, gnIblisLfItemRows;   // how many rows the categories and the base items have now
++static int gnIblisLfCategory = 1;   // the category whose base items are shown
+ static int gnIblisLfConfirm = -1;   // the delete button waiting for its second click (IBLIS_LF_DELETE_PROFILE or _RULE)
+ static IblisLfHit gaIblisLfHits[IBLIS_LF_MAX_HITS];
+ static int gnIblisLfHits;
+ static int gnIblisLfMouseX, gnIblisLfMouseY;
+ static char gszIblisLfSearch[32];   // the item search box's text, lower case (0233)
+-static int gbIblisLfSearchFocus;
+-#define IBLIS_LF_SEARCH_ROWS 12
++static int gnIblisLfFocus;          // the text box that has the keys (IBLIS_LF_SEARCH, IBLIS_LF_EDIT_..), 0 for none
++static char gszIblisLfEdit[64];     // what is typed in it, the search box aside; kept once it loses the keys
++
++// The base items the filter has a category for, in items.txt's order, read once a mod's tables are loaded.
++static IblisLootBase gaIblisLfBases[IBLIS_LF_MAX_BASES];
++static struct { int nItem, nCategory; } gaIblisLfBaseOf[IBLIS_LF_MAX_BASES];
++static int gnIblisLfBases;
+ 
+ static void IBLIS_LfBox(int* pLeft, int* pTop)
+ {
+@@ -4508,9 +4720,29 @@
+     return (unsigned char)pCode[0] | (unsigned char)pCode[1] << 8 | (unsigned char)pCode[2] << 16 | (unsigned int)(unsigned char)pCode[3] << 24;
+ }
+ 
++static void IBLIS_LfReadBases()
++{
++    D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
++    gnIblisLfBases = 0;
++    for (int i = 0; pItems && i < pItems->nItemsTxtRecordCount && gnIblisLfBases < IBLIS_LF_MAX_BASES; ++i)
++    {
++        const D2ItemsTxt& tItem = pItems->pItemsTxt[i];
++        const Unicode* wszName = D2LANG_GetStringFromTblIndex(tItem.wNameStr);
++        if ((!tItem.nSpawnable && !tItem.nQuest) || !wszName || !wszName[0].wChar)
++            continue;
++        const IblisLootBase tBase = { tItem.dwCode, IBLIS_LfTypeCode(tItem) };
++        const int nCategory = IBLIS_LootEdItemCategory(&tBase);
++        if (!nCategory)
++            continue;
++        gaIblisLfBaseOf[gnIblisLfBases].nItem = i;
++        gaIblisLfBaseOf[gnIblisLfBases].nCategory = nCategory;
++        gaIblisLfBases[gnIblisLfBases++] = tBase;
++    }
++}
++
+ // The loot filter screen in the Chronicle's look (engine/patches/0247): the same stone and gold edge, title and close
+-// button, the profiles and rules as rows, its buttons as boxes, LoD's check boxes, Font16 headings and Font8 rows.
+-#define IBLIS_LF_PITCH 22   // the profiles' and rules' rows
++// button, the rules as rows, its buttons as boxes, LoD's check boxes, Font16 headings and Font8 rows.
++#define IBLIS_LF_PITCH 22   // the rules' rows
+ #define IBLIS_LF_CHECK 16   // the check boxes' rows
+ 
+ static void IBLIS_LfRecord(int nLeft, int nTop, int nRight, int nBottom, int nAction, int nArg)
+@@ -4540,13 +4772,21 @@
+     return nWidth;
+ }
+ 
+-// A check box (LoD's) and its label (Font6); nY is the label's line. Gives its width.
+-static int IBLIS_LfCheckBox(const Unicode* wszLabel, int bChecked, int nX, int nY, int nAction, int nArg)
++// A check box: nOn 0 empty, 1 filled, 2 partly (a bar). Not LoD's, whose two frames are hard to tell apart this small.
++static void IBLIS_LfTick(int nX, int nY, int nOn)
+ {
+-    const int nWidth = 18 + D2Win_10121_GetTextWidth(wszLabel);
++    IBLIS_ChrRow(nX + 2, nY - 9, nX + 13, nY + 2, nOn != 0);
++    if (nOn)
++        D2GFX_DrawBox(nX + 5, nY - (nOn == 1 ? 6 : 4), nX + 11, nY - (nOn == 1 ? 0 : 2), IBLIS_CHR_LIGHT, 5);
++}
++
++// A check box and its label (Font6), cut to nMax wide when it is given; nY is the label's line. Gives its width.
++static int IBLIS_LfCheckBox(const Unicode* wszLabel, int bChecked, int nX, int nY, int nMax, int nAction, int nArg)
++{
++    const int nWidth = nMax ? nMax : 18 + D2Win_10121_GetTextWidth(wszLabel);
+     const int bHover = IBLIS_LfOver(nX, nY - 12, nX + nWidth, nY + 4);
+-    IBLIS_ChrDrawCel(IBLIS_CEL_CHECK, bChecked ? 1 : 0, nX, nY + 4, 5);
+-    D2Win_10117_DrawText(wszLabel, nX + 18, nY, bHover ? 9 : bChecked ? 4 : 0, 0);
++    IBLIS_LfTick(nX, nY, bChecked != 0);
++    IBLIS_ChrDrawFit(wszLabel, nX + 18, nY, bHover ? 9 : bChecked ? 4 : 0, nWidth - 18);
+     IBLIS_LfRecord(nX, nY - 12, nX + nWidth, nY + 4, nAction, nArg);
+     return nWidth;
+ }
+@@ -4555,14 +4795,7 @@
+ {
+     Unicode wszText[96];
+     IBLIS_ChrText(szKey, wszDefault, wszText, 96);
+-    return IBLIS_LfCheckBox(wszText, bChecked, nX, nY, nAction, nArg);
+-}
+-
+-static int IBLIS_LfCheckUtf8(const char* szName, int bChecked, int nX, int nY, int nAction, int nArg)
+-{
+-    Unicode wszText[96];
+-    IBLIS_ChrFromUtf8(szName, wszText, 96);
+-    return IBLIS_LfCheckBox(wszText, bChecked, nX, nY, nAction, nArg);
++    return IBLIS_LfCheckBox(wszText, bChecked, nX, nY, 0, nAction, nArg);
+ }
+ 
+ // A heading: Font16 in gold.
+@@ -4575,15 +4808,408 @@
+     D2Win_10127_SetFont(nOldFont);
+ }
+ 
+-// A list's row: a dark box with the text (Font8), lit when chosen. nRight is its right edge.
+-static void IBLIS_LfRow(const Unicode* wszText, int nX, int nRight, int nY, int nAction, int nArg, int bOn, int bDim)
++// A text box: szText, or what is being typed while it has the keys; szHint, dim, when it is empty.
++static void IBLIS_LfTextBox(const char* szText, const char* szHint, int nX, int nRight, int nY, int nAction, int nColor)
+ {
+-    const int bHover = IBLIS_LfOver(nX, nY - 15, nRight, nY + 5);
+-    IBLIS_ChrRow(nX, nY - 15, nRight, nY + 5, bOn);
++    const int bFocus = gnIblisLfFocus == nAction;
++    const int bHover = IBLIS_LfOver(nX, nY - 15, nRight, nY + 6);
++    IBLIS_ChrRow(nX, nY - 15, nRight, nY + 6, bFocus || bHover);
++    IBLIS_LfRecord(nX, nY - 15, nRight, nY + 6, nAction, 0);
+     const int nOldFont = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-    IBLIS_ChrDrawFit(wszText, nX + 6, nY, bHover ? 9 : bOn ? 4 : bDim ? 5 : 0, nRight - nX - 10);
++    Unicode wszLine[80];
++    if (bFocus)
++    {
++        IBLIS_ChrAscii(gszIblisLfEdit, wszLine, 70);
++        int n = 0;
++        while (wszLine[n].wChar)
++            ++n;
++        wszLine[n].wChar = (GetTickCount() / 500) & 1 ? '_' : 0;
++        wszLine[n + 1].wChar = 0;
++        const Unicode* pStart = wszLine;
++        while (pStart->wChar && IBLIS_ChrWidth(pStart) > nRight - nX - 12)
++            ++pStart;
++        IBLIS_ChrDraw(pStart, nX + 6, nY, nColor);
++    }
++    else
++    {
++        IBLIS_ChrFromUtf8(*szText ? szText : szHint, wszLine, 70);
++        IBLIS_ChrDrawFit(wszLine, nX + 6, nY, *szText ? nColor : 5, nRight - nX - 10);
++    }
+     D2Win_10127_SetFont(nOldFont);
+-    IBLIS_LfRecord(nX, nY - 15, nRight, nY + 5, nAction, nArg);
++}
++
++static void IBLIS_LfCopy(char* szTo, const char* szFrom, int nTo)
++{
++    int n = 0;
++    for (; szFrom[n] && n < nTo - 1; ++n)
++        szTo[n] = szFrom[n];
++    szTo[n] = 0;
++}
++
++// Gives a text box the keys (0 for none), after keeping what was typed in the one that had them.
++static void IBLIS_LfFocus(int nField)
++{
++    const int nProfile = IBLIS_LootEdSelected();
++    IblisLootRuleView tView;
++    IblisLootStyle tStyle;
++    const int bRule = nProfile >= 0 && IBLIS_LootEdRuleGet(nProfile, gnIblisLfRule, &tView) && IBLIS_LootEdRuleStyle(nProfile, gnIblisLfRule, &tStyle, 0);
++    switch (nField == gnIblisLfFocus ? 0 : gnIblisLfFocus)
++    {
++    case IBLIS_LF_EDIT_PROFILE:
++        IBLIS_LootEdRenameSelected(gszIblisLfEdit);
++        break;
++    case IBLIS_LF_EDIT_RULE:
++        if (bRule && gszIblisLfEdit[0])
++            IBLIS_LootEdRenameRule(nProfile, gnIblisLfRule, gszIblisLfEdit);
++        break;
++    case IBLIS_LF_EDIT_GOLD:
++        if (bRule)
++        {
++            tView.nGold = 0;
++            for (int i = 0; gszIblisLfEdit[i] >= '0' && gszIblisLfEdit[i] <= '9' && i < 8; ++i)
++                tView.nGold = tView.nGold * 10 + gszIblisLfEdit[i] - '0';
++            tView.bGold = 1;
++            IBLIS_LootEdRuleSet(nProfile, gnIblisLfRule, &tView);
++        }
++        break;
++    case IBLIS_LF_EDIT_LABEL:
++        if (bRule)
++        {
++            IBLIS_LfCopy(tStyle.szLabel, gszIblisLfEdit, sizeof(tStyle.szLabel));
++            IBLIS_LootEdRuleStyle(nProfile, gnIblisLfRule, &tStyle, 1);
++        }
++        break;
++    }
++    if (nField != gnIblisLfFocus)
++    {
++        gszIblisLfEdit[0] = 0;
++        if (nField == IBLIS_LF_EDIT_PROFILE)
++            IBLIS_LootEdProfileName(nProfile, gszIblisLfEdit, sizeof(gszIblisLfEdit));
++        else if (nField == IBLIS_LF_EDIT_RULE)
++            IBLIS_LootEdRuleName(nProfile, gnIblisLfRule, gszIblisLfEdit, sizeof(gszIblisLfEdit));
++        else if (nField == IBLIS_LF_EDIT_GOLD && bRule)
++            wsprintfA(gszIblisLfEdit, "%d", tView.nGold);
++        else if (nField == IBLIS_LF_EDIT_LABEL && bRule)
++            IBLIS_LfCopy(gszIblisLfEdit, tStyle.szLabel, sizeof(gszIblisLfEdit));
++    }
++    gnIblisLfFocus = nField;
++}
++
++// A key typed into a text box of names: a US keyboard's characters, Backspace, Enter keeps the text, Escape leaves the
++// old one. The game's fonts and the profile's code take any; the keys give no others.
++// shortcut: a US layout's keys only, take WM_CHAR when names in other alphabets are wanted
++extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int nKey);
++static int IBLIS_LfType(int nKey)
++{
++    static const char szDigits[] = ")!@#$%^&*(";
++    static const char szPlain[] = ";=,-./`", szShift[] = ":+<_>?~";       // 0xBA to 0xC0
++    static const char szPlain2[] = "[\\]'", szShift2[] = "{|}\"";          // 0xDB to 0xDE
++    const int bShift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
++    char c = 0;
++    if (nKey >= 'A' && nKey <= 'Z')
++        c = (char)(bShift ? nKey : nKey - 'A' + 'a');
++    else if (nKey >= '0' && nKey <= '9')
++        c = bShift ? szDigits[nKey - '0'] : (char)nKey;
++    else if (nKey >= 0x60 && nKey <= 0x69)
++        c = (char)(nKey - 0x60 + '0');
++    else if (nKey == ' ')
++        c = ' ';
++    else if (nKey >= 0xBA && nKey <= 0xC0)
++        c = (bShift ? szShift : szPlain)[nKey - 0xBA];
++    else if (nKey >= 0xDB && nKey <= 0xDE)
++        c = (bShift ? szShift2 : szPlain2)[nKey - 0xDB];
++    int n = 0;
++    while (gszIblisLfEdit[n])
++        ++n;
++    if (c && gnIblisLfFocus == IBLIS_LF_EDIT_GOLD && (c < '0' || c > '9' || n >= 7))
++        return 1;
++    if (c && n < 40)
++    {
++        gszIblisLfEdit[n] = c;
++        gszIblisLfEdit[n + 1] = 0;
++    }
++    else if (nKey == 0x08 && n)
++        gszIblisLfEdit[n - 1] = 0;
++    else if (nKey == 0x0D)
++        IBLIS_LfFocus(0);
++    else if (nKey == 0x1B)
++        gnIblisLfFocus = 0;
++    return 1;
++}
++
++// The rules of the profile in use, in order: each one's switch, Show or Hide, and name, in the colour it gives.
++static void IBLIS_LfDrawRules(int nLeft, int nTop, int nBottom, int nProfile, int nRules)
++{
++    const int nListTop = nTop + 104, nButtonsY = nBottom - 12;
++    IBLIS_ChrRow(nLeft + 8, nTop + 64, nLeft + IBLIS_LF_RIGHT - 6, nBottom - 4, 0);
++    IBLIS_LfHeading("LootFilterRules", L"Rules", nLeft + 14, nTop + 82);
++    if (nProfile < 0)
++        return;
++    int nX = nLeft + 118;
++    nX += IBLIS_LfBoxButton("Up", nX, nTop + 81, IBLIS_LF_RULE_MOVE, -1, 0, gnIblisLfRule <= 0) + 4;
++    IBLIS_LfBoxButton("Down", nX, nTop + 81, IBLIS_LF_RULE_MOVE, 1, 0, gnIblisLfRule + 1 >= nRules);
++    const int nRight = nLeft + IBLIS_LF_RIGHT - (nRules > IBLIS_LF_ROWS ? 26 : 12);
++    for (int r = 0; r < IBLIS_LF_ROWS && gnIblisLfRuleTop + r < nRules; ++r)
++    {
++        const int nRule = gnIblisLfRuleTop + r, nY = nListTop + r * IBLIS_LF_PITCH, bOn = nRule == gnIblisLfRule;
++        IblisLootRuleView tView;
++        IblisLootStyle tStyle;
++        Unicode wszText[64];
++        char szName[64];
++        IBLIS_LootEdRuleGet(nProfile, nRule, &tView);
++        IBLIS_LootEdRuleStyle(nProfile, nRule, &tStyle, 0);
++        IBLIS_LfTick(nLeft + 14, nY - 1, tView.bEnabled != 0);
++        IBLIS_LfRecord(nLeft + 12, nY - 15, nLeft + 32, nY + 5, IBLIS_LF_RULE_ENABLED, nRule);
++        const int bTypeHover = IBLIS_LfOver(nLeft + 34, nY - 15, nLeft + 72, nY + 5);
++        IBLIS_ChrRow(nLeft + 34, nY - 15, nLeft + 72, nY + 5, bTypeHover);
++        D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++        IBLIS_ChrText(tView.bHide ? "HideRule" : "ShowRule", tView.bHide ? L"Hide" : L"Show", wszText, 16);
++        IBLIS_ChrDrawCentred(wszText, nLeft + 53, nY, bTypeHover ? 9 : !tView.bEnabled ? 5 : tView.bHide ? 8 : 2);
++        IBLIS_LfRecord(nLeft + 34, nY - 15, nLeft + 72, nY + 5, IBLIS_LF_RULE_TYPE, nRule);
++        IBLIS_LootEdRuleName(nProfile, nRule, szName, sizeof(szName));
++        IBLIS_ChrFromUtf8(szName, wszText, 40);
++        const int bHover = IBLIS_LfOver(nLeft + 74, nY - 15, nRight, nY + 5);
++        IBLIS_ChrRow(nLeft + 74, nY - 15, nRight, nY + 5, bOn || bHover);
++        IBLIS_ChrDrawFit(wszText, nLeft + 80, nY, !tView.bEnabled ? 5 : tStyle.nColor >= 0 && !tView.bHide ? tStyle.nColor : bOn ? 4 : 0, nRight - nLeft - 84);
++        IBLIS_LfRecord(nLeft + 74, nY - 15, nRight, nY + 5, IBLIS_LF_RULE, nRule);
++    }
++    if (nRules > IBLIS_LF_ROWS)
++    {
++        IBLIS_ChrScrollBar(nRight + 3, nListTop - 15, nListTop + (IBLIS_LF_ROWS - 1) * IBLIS_LF_PITCH + 5, gnIblisLfRuleTop, nRules, IBLIS_LF_ROWS);
++        IBLIS_LfRecord(nRight + 3, nListTop - 15, nRight + 15, nListTop + (IBLIS_LF_ROWS - 1) * IBLIS_LF_PITCH + 5, IBLIS_LF_SCROLL_RULES, nRules);
++    }
++    D2Win_10127_SetFont(6);
++    IBLIS_ChrDrawA("An item no rule fits is shown.", nLeft + 14, nButtonsY - 22, 5);
++    nX = nLeft + 14;
++    nX += IBLIS_LfBoxButton("New", nX, nButtonsY, IBLIS_LF_NEW_RULE, 0, 0, 0) + 4;
++    nX += IBLIS_LfBoxButton("Copy", nX, nButtonsY, IBLIS_LF_COPY_RULE, 0, 0, !nRules) + 4;
++    IBLIS_LfBoxButton(gnIblisLfConfirm == IBLIS_LF_DELETE_RULE ? "Delete?" : "Delete", nX, nButtonsY, IBLIS_LF_DELETE_RULE, 0, gnIblisLfConfirm == IBLIS_LF_DELETE_RULE, !nRules);
++}
++
++// The categories, each with how many of its base items the rule has.
++static void IBLIS_LfDrawCategories(int nX, int nRight, int nTop, const unsigned char* aOn)
++{
++    const int nCategories = IBLIS_LootEdCategoryCount();
++    static int aHave[64], aAll[64], aParent[64];
++    memset(aHave, 0, sizeof(aHave));
++    memset(aAll, 0, sizeof(aAll));
++    char szName[96];
++    for (int c = 1; c < nCategories; ++c)
++        IBLIS_LootEdCategory(c, szName, sizeof(szName), 0, &aParent[c]);
++    for (int i = 0; i < gnIblisLfBases; ++i)
++    {
++        const int c = gaIblisLfBaseOf[i].nCategory, nParent = aParent[c & 63];
++        ++aAll[c & 63];
++        aHave[c & 63] += aOn[i] != 0;
++        if (nParent > 0 && nParent < 64)
++        {
++            ++aAll[nParent];
++            aHave[nParent] += aOn[i] != 0;
++        }
++    }
++    gnIblisLfCats = 0;
++    for (int c = 1; c < nCategories; ++c)
++    {
++        if (!aAll[c])
++            continue;   // no base item is in it, so a rule can't use it
++        const int r = gnIblisLfCats++ - gnIblisLfCatTop;
++        if (r < 0 || r >= IBLIS_LF_CAT_ROWS)
++            continue;
++        const int nY = nTop + r * IBLIS_LF_CHECK, nIn = aParent[c] > 0 ? 8 : 0, bOn = c == gnIblisLfCategory && !gszIblisLfSearch[0];
++        const int bHover = IBLIS_LfOver(nX + nIn + 18, nY - 12, nRight, nY + 4);
++        if (bOn)
++            D2GFX_DrawBox(nX + nIn + 17, nY - 12, nRight, nY + 3, IBLIS_CHR_DIM, 1);
++        IBLIS_LfTick(nX + nIn, nY, !aHave[c] ? 0 : aHave[c] == aAll[c] ? 1 : 2);
++        IBLIS_LfRecord(nX + nIn, nY - 12, nX + nIn + 17, nY + 4, IBLIS_LF_CATEGORY_ON, c);
++        IBLIS_LfRecord(nX + nIn + 18, nY - 12, nRight, nY + 4, IBLIS_LF_CATEGORY, c);
++        char szCount[24];
++        wsprintfA(szCount, "%d/%d", aHave[c], aAll[c]);
++        Unicode wszText[96];
++        IBLIS_ChrAscii(szCount, wszText, 24);
++        const int nCount = IBLIS_ChrWidth(wszText);
++        IBLIS_ChrDraw(wszText, nRight - nCount - 3, nY, aHave[c] ? 4 : 5);
++        IBLIS_LootEdCategory(c, szName, sizeof(szName), 0, 0);
++        IBLIS_ChrFromUtf8(szName, wszText, 96);
++        IBLIS_ChrDrawFit(wszText, nX + nIn + 20, nY, bHover ? 9 : bOn ? 4 : 0, nRight - nX - nIn - nCount - 28);
++    }
++    gnIblisLfCatTop = gnIblisLfCatTop > gnIblisLfCats - IBLIS_LF_CAT_ROWS ? gnIblisLfCats - IBLIS_LF_CAT_ROWS : gnIblisLfCatTop;
++    if (gnIblisLfCatTop < 0)
++        gnIblisLfCatTop = 0;
++    IBLIS_ChrScrollBar(nRight + 3, nTop - 12, nTop + IBLIS_LF_CAT_ROWS * IBLIS_LF_CHECK - 12, gnIblisLfCatTop, gnIblisLfCats, IBLIS_LF_CAT_ROWS);
++    IBLIS_LfRecord(nRight + 3, nTop - 12, nRight + 15, nTop + IBLIS_LF_CAT_ROWS * IBLIS_LF_CHECK - 12, IBLIS_LF_SCROLL_CATS, 0);
++}
++
++// The base items of the category chosen, or those the search box finds. Where they have exceptional and elite versions a
++// row is one item's three; else they fill the columns in turn.
++static void IBLIS_LfDrawItems(int nX, int nRight, int nTop, const unsigned char* aOn)
++{
++    static short anCell[IBLIS_LF_MAX_BASES][3];
++    static unsigned int anFamily[IBLIS_LF_MAX_BASES];
++    D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
++    if (!pItems)
++        return;
++    int aParent[64] = {}, bTiers = 0, nCells = 0;
++    char szName[96];
++    for (int c = 1; c < IBLIS_LootEdCategoryCount(); ++c)
++        IBLIS_LootEdCategory(c, szName, sizeof(szName), 0, &aParent[c]);
++    static short anShown[IBLIS_LF_MAX_BASES];
++    int nShown = 0;
++    for (int i = 0; i < gnIblisLfBases; ++i)
++    {
++        const D2ItemsTxt& tItem = pItems->pItemsTxt[gaIblisLfBaseOf[i].nItem];
++        const int c = gaIblisLfBaseOf[i].nCategory;
++        if (gszIblisLfSearch[0] ? !IBLIS_LfMatches(D2LANG_GetStringFromTblIndex(tItem.wNameStr)) : c != gnIblisLfCategory && aParent[c & 63] != gnIblisLfCategory)
++            continue;
++        anShown[nShown++] = (short)i;
++        bTiers |= !gszIblisLfSearch[0] && (tItem.dwCode == tItem.dwUberCode || tItem.dwCode == tItem.dwUltraCode);
++    }
++    for (int k = 0; k < nShown; ++k)
++    {
++        const D2ItemsTxt& tItem = pItems->pItemsTxt[gaIblisLfBaseOf[anShown[k]].nItem];
++        int nRow = nCells / 3, nColumn = nCells % 3;
++        if (bTiers)
++        {
++            nColumn = tItem.dwCode == tItem.dwUberCode ? 1 : tItem.dwCode == tItem.dwUltraCode ? 2 : 0;
++            for (nRow = 0; nRow < nCells && (anFamily[nRow] != tItem.dwNormCode || anCell[nRow][nColumn] >= 0); ++nRow)
++                ;
++        }
++        if (nRow == (bTiers ? nCells : nCells / 3) && (bTiers || !nColumn))
++        {
++            anFamily[nRow] = tItem.dwNormCode;
++            anCell[nRow][0] = anCell[nRow][1] = anCell[nRow][2] = -1;
++            nCells += bTiers;
++        }
++        nCells += !bTiers;
++        anCell[nRow][nColumn] = anShown[k];
++    }
++    gnIblisLfItemRows = bTiers ? nCells : (nCells + 2) / 3;
++    if (gnIblisLfItemTop > gnIblisLfItemRows - IBLIS_LF_ITEM_ROWS)
++        gnIblisLfItemTop = gnIblisLfItemRows - IBLIS_LF_ITEM_ROWS;
++    if (gnIblisLfItemTop < 0)
++        gnIblisLfItemTop = 0;
++
++    const int nWidth = (nRight - 14 - nX) / 3;
++    if (bTiers)
++        for (int t = 0; t < 3; ++t)
++        {
++            Unicode wszText[32];
++            IBLIS_ChrText(gaIblisChrTierKeys[t], gaIblisChrTierText[t], wszText, 32);
++            IBLIS_ChrDraw(wszText, nX + t * nWidth + 18, nTop - 17, 5);
++        }
++    int nOver = -1, nOverX = 0, nOverY = 0;
++    for (int r = 0; r < IBLIS_LF_ITEM_ROWS && gnIblisLfItemTop + r < gnIblisLfItemRows; ++r)
++        for (int t = 0; t < 3; ++t)
++        {
++            const int i = anCell[gnIblisLfItemTop + r][t], nCellX = nX + t * nWidth, nY = nTop + r * IBLIS_LF_CHECK;
++            if (i < 0)
++                continue;
++            IBLIS_LfCheckBox(D2LANG_GetStringFromTblIndex(pItems->pItemsTxt[gaIblisLfBaseOf[i].nItem].wNameStr), aOn[i], nCellX, nY, nWidth - 4, IBLIS_LF_ITEM, i);
++            if (IBLIS_LfOver(nCellX, nY - 12, nCellX + nWidth - 4, nY + 4))
++            {
++                nOver = i;
++                nOverX = nCellX;
++                nOverY = nY;
++            }
++        }
++    if (!nShown)
++        IBLIS_ChrDrawA("No base item has that in its name.", nX, nTop, 5);
++    const int nBarBottom = nTop + IBLIS_LF_ITEM_ROWS * IBLIS_LF_CHECK - 12;
++    IBLIS_ChrScrollBar(nRight - 11, nTop - 12, nBarBottom, gnIblisLfItemTop, gnIblisLfItemRows, IBLIS_LF_ITEM_ROWS);
++    IBLIS_LfRecord(nRight - 11, nTop - 12, nRight + 1, nBarBottom, IBLIS_LF_SCROLL_ITEMS, 0);
++    if (nOver < 0)
++    {
++        IBLIS_ChrFreePicture();
++        return;
++    }
++    // its picture beside the list (0237), and its whole name when it was cut
++    const D2ItemsTxt& tItem = pItems->pItemsTxt[gaIblisLfBaseOf[nOver].nItem];
++    IBLIS_DrawItemPicture(&tItem, tItem.szInvFile, nX - 18, nOverY);
++    const Unicode* wszName = D2LANG_GetStringFromTblIndex(tItem.wNameStr);
++    if (IBLIS_ChrWidth(wszName) > nWidth - 22)
++        D2Win_10129_DrawFramedText(wszName, nOverX + 18, nOverY - 14, 0, 0);
++}
++
++// What the rule gives the items it labels: a colour, a sound as they drop and a text, with the label they make.
++static void IBLIS_LfDrawStyle(int nX, int nRight, int nTop, const IblisLootRuleView& tView, const IblisLootStyle& tStyle)
++{
++    D2GFX_DrawLine(nX, nTop, nRight, nTop, IBLIS_CHR_DIM, 0xFF);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    if (tView.bHide)
++    {
++        IBLIS_ChrDrawA("Its items get no label, unless a Show rule fits them.", nX, nTop + 22, 5);
++        IBLIS_ChrDrawA("A Show rule can give its items a color, a sound and a text.", nX, nTop + 38, 5);
++        return;
++    }
++    int nY = nTop + 18;
++    IBLIS_ChrDrawA("Color", nX, nY, 0);
++    int nAt = nX + 46;
++    nAt += IBLIS_LfBoxButton("Own", nAt, nY, IBLIS_LF_COLOR, -1, tStyle.nColor < 0, 0) + 4;
++    static const int anColors[12] = { 0, 9, 7, 4, 8, 1, 11, 3, 2, 10, 12, 5 };   // the font's, 6 (black) left out
++    Unicode wszText[128];
++    for (int i = 0; i < 12; ++i, nAt += 24)
++    {
++        IBLIS_ChrRow(nAt, nY - 15, nAt + 21, nY + 6, anColors[i] == tStyle.nColor || IBLIS_LfOver(nAt, nY - 15, nAt + 21, nY + 6));
++        IBLIS_ChrAscii("Ab", wszText, 8);
++        IBLIS_ChrDrawCentred(wszText, nAt + 11, nY, anColors[i]);
++        IBLIS_LfRecord(nAt, nY - 15, nAt + 21, nY + 6, IBLIS_LF_COLOR, anColors[i]);
++    }
++    nY += 22;
++    IBLIS_ChrDrawA("Sound", nX, nY, 0);
++    nAt = nX + 46;
++    nAt += IBLIS_LfBoxButton("<", nAt, nY, IBLIS_LF_SOUND_BY, -1, 0, 0) + 2;
++    const char* szSound = tStyle.szSound[0] ? tStyle.szSound : "Its own";
++    char szKey[64], szName[64];
++    for (int i = 0; tStyle.szSound[0] && IBLIS_LootSoundAt(i, szKey, szName, 64); ++i)
++        if (!strcmp(szKey, tStyle.szSound))
++        {
++            szSound = szName;
++            break;
++        }
++    IBLIS_ChrRow(nAt, nY - 15, nAt + 140, nY + 6, 0);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrAscii(szSound, wszText, 64);
++    IBLIS_ChrDrawFit(wszText, nAt + 6, nY, tStyle.szSound[0] ? 4 : 0, 130);
++    nAt += 142;
++    nAt += IBLIS_LfBoxButton(">", nAt, nY, IBLIS_LF_SOUND_BY, 1, 0, 0) + 4;
++    IBLIS_LfBoxButton("Play", nAt, nY, IBLIS_LF_SOUND_PLAY, 0, 0, !tStyle.szSound[0]);
++    nY += 22;
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawA("Text", nX, nY, 0);
++    IBLIS_LfTextBox(tStyle.szLabel, "The item's name", nX + 46, nX + 250, nY, IBLIS_LF_EDIT_LABEL, 0);
++    IBLIS_LfBoxButton("+ item's name", nX + 254, nY, IBLIS_LF_LABEL_TOKEN, 0, 0, 0);
++
++    // the label, as it is on the ground
++    const char* szLabel = gnIblisLfFocus == IBLIS_LF_EDIT_LABEL ? gszIblisLfEdit : tStyle.szLabel;
++    char szShown[128];
++    int n = 0;
++    for (int i = 0; n < 100 && (i ? szLabel[i] : 1); )
++    {
++        static const char szToken[] = "%name%";
++        int k = 0;
++        while (szToken[k] && szLabel[i + k] == szToken[k])
++            ++k;
++        if (!szToken[k] || !szLabel[0])
++        {
++            IBLIS_LfCopy(szShown + n, "Item name", 128 - n);
++            n += 9;
++            i += k;
++            if (!szLabel[0])
++                break;
++        }
++        else
++            szShown[n++] = szLabel[i++];
++    }
++    szShown[n] = 0;
++    IBLIS_ChrAscii(szShown, wszText, 128);
++    D2Win_10127_SetFont(1);
++    const int nLabelX = nX + 46;
++    FONT_DrawTextWithBox(wszText, nLabelX, nY + 20, 0, 1, tStyle.nColor < 0 ? 0 : tStyle.nColor);
++}
++
++// The Chronicle or the loot filter screen is open: no ground labels over it (SHOWITEMS_DrawUnitNames)
++extern "C" int IBLIS_ScreenOpen()
++{
++    return gbIblisChr || gbIblisLf;
+ }
+ 
+ extern "C" void IBLIS_LootScreenDraw()
+@@ -4598,6 +5224,8 @@
+         gbIblisLf = 0;
+         return;
+     }
++    if (!gnIblisLfBases)
++        IBLIS_LfReadBases();
+     int nLeft, nTop;
+     IBLIS_LfBox(&nLeft, &nTop);
+     const int nRight = nLeft + IBLIS_LF_W, nBottom = nTop + IBLIS_LF_H;
+@@ -4613,279 +5241,214 @@
+     D2Win_10117_DrawText(wszText, nLeft + IBLIS_LF_W / 2 - D2Win_10121_GetTextWidth(wszText) / 2, nTop + 24, 4, 0);
+     IBLIS_ChrDrawCel(IBLIS_CEL_CLOSE, IBLIS_LfOver(nRight - 36, nTop + 4, nRight - 4, nTop + 36) ? 11 : 10, nRight - 36, nTop + 36, 5);
+     IBLIS_LfRecord(nRight - 36, nTop + 4, nRight - 4, nTop + 36, IBLIS_LF_CLOSE, 0);
+-    D2GFX_DrawLine(nLeft + 176, nTop + 40, nLeft + 176, nBottom - 8, IBLIS_CHR_DIM, 0xFF);
+-    D2GFX_DrawLine(nLeft + 356, nTop + 40, nLeft + 356, nBottom - 8, IBLIS_CHR_DIM, 0xFF);
+ 
+-    // the profiles: the one in use is the one edited
+-    const int nListTop = nTop + 80;
+-    const int nButtonsY = nBottom - 12;
+-    const int nProfiles = IBLIS_LootEdProfileCount();
+-    const int nSelected = IBLIS_LootEdSelected();
+-    IBLIS_LfHeading("LootFilterProfiles", L"Profiles", nLeft + 14, nTop + 56);
+-    for (int r = 0; r < IBLIS_LF_ROWS && gnIblisLfProfileTop + r < nProfiles; ++r)
++    // the profile in use, which is the one edited; its name is a text box
++    const int nProfiles = IBLIS_LootEdProfileCount(), nProfile = IBLIS_LootEdSelected(), nBarY = nTop + 54;
++    IBLIS_LfHeading("LootFilterProfile", L"Profile", nLeft + 14, nBarY);
++    int nX = nLeft + 76;
++    nX += IBLIS_LfBoxButton("<", nX, nBarY, IBLIS_LF_PROFILE_BY, -1, 0, !nProfiles) + 2;
++    szName[0] = 0;
++    if (nProfile >= 0)
+     {
+-        const int p = gnIblisLfProfileTop + r;
+-        IBLIS_LootEdProfileName(p, szName, sizeof(szName));
+-        IBLIS_ChrFromUtf8(szName, wszText, 40);
+-        IBLIS_LfRow(wszText, nLeft + 14, nLeft + 166, nListTop + r * IBLIS_LF_PITCH, IBLIS_LF_PROFILE, p, p == nSelected, 0);
++        IBLIS_LootEdProfileName(nProfile, szName, sizeof(szName));
++        IBLIS_LfTextBox(szName, "", nX, nX + 200, nBarY, IBLIS_LF_EDIT_PROFILE, 4);
+     }
+-    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-    if (!nProfiles)
+-        IBLIS_ChrDrawA("-", nLeft + 20, nListTop, 5);
+-    int nX = nLeft + 14;
+-    nX += IBLIS_LfBoxButton("New", nX, nButtonsY, IBLIS_LF_NEW_PROFILE, 0, 0, 0) + 4;
+-    nX += IBLIS_LfBoxButton(gnIblisLfConfirm == IBLIS_LF_DELETE_PROFILE ? "Delete?" : "Delete", nX, nButtonsY, IBLIS_LF_DELETE_PROFILE, 0, gnIblisLfConfirm == IBLIS_LF_DELETE_PROFILE, nSelected < 0) + 4;
+-    nX += IBLIS_LfBoxButton("Off", nX, nButtonsY, IBLIS_LF_OFF, 0, nSelected < 0, 0) + 4;
+-    if (nProfiles > IBLIS_LF_ROWS)
+-        IBLIS_LfBoxButton(">>", nX, nButtonsY, IBLIS_LF_PROFILES_PAGE, 0, 0, 0);
++    else
++    {
++        IBLIS_ChrRow(nX, nBarY - 15, nX + 200, nBarY + 6, 0);
++        D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++        IBLIS_ChrDrawA("Off: every item is labelled", nX + 6, nBarY, 0);
++    }
++    nX += 202;
++    nX += IBLIS_LfBoxButton(">", nX, nBarY, IBLIS_LF_PROFILE_BY, 1, 0, !nProfiles) + 12;
++    nX += IBLIS_LfBoxButton("New", nX, nBarY, IBLIS_LF_NEW_PROFILE, 0, 0, 0) + 4;
++    nX += IBLIS_LfBoxButton(gnIblisLfConfirm == IBLIS_LF_DELETE_PROFILE ? "Delete?" : "Delete", nX, nBarY, IBLIS_LF_DELETE_PROFILE, 0, gnIblisLfConfirm == IBLIS_LF_DELETE_PROFILE, nProfile < 0) + 4;
+     if (IBLIS_LootEdPresetCount())
+-        IBLIS_LfBoxButton("Presets", nLeft + 100, nTop + 56, IBLIS_LF_PRESETS, 0, 0, 0);   // adds those the player hasn't (0248)
++        nX += IBLIS_LfBoxButton("Presets", nX, nBarY, IBLIS_LF_PRESETS, 0, 0, 0) + 4;   // adds those the player hasn't (0248)
++    IBLIS_LfBoxButton("Off", nX, nBarY, IBLIS_LF_OFF, 0, nProfile < 0, 0);
+ 
+-    // the rules of the profile in use, in order: each one's switch, Show or Hide, and name
+-    IBLIS_LfHeading("LootFilterRules", L"Rules", nLeft + 186, nTop + 56);
+-    const int nRules = nSelected >= 0 ? IBLIS_LootEdRuleCount(nSelected) : 0;
++    const int nRules = nProfile >= 0 ? IBLIS_LootEdRuleCount(nProfile) : 0;
+     if (gnIblisLfRule >= nRules)
+         gnIblisLfRule = nRules ? nRules - 1 : 0;
+-    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-    if (nSelected < 0)
+-        IBLIS_ChrDrawA("Off: every item is labelled.", nLeft + 186, nListTop, 5);
+-    for (int r = 0; r < IBLIS_LF_ROWS && gnIblisLfRuleTop + r < nRules; ++r)
+-    {
+-        const int nRule = gnIblisLfRuleTop + r;
+-        IblisLootRuleView tView;
+-        IBLIS_LootEdRuleGet(nSelected, nRule, &tView);
+-        const int nY = nListTop + r * IBLIS_LF_PITCH;
+-        IBLIS_ChrDrawCel(IBLIS_CEL_CHECK, tView.bEnabled ? 1 : 0, nLeft + 186, nY + 2, 5);
+-        IBLIS_LfRecord(nLeft + 184, nY - 15, nLeft + 203, nY + 5, IBLIS_LF_RULE_ENABLED, nRule);
+-        IBLIS_LootEdRuleName(nSelected, nRule, szName, sizeof(szName));
+-        Unicode wszType[16];
+-        IBLIS_ChrText(tView.bHide ? "HideRule" : "ShowRule", tView.bHide ? L"Hide" : L"Show", wszType, 16);
+-        IBLIS_ChrFromUtf8(szName, wszText, 40);
+-        IBLIS_LfRow(wszText, nLeft + 246, nLeft + 346, nY, IBLIS_LF_RULE, nRule, nRule == gnIblisLfRule, !tView.bEnabled);
+-        // Show or Hide, a button of its own before the name
+-        const int bTypeHover = IBLIS_LfOver(nLeft + 206, nY - 15, nLeft + 244, nY + 5);
+-        IBLIS_ChrRow(nLeft + 206, nY - 15, nLeft + 244, nY + 5, bTypeHover);
+-        D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-        D2Win_10117_DrawText(wszType, nLeft + 225 - D2Win_10121_GetTextWidth(wszType) / 2, nY, bTypeHover ? 9 : !tView.bEnabled ? 5 : tView.bHide ? 1 : 2, 0);
+-        IBLIS_LfRecord(nLeft + 206, nY - 15, nLeft + 244, nY + 5, IBLIS_LF_RULE_TYPE, nRule);
+-    }
+-    if (nSelected >= 0)
+-    {
+-        nX = nLeft + 186;
+-        nX += IBLIS_LfBoxButton("New", nX, nButtonsY, IBLIS_LF_NEW_RULE, 0, 0, 0) + 4;
+-        IBLIS_LfBoxButton(gnIblisLfConfirm == IBLIS_LF_DELETE_RULE ? "Delete?" : "Delete", nX, nButtonsY, IBLIS_LF_DELETE_RULE, 0, gnIblisLfConfirm == IBLIS_LF_DELETE_RULE, !nRules);
+-        nX = nLeft + 236;
+-        nX += IBLIS_LfBoxButton("Up", nX, nTop + 56, IBLIS_LF_RULE_UP, 0, 0, gnIblisLfRule <= 0) + 4;
+-        nX += IBLIS_LfBoxButton("Down", nX, nTop + 56, IBLIS_LF_RULE_DOWN, 0, 0, gnIblisLfRule + 1 >= nRules) + 4;
+-        if (nRules > IBLIS_LF_ROWS)
+-            IBLIS_LfBoxButton(">>", nX, nTop + 56, IBLIS_LF_RULES_PAGE, 0, 0, 0);
+-    }
++    IBLIS_LfDrawRules(nLeft, nTop, nBottom, nProfile, nRules);
+ 
+-    // the chosen rule's tests (D2R's lootfilteritempanelhd)
++    // the chosen rule
++    IBLIS_ChrRow(nLeft + IBLIS_LF_RIGHT, nTop + 64, nRight - 6, nBottom - 4, 0);
++    nX = nLeft + IBLIS_LF_RIGHT + 8;
++    const int nEnd = nRight - 12;
+     IblisLootRuleView tView;
+-    D2Win_10127_SetFont(6);
+-    if (nSelected >= 0 && nRules && IBLIS_LootEdRuleGet(nSelected, gnIblisLfRule, &tView))
++    IblisLootStyle tStyle;
++    if (nProfile < 0 || !nRules || !IBLIS_LootEdRuleGet(nProfile, gnIblisLfRule, &tView) || !IBLIS_LootEdRuleStyle(nProfile, gnIblisLfRule, &tStyle, 0))
+     {
+-        const int nDetailX = nLeft + 366;
+-        IBLIS_LfHeading("LootFilterRarityTitle", L"Rarity", nDetailX, nTop + 56);
+-        static const char* const aszRarityKeys[7] = { "LootFilterInferiorRarity", "LootFilterNormalRarity", "LootFilterSuperiorRarity",
+-            "LootFilterMagicRarity", "LootFilterSetRarity", "LootFilterRareRarity", "LootFilterUniqueRarity" };
+-        static const wchar_t* const aRarityText[7] = { L"Inferior", L"Normal", L"Superior", L"Magic", L"Set", L"Rare", L"Unique" };
+-        int nY = nTop + 74;
+-        for (int q = 1; q <= 7; ++q)
+-            IBLIS_LfCheck(aszRarityKeys[q - 1], aRarityText[q - 1], (tView.nRarity >> q) & 1, nDetailX + ((q - 1) % 4) * 82, nY + ((q - 1) / 4) * IBLIS_LF_CHECK, IBLIS_LF_RARITY, q);
+-        IBLIS_LfCheck("LootFilterEtherealSocketed", L"Ethereal / Socketed", tView.bEthSock, nDetailX, nY + 2 * IBLIS_LF_CHECK, IBLIS_LF_ETHSOCK, 0);
+-        nY = nTop + 128;
+-        IBLIS_LfHeading("LootFilterQualityTitle", L"Quality", nDetailX, nY);
+-        static const char* const aszTierKeys[3] = { "LootFilterNormalQuality", "LootFilterExceptionalQuality", "LootFilterEliteQuality" };
+-        static const wchar_t* const aTierText[3] = { L"Normal", L"Exceptional", L"Elite" };
+-        for (int t = 0; t < 3; ++t)
+-            IBLIS_LfCheck(aszTierKeys[t], aTierText[t], (tView.nTiers >> t) & 1, nDetailX + 70 + t * 88, nY, IBLIS_LF_TIER, t);
+-
+-        // the categories: the equipment's in three columns, then the other items'
+-        nY = nTop + 150;
+-        IBLIS_LfHeading("LootFilterEquipment", L"Equipment", nDetailX, nY);
+-        nY += 18;
+-        const int nCategories = IBLIS_LootEdCategoryCount();
+-        int nRow = 0;
+-        for (int c = 1; c < nCategories; ++c)
+-        {
+-            int bEquipment = 0, nParent = 0;
+-            if (!IBLIS_LootEdCategory(c, szName, sizeof(szName), &bEquipment, &nParent) || !bEquipment)
+-                continue;
+-            IBLIS_LfCheckUtf8(szName, (tView.nCategories >> c) & 1, nDetailX + (nRow / 12) * 108 + (nParent > 0 ? 6 : 0), nY + (nRow % 12) * IBLIS_LF_CHECK, IBLIS_LF_CATEGORY, c);
+-            ++nRow;
+-        }
+-        nY += 12 * IBLIS_LF_CHECK + 6;
+-        IBLIS_LfHeading("LootFilterMiscItems", L"Other items", nDetailX, nY);
+-        nY += 18;
+-        nRow = 0;
+-        for (int c = 1; c < nCategories; ++c)
+-        {
+-            int bEquipment = 0, nParent = 0;
+-            if (!IBLIS_LootEdCategory(c, szName, sizeof(szName), &bEquipment, &nParent) || bEquipment || c == 46)
+-                continue;   // 46: D2R's dns, its "do not show"
+-            IBLIS_LfCheckUtf8(szName, (tView.nMiscCategories >> c) & 1, nDetailX + (nRow % 4) * 81, nY + (nRow / 4) * IBLIS_LF_CHECK, IBLIS_LF_MISC_CATEGORY, c);
+-            ++nRow;
+-        }
+-        nY += ((nRow + 3) / 4) * IBLIS_LF_CHECK + 8;
+-
+-        // gold piles: a show rule's above the value, a hide rule's below it
+-        IBLIS_LfCheck("LootFilterGoldTitle", L"Gold", tView.bGold, nDetailX, nY, IBLIS_LF_GOLD, 0);
+-        char szGold[64];
+-        wsprintfA(szGold, "%s %d", tView.bHide ? "below" : "above", tView.nGold);
+-        IBLIS_ChrDrawA(szGold, nDetailX + 60, nY, tView.bGold ? 0 : 5);
+-        nX = nDetailX + 140;
+-        static const int aSteps[4] = { -1000, -100, 100, 1000 };
+-        static const char* const aszSteps[4] = { "-1000", "-100", "+100", "+1000" };
+-        for (int i = 0; i < 4; ++i)
+-            nX += IBLIS_LfBoxButton(aszSteps[i], nX, nY + 2, IBLIS_LF_GOLD_BY, aSteps[i], 0, !tView.bGold) + 3;
+-        D2Win_10127_SetFont(6);
+-        // the items the rule names by code (D2R's item search, 0233): the box, the count, and while it holds text the
+-        // base items whose name holds it, in a list drawn over the categories, each a check box
+-        nY += 26;
+-        IBLIS_LfHeading("LootFilterItems", L"Items", nDetailX, nY);
+-        const int nBoxX = nDetailX + 56;
+-        IBLIS_ChrDrawCel(IBLIS_CEL_TEXTBOX, 0, nBoxX, nY + 8, 5);
+-        if (gbIblisLfSearchFocus)
+-            IBLIS_ChrEdge(nBoxX, nY - 18, nBoxX + 168, nY + 7, IBLIS_CHR_GOLD);
++        D2Win_10127_SetFont(IBLIS_CHR_FONT);
++        IBLIS_ChrDrawA(nProfile >= 0 ? "This profile has no rules yet." : nProfiles ? "The filter is off." : "There are no profiles yet.", nX + 6, nTop + 110, 4);
+         D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-        if (gszIblisLfSearch[0] || gbIblisLfSearchFocus)
+-        {
+-            char szLine[40];
+-            int n = 0;
+-            for (; gszIblisLfSearch[n] && n < 32; ++n)
+-                szLine[n] = gszIblisLfSearch[n];
+-            if (gbIblisLfSearchFocus && (GetTickCount() / 500) & 1)
+-                szLine[n++] = '_';
+-            szLine[n] = 0;
+-            IBLIS_ChrDrawA(szLine, nBoxX + 8, nY - 1, 0);
+-        }
+-        else
+-        {
+-            IBLIS_ChrText("LootFilterSearch", L"Search", wszText, 64);
+-            D2Win_10117_DrawText(wszText, nBoxX + 8, nY - 1, 5, 0);
+-        }
+-        IBLIS_LfRecord(nBoxX, nY - 18, nBoxX + 169, nY + 8, IBLIS_LF_SEARCH, 0);
+-        char szCodes[64];
+-        wsprintfA(szCodes, "%d named", tView.nCodes + tView.nMiscCodes);
+-        IBLIS_ChrDrawA(szCodes, nBoxX + 176, nY - 1, 5);
+-        D2Win_10127_SetFont(6);
+-        D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables();
+-        if (gszIblisLfSearch[0] && pItems)
+-        {
+-            int anFound[IBLIS_LF_SEARCH_ROWS];
+-            int nFound = 0, nMore = 0;
+-            for (int i = 0; i < pItems->nItemsTxtRecordCount; ++i)
+-            {
+-                const D2ItemsTxt& tItem = pItems->pItemsTxt[i];
+-                if (!tItem.nSpawnable && !tItem.nQuest)
+-                    continue;
+-                if (!IBLIS_LfMatches(D2LANG_GetStringFromTblIndex(tItem.wNameStr)))
+-                    continue;
+-                if (nFound < IBLIS_LF_SEARCH_ROWS)
+-                    anFound[nFound++] = i;
+-                else
+-                    ++nMore;
+-            }
+-            const int nListBottom = nY - 18;
+-            const int nSearchTop = nListBottom - IBLIS_LF_SEARCH_ROWS * IBLIS_LF_CHECK - 10;
+-            IBLIS_ChrRow(nDetailX - 4, nSearchTop, nRight - 2, nListBottom, 1);
+-            IBLIS_ChrRow(nDetailX - 4, nSearchTop, nRight - 2, nListBottom, 1);   // twice: the categories under it hidden
+-            IBLIS_LfRecord(nDetailX - 4, nSearchTop, nRight - 2, nListBottom, IBLIS_LF_NOTHING, 0);
+-            int nPictureRow = -1;   // the found item under the mouse, whose picture is drawn at the list's right (0237)
+-            for (int r = 0; r < nFound; ++r)
+-            {
+-                const D2ItemsTxt& tItem = pItems->pItemsTxt[anFound[r]];
+-                const int nRowY = nSearchTop + 18 + r * IBLIS_LF_CHECK;
+-                if (IBLIS_LfOver(nDetailX, nRowY - 12, nRight - 8, nRowY + 4))
+-                    nPictureRow = r;
+-                const int bNamed = IBLIS_LootEdRuleCode(nSelected, gnIblisLfRule, tItem.dwCode, IBLIS_LfTypeCode(tItem), 0);
+-                IBLIS_LfCheckBox(D2LANG_GetStringFromTblIndex(tItem.wNameStr), bNamed, nDetailX + 4, nRowY, IBLIS_LF_ITEM_CODE, anFound[r]);
+-            }
+-            if (nPictureRow >= 0)
+-            {
+-                const D2ItemsTxt& tItem = pItems->pItemsTxt[anFound[nPictureRow]];
+-                IBLIS_DrawItemPicture(&tItem, tItem.szInvFile, nRight - 14, nSearchTop + 40);   // below "+N more"
+-            }
+-            else
+-                IBLIS_ChrFreePicture();
+-            if (!nFound)
+-                IBLIS_ChrDrawA("-", nDetailX + 4, nSearchTop + 18, 5);
+-            if (nMore)
+-            {
+-                char szMore[32];
+-                wsprintfA(szMore, "+%d more", nMore);
+-                IBLIS_ChrDrawA(szMore, nRight - 70, nSearchTop + 18, 5);
+-            }
+-        }
++        IBLIS_ChrDrawA(nProfile >= 0 ? "New, under the rules, adds one." : nProfiles ? "The arrows by the profile's name choose one." : "New, above, makes one.", nX + 6, nTop + 132, 0);
++        D2Win_10127_SetFont(nOldFont);
++        return;
+     }
+-    else if (nSelected >= 0)
+-        IBLIS_ChrDrawA("No rules: New adds one.", nLeft + 366, nListTop, 5);
++    int nY = nTop + 83;
++    IBLIS_LootEdRuleName(nProfile, gnIblisLfRule, szName, sizeof(szName));
++    IBLIS_LfTextBox(szName, "", nX, nX + 200, nY, IBLIS_LF_EDIT_RULE, 4);
++    int nAt = nX + 210;
++    nAt += IBLIS_LfBoxButton("Show", nAt, nY, IBLIS_LF_RULE_TYPE, gnIblisLfRule, !tView.bHide, 0) + 3;
++    nAt += IBLIS_LfBoxButton("Hide", nAt, nY, IBLIS_LF_RULE_TYPE, gnIblisLfRule, tView.bHide, 0) + 12;
++    D2Win_10127_SetFont(6);
++    IBLIS_LfCheck("LootFilterRuleOn", L"In use", tView.bEnabled, nAt, nY - 1, IBLIS_LF_RULE_ENABLED, gnIblisLfRule);
++
++    static const char* const aszRarityKeys[7] = { "LootFilterInferiorRarity", "LootFilterNormalRarity", "LootFilterSuperiorRarity",
++        "LootFilterMagicRarity", "LootFilterSetRarity", "LootFilterRareRarity", "LootFilterUniqueRarity" };
++    static const wchar_t* const aRarityText[7] = { L"Inferior", L"Normal", L"Superior", L"Magic", L"Set", L"Rare", L"Unique" };
++    static const int anOrder[7] = { 1, 2, 3, 4, 6, 5, 7 };   // by worth: rare before set
++    nY += 24;
++    for (int i = 0; i < 7; ++i)
++        IBLIS_LfCheck(aszRarityKeys[anOrder[i] - 1], aRarityText[anOrder[i] - 1], (tView.nRarity >> anOrder[i]) & 1, nX + i * ((nEnd - nX) / 7), nY, IBLIS_LF_RARITY, anOrder[i]);
++    nY += 18;
++    static const char* const aszTierKeys[3] = { "LootFilterNormalBases", "LootFilterExceptionalQuality", "LootFilterEliteQuality" };
++    static const wchar_t* const aTierText[3] = { L"Normal bases", L"Exceptional", L"Elite" };
++    nAt = nX;
++    for (int t = 0; t < 3; ++t)
++        nAt += IBLIS_LfCheck(aszTierKeys[t], aTierText[t], (tView.nTiers >> t) & 1, nAt, nY, IBLIS_LF_TIER, t) + 8;
++    nAt += IBLIS_LfCheck("LootFilterEtherealSocketed", L"Ethereal / Socketed", tView.bEthSock, nAt, nY, IBLIS_LF_ETHSOCK, 0) + 8;
++    nY += 20;
++    nAt = nX + IBLIS_LfCheck(tView.bHide ? "LootFilterGoldBelow" : "LootFilterGoldAbove", tView.bHide ? L"Gold piles below" : L"Gold piles above", tView.bGold, nX, nY, IBLIS_LF_GOLD, 0) + 8;
++    wsprintfA(szName, "%d", tView.nGold);
++    IBLIS_LfTextBox(szName, "", nAt, nAt + 64, nY + 2, IBLIS_LF_EDIT_GOLD, tView.bGold ? 0 : 5);
++
++    // the categories, and the base items of the one chosen
++    static unsigned char aOn[IBLIS_LF_MAX_BASES];
++    for (int i = 0; i < gnIblisLfBases; ++i)
++        aOn[i] = (unsigned char)IBLIS_LootEdItemOn(nProfile, gnIblisLfRule, &gaIblisLfBases[i]);
++    D2Win_10127_SetFont(6);
++    IBLIS_LfDrawCategories(nX, nLeft + IBLIS_LF_ITEMS - 22, nTop + 164, aOn);
++    const int nSearchX = nEnd - 169;
++    IBLIS_DrawSearch(nSearchX, nTop + 160, gszIblisLfSearch, gnIblisLfFocus == IBLIS_LF_SEARCH, IBLIS_ChrWide("LootFilterSearch", L"Find an item", wszText, 64));
++    IBLIS_LfRecord(nSearchX, nTop + 134, nSearchX + 169, nTop + 160, IBLIS_LF_SEARCH, 0);
++    IBLIS_LfDrawStyle(nX, nEnd, nTop + 382, tView, tStyle);
++    D2Win_10127_SetFont(6);
++    IBLIS_LfDrawItems(nLeft + IBLIS_LF_ITEMS, nEnd, nTop + 194, aOn);   // last: a picture and a name are over the rest
+     D2Win_10127_SetFont(nOldFont);
+ }
+ 
+ static void IBLIS_LfEdit(int nAction, int nArg)
+ {
+-    const int nSelected = IBLIS_LootEdSelected();
+-    IblisLootRuleView tView;
+-    const int bRule = nSelected >= 0 && IBLIS_LootEdRuleGet(nSelected, gnIblisLfRule, &tView);
+     const int nConfirm = gnIblisLfConfirm;
+     gnIblisLfConfirm = -1;
+-    gbIblisLfSearchFocus = nAction == IBLIS_LF_SEARCH || (gbIblisLfSearchFocus && (nAction == IBLIS_LF_ITEM_CODE || nAction == IBLIS_LF_NOTHING));   // 0233
++    if (nAction >= IBLIS_LF_SEARCH)
++    {
++        IBLIS_LfFocus(nAction);
++        return;
++    }
++    if (nAction == IBLIS_LF_LABEL_TOKEN)
++    {
++        IBLIS_LfFocus(IBLIS_LF_EDIT_LABEL);
++        int n = 0;
++        while (gszIblisLfEdit[n])
++            ++n;
++        if (n <= 40)
++            IBLIS_LfCopy(gszIblisLfEdit + n, "%name%", sizeof(gszIblisLfEdit) - n);
++        return;
++    }
++    // the item list keeps the search box's keys
++    if (gnIblisLfFocus != IBLIS_LF_SEARCH || (nAction != IBLIS_LF_ITEM && nAction != IBLIS_LF_SCROLL_ITEMS))
++        IBLIS_LfFocus(0);
++    const int nProfile = IBLIS_LootEdSelected();
++    IblisLootRuleView tView;
++    IblisLootStyle tStyle;
++    const int bRule = nProfile >= 0 && IBLIS_LootEdRuleGet(nProfile, gnIblisLfRule, &tView) && IBLIS_LootEdRuleStyle(nProfile, gnIblisLfRule, &tStyle, 0);
++    int nLeft, nTop;
++    IBLIS_LfBox(&nLeft, &nTop);
+     switch (nAction)
+     {
+-    case IBLIS_LF_SEARCH:
+-    case IBLIS_LF_NOTHING:
+-        break;
+-    case IBLIS_LF_ITEM_CODE:
+-        if (bRule)
+-            if (D2ItemDataTbl* pItems = DATATBLS_GetItemDataTables())
+-                if (nArg >= 0 && nArg < pItems->nItemsTxtRecordCount)
+-                    IBLIS_LootEdRuleCode(nSelected, gnIblisLfRule, pItems->pItemsTxt[nArg].dwCode, IBLIS_LfTypeCode(pItems->pItemsTxt[nArg]), 1);
+-        break;
+     case IBLIS_LF_CLOSE: gbIblisLf = 0; break;
+-    case IBLIS_LF_PROFILE: IBLIS_LootEdSelect(nArg); gnIblisLfRule = gnIblisLfRuleTop = 0; break;
++    case IBLIS_LF_PROFILE_BY:
++    {
++        const int nProfiles = IBLIS_LootEdProfileCount();
++        IBLIS_LootEdSelect((nProfile < 0 ? (nArg > 0 ? 0 : nProfiles - 1) : (nProfile + nArg + nProfiles) % nProfiles));
++        gnIblisLfRule = gnIblisLfRuleTop = 0;
++        break;
++    }
+     case IBLIS_LF_NEW_PROFILE: IBLIS_LootEdNewProfile(); gnIblisLfRule = gnIblisLfRuleTop = 0; break;
+     case IBLIS_LF_PRESETS: IBLIS_LootEdAddPresets(); break;
+     case IBLIS_LF_DELETE_PROFILE:
+-        if (nSelected >= 0 && nConfirm == IBLIS_LF_DELETE_PROFILE)
+-            IBLIS_LootEdDeleteProfile(nSelected);
+-        else if (nSelected >= 0)
++        if (nProfile >= 0 && nConfirm == IBLIS_LF_DELETE_PROFILE)
++            IBLIS_LootEdDeleteProfile(nProfile);
++        else if (nProfile >= 0)
+             gnIblisLfConfirm = IBLIS_LF_DELETE_PROFILE;
+         break;
+     case IBLIS_LF_OFF: IBLIS_LootEdSelect(-1); break;
+     case IBLIS_LF_RULE: gnIblisLfRule = nArg; break;
+     case IBLIS_LF_RULE_ENABLED:
+     case IBLIS_LF_RULE_TYPE:
+-        if (nSelected >= 0 && IBLIS_LootEdRuleGet(nSelected, nArg, &tView))
++        if (nProfile >= 0 && IBLIS_LootEdRuleGet(nProfile, nArg, &tView))
+         {
+             if (nAction == IBLIS_LF_RULE_ENABLED)
+                 tView.bEnabled = !tView.bEnabled;
+             else
+                 tView.bHide = !tView.bHide;
+-            IBLIS_LootEdRuleSet(nSelected, nArg, &tView);
++            IBLIS_LootEdRuleSet(nProfile, nArg, &tView);
+             gnIblisLfRule = nArg;
+         }
+         break;
+-    case IBLIS_LF_NEW_RULE: if (nSelected >= 0) gnIblisLfRule = IBLIS_LootEdNewRule(nSelected); break;
++    case IBLIS_LF_NEW_RULE:
++    case IBLIS_LF_COPY_RULE:
++        if (nProfile >= 0)
++            gnIblisLfRule = nAction == IBLIS_LF_NEW_RULE ? IBLIS_LootEdNewRule(nProfile) : IBLIS_LootEdCopyRule(nProfile, gnIblisLfRule);
++        if (gnIblisLfRule >= gnIblisLfRuleTop + IBLIS_LF_ROWS)
++            gnIblisLfRuleTop = gnIblisLfRule - IBLIS_LF_ROWS + 1;
++        break;
+     case IBLIS_LF_DELETE_RULE:
+         if (bRule && nConfirm == IBLIS_LF_DELETE_RULE)
+-            IBLIS_LootEdDeleteRule(nSelected, gnIblisLfRule);
++            IBLIS_LootEdDeleteRule(nProfile, gnIblisLfRule);
+         else if (bRule)
+             gnIblisLfConfirm = IBLIS_LF_DELETE_RULE;
+         break;
+-    case IBLIS_LF_RULE_UP: if (bRule) gnIblisLfRule = IBLIS_LootEdMoveRule(nSelected, gnIblisLfRule, -1); break;
+-    case IBLIS_LF_RULE_DOWN: if (bRule) gnIblisLfRule = IBLIS_LootEdMoveRule(nSelected, gnIblisLfRule, 1); break;
+-    case IBLIS_LF_PROFILES_PAGE:
+-        gnIblisLfProfileTop += IBLIS_LF_ROWS;
+-        if (gnIblisLfProfileTop >= IBLIS_LootEdProfileCount())
+-            gnIblisLfProfileTop = 0;
++    case IBLIS_LF_RULE_MOVE: if (bRule) gnIblisLfRule = IBLIS_LootEdMoveRule(nProfile, gnIblisLfRule, nArg); break;
++    case IBLIS_LF_SCROLL_RULES:
++        gnIblisLfRuleTop = IBLIS_ChrScrollClick(gnIblisLfMouseY, nTop + 89, nTop + 109 + (IBLIS_LF_ROWS - 1) * IBLIS_LF_PITCH, gnIblisLfRuleTop, nArg, IBLIS_LF_ROWS);
++        break;
++    case IBLIS_LF_SCROLL_CATS:
++        gnIblisLfCatTop = IBLIS_ChrScrollClick(gnIblisLfMouseY, nTop + 152, nTop + 152 + IBLIS_LF_CAT_ROWS * IBLIS_LF_CHECK, gnIblisLfCatTop, gnIblisLfCats, IBLIS_LF_CAT_ROWS);
++        break;
++    case IBLIS_LF_SCROLL_ITEMS:
++        gnIblisLfItemTop = IBLIS_ChrScrollClick(gnIblisLfMouseY, nTop + 182, nTop + 182 + IBLIS_LF_ITEM_ROWS * IBLIS_LF_CHECK, gnIblisLfItemTop, gnIblisLfItemRows, IBLIS_LF_ITEM_ROWS);
+         break;
+-    case IBLIS_LF_RULES_PAGE:
+-        gnIblisLfRuleTop += IBLIS_LF_ROWS;
+-        if (nSelected < 0 || gnIblisLfRuleTop >= IBLIS_LootEdRuleCount(nSelected))
+-            gnIblisLfRuleTop = 0;
++    case IBLIS_LF_CATEGORY:
++    case IBLIS_LF_CATEGORY_ON:
++        if (nAction == IBLIS_LF_CATEGORY_ON && bRule)
++            IBLIS_LootEdToggleCategory(nProfile, gnIblisLfRule, nArg, gaIblisLfBases, gnIblisLfBases);
++        gnIblisLfCategory = nArg;
++        gnIblisLfItemTop = 0;
++        gszIblisLfSearch[0] = 0;
++        break;
++    case IBLIS_LF_ITEM:
++        if (bRule && nArg < gnIblisLfBases)
++            IBLIS_LootEdToggleItem(nProfile, gnIblisLfRule, &gaIblisLfBases[nArg], gaIblisLfBases, gnIblisLfBases);
++        break;
++    case IBLIS_LF_COLOR:
++    case IBLIS_LF_SOUND_BY:
++    case IBLIS_LF_SOUND_PLAY:
++        if (!bRule)
++            break;
++        if (nAction == IBLIS_LF_COLOR)
++            tStyle.nColor = nArg;
++        else if (nAction == IBLIS_LF_SOUND_BY)
++        {
++            // through none and every sound in turn
++            char szKey[64], szName[64];
++            int nCount = 0, nNow = -1;
++            for (; IBLIS_LootSoundAt(nCount, szKey, szName, 64); ++nCount)
++                if (!strcmp(szKey, tStyle.szSound))
++                    nNow = nCount;
++            nNow = (nNow + 1 + nArg + nCount + 1) % (nCount + 1) - 1;
++            tStyle.szSound[0] = 0;
++            IBLIS_LootSoundAt(nNow, tStyle.szSound, szName, 64);
++        }
++        if (nAction != IBLIS_LF_SOUND_PLAY)
++            IBLIS_LootEdRuleStyle(nProfile, gnIblisLfRule, &tStyle, 1);
++        if (nAction != IBLIS_LF_COLOR && tStyle.szSound[0])
++            if (const int nSound = IBLIS_LootSoundRow(tStyle.szSound))
++                SOUNDINST_PlaySound(nSound, 0, 0, 0, 0);
+         break;
+     default:
+         if (!bRule)
+@@ -4893,16 +5456,8 @@
+         if (nAction == IBLIS_LF_RARITY) tView.nRarity ^= 1u << nArg;
+         else if (nAction == IBLIS_LF_ETHSOCK) tView.bEthSock = !tView.bEthSock;
+         else if (nAction == IBLIS_LF_TIER) tView.nTiers ^= 1u << nArg;
+-        else if (nAction == IBLIS_LF_CATEGORY) tView.nCategories ^= 1ull << nArg;
+-        else if (nAction == IBLIS_LF_MISC_CATEGORY) tView.nMiscCategories ^= 1ull << nArg;
+         else if (nAction == IBLIS_LF_GOLD) tView.bGold = !tView.bGold;
+-        else if (nAction == IBLIS_LF_GOLD_BY && tView.bGold)
+-        {
+-            tView.nGold += nArg;
+-            if (tView.nGold < 0)
+-                tView.nGold = 0;
+-        }
+-        IBLIS_LootEdRuleSet(nSelected, gnIblisLfRule, &tView);
++        IBLIS_LootEdRuleSet(nProfile, gnIblisLfRule, &tView);
+         break;
+     }
+ }
+@@ -4929,7 +5484,7 @@
+         }
+     }
+     if (!bHit)
+-        gbIblisLfSearchFocus = 0;   // a click elsewhere lets the search box's keys go (0233)
++        IBLIS_LfFocus(0);   // a click elsewhere lets the text box's keys go (0233)
+     return 1;
+ }
+ 
+@@ -4938,11 +5493,13 @@
+ {
+     if (nKey == 0x1B && gbIblisLf)
+     {
++        IBLIS_LfFocus(0);
+         gbIblisLf = 0;
+         return 1;
+     }
+     if (nKey != 'L' || bLBound || !IBLIS_LootEdOn())
+         return 0;
++    IBLIS_LfFocus(0);
+     gbIblisLf = !gbIblisLf;
+     gnIblisLfConfirm = -1;
+     if (gbIblisLf)
+@@ -4957,8 +5514,17 @@
+ 
+ extern "C" int IBLIS_ChronicleSearchKey(int nKey)
+ {
+-    if (gbIblisLf && gbIblisLfSearchFocus)   // the loot filter screen's item search box (0233)
+-        return IBLIS_SearchType(gszIblisLfSearch, sizeof(gszIblisLfSearch), &gbIblisLfSearchFocus, nKey);
++    if (gbIblisLf && gnIblisLfFocus)   // the loot filter screen's text boxes (0233, 0445)
++    {
++        if (gnIblisLfFocus != IBLIS_LF_SEARCH)
++            return IBLIS_LfType(nKey);
++        int bFocus = 1;
++        IBLIS_SearchType(gszIblisLfSearch, sizeof(gszIblisLfSearch), &bFocus, nKey);
++        gnIblisLfItemTop = 0;
++        if (!bFocus)
++            gnIblisLfFocus = 0;
++        return 1;
++    }
+     if (!gbIblisChr || !gbIblisChrSearchFocus)
+         return 0;
+     const int bTaken = IBLIS_SearchType(gszIblisChrSearch, sizeof(gszIblisChrSearch), &gbIblisChrSearchFocus, nKey);
+@@ -5060,10 +5626,12 @@
+         {
+             bTaken = 1;
+             const int nSelected = IBLIS_LootEdSelected();
+-            if (nX < nLeft + 176)
+-                gnIblisLfProfileTop = IBLIS_WheelScroll(gnIblisLfProfileTop, nSteps, IBLIS_LootEdProfileCount(), IBLIS_LF_ROWS);
+-            else if (nX < nLeft + 356 && nSelected >= 0)
+-                gnIblisLfRuleTop = IBLIS_WheelScroll(gnIblisLfRuleTop, nSteps, IBLIS_LootEdRuleCount(nSelected), IBLIS_LF_ROWS);
++            if (nX < nLeft + IBLIS_LF_RIGHT)
++                gnIblisLfRuleTop = IBLIS_WheelScroll(gnIblisLfRuleTop, nSteps, nSelected >= 0 ? IBLIS_LootEdRuleCount(nSelected) : 0, IBLIS_LF_ROWS);
++            else if (nX < nLeft + IBLIS_LF_ITEMS)
++                gnIblisLfCatTop = IBLIS_WheelScroll(gnIblisLfCatTop, nSteps, gnIblisLfCats, IBLIS_LF_CAT_ROWS);
++            else
++                gnIblisLfItemTop = IBLIS_WheelScroll(gnIblisLfItemTop, nSteps, gnIblisLfItemRows, IBLIS_LF_ITEM_ROWS);
+         }
+     }
+     if (bTaken)
+@@ -5073,3 +5641,75 @@
+         SMsgBreakHandlerChain(pMsg);
+     }
+ }
++
++// Iblis Engine: the character for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452), the values as
++// TEXT_DrawCharStats works them out
++extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
++extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
++
++extern "C" void __cdecl TEXT_IblisTouchStats()
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pPlayer)
++        return;
++    const int nClass = pPlayer->dwClassId;
++    const int nLevel = STATLIST_GetUnitBaseStat(pPlayer, STAT_LEVEL, 0);
++    IBLIS_TouchUiInt("char.class", 0, nClass);
++    IBLIS_TouchUiInt("char.level", 0, nLevel);
++    IBLIS_TouchUiInt("char.difficulty", 0, GAME_GetDifficulty());
++    if (D2CharStatsTxt* pTxt = sub_CharStatsTxtRecord(nClass))
++        IBLIS_TouchUiText("char.classname", 0, pTxt->wszClassName);
++    Unicode wszName[64];
++    win2Unicode(wszName, ROSTER_GetUnitName(pPlayer), 63);
++    IBLIS_TouchUiText("char.name", 0, wszName);
++    IBLIS_TouchUiInt("char.life", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_HITPOINTS, 0) >> 8);
++    IBLIS_TouchUiInt("char.life", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXHP, 0) >> 8);
++    static const int kStats[4] = { 0, 2, 3, 1 }, kResists[4][2] = { { 39, 40 }, { 43, 44 }, { 41, 42 }, { 45, 46 } };
++    D2UnitStrc* pShown = GAME_GetUIVarState(0x24) ? INV_GetMercUnit() : pPlayer;
++    if (pShown && pShown != pPlayer)
++    {
++        IBLIS_TouchUiInt("merc.level", 0, STATLIST_UnitGetStatValue(pShown, STAT_LEVEL, 0));
++        IBLIS_TouchUiInt("merc.life", 0, STATLIST_GetMaxLifeFromUnit(pShown) >> 8);
++        IBLIS_TouchUiInt("merc.defense", 0, UNITS_GetDefense(pShown));
++    }
++    if (pShown && (GAME_GetUIVarState(1) || GAME_GetUIVarState(2) || GAME_GetUIVarState(0x24)))
++        for (int i = 0; i < 4; ++i)
++        {
++            IBLIS_TouchUiInt("char.stat", i, STATLIST_UnitGetStatValue(pShown, kStats[i], 0));
++            IBLIS_TouchUiInt("char.base", i, STATLIST_GetUnitBaseStat(pShown, kStats[i], 0));
++            int nMax;
++            IBLIS_TouchUiInt("char.resist", i, IBLIS_TouchResist(pShown, kResists[i][0], kResists[i][1], &nMax));
++            IBLIS_TouchUiInt("char.resistmax", i, nMax);
++        }
++    IBLIS_TouchUiInt("char.exp", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_EXPERIENCE, 0));
++    if (nLevel < DATATBLS_GetMaxLevel(nClass))
++        IBLIS_TouchUiInt("char.exp", 1, DATATBLS_GetLevelThreshold(nClass, nLevel));
++    IBLIS_TouchUiInt("char.exp", 2, nLevel > 1 ? DATATBLS_GetLevelThreshold(nClass, nLevel - 1) : 0);
++    if (!GAME_GetUIVarState(2))
++        return;
++    IBLIS_TouchUiInt("char.points", 0, STATLIST_GetUnitBaseStat(pPlayer, STAT_STATPTS, 0));
++    for (int i = 0; i < 4; ++i)
++        for (int j = 0; j < 4; ++j)
++            if (gaStatButtons[j].wCode == kStats[i])
++            {
++                IBLIS_TouchUiInt("char.plusx", i, gaStatButtons[j].nX + gnPanelOffsetX + 20);
++                IBLIS_TouchUiInt("char.plusy", i, gaStatButtons[j].nY + gnPanelOffsetY + gnScreenHeight - 0x1E0 - 11);
++            }
++    SKILLDESC_RefreshSkills(pPlayer);
++    for (int bLeft = 0; bLeft < 2; ++bLeft)
++    {
++        const int nRating = SKILLDESC_CallSkillDescFunc(pPlayer, bLeft);
++        IBLIS_TouchUiInt("char.rating", bLeft, nRating);
++        IBLIS_TouchUiInt("char.hit", bLeft, nRating ? TEXT_GetChanceToHit(nRating) : 0);
++    }
++    IBLIS_TouchUiInt("char.defense", 0, UNITS_GetDefense(pPlayer));
++    IBLIS_TouchUiInt("char.behit", 0, MONSTER_GetPlayerDefensePercent());
++    IBLIS_TouchUiInt("char.mana", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0) >> 8);
++    IBLIS_TouchUiInt("char.mana", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXMANA, 0) >> 8);
++    IBLIS_TouchUiInt("char.stamina", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_STAMINA, 0) >> 8);
++    IBLIS_TouchUiInt("char.stamina", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXSTAMINA, 0) >> 8);
++    // hit recovery, run/walk, attack speed, cast rate, block rate, magic find, gold find, life and mana stolen
++    static const int kMore[9] = { 99, 96, 93, 105, 102, 80, 79, 60, 62 };
++    for (int i = 0; i < 9; ++i)
++        IBLIS_TouchUiInt("char.more", i, STATLIST_UnitGetStatValue(pPlayer, kMore[i], 0));
++}
+--- a/Source/D2Common/UNITS/Units.cpp
++++ b/Source/D2Common/UNITS/Units.cpp
+@@ -3713,6 +3713,61 @@
+     }
+ }
+ 
++// Iblis Engine: how many frames (25 a second) a unit's action takes, for the stats page's breakpoints (0445). nAction
++// is 0 a normal attack, 1 hit recovery, 2 casting, 3 blocking; nBonus the faster .. % to work it out for, or -1 for
++// the unit's own, which *pBonus gets. The speeds are UnitUpdateAnimRateAndVel's, below. 0 when it has no such action.
++#ifndef D2_MIN
++#define D2_MIN(a, b) ((a) < (b) ? (a) : (b))
++#endif
++extern "C" int IBLIS_ActionFrames(D2UnitStrc* pUnit, int nAction, int nBonus, int* pBonus)
++{
++    static const unsigned char aModes[2][4] = { { 7, 4, 10, 9 }, { 4, 3, 7, 6 } };
++    if (!pUnit || pUnit->dwUnitType > 1)
++        return 0;
++    const int nOwn = STATLIST_UnitGetItemStatOrSkillStatValue(pUnit, gaAnimModeStatBasePercentage[nAction].nStatId, 0);
++    if (pBonus)
++        *pBonus = nOwn;
++    if (nBonus < 0)
++        nBonus = nOwn;
++    const int nBase = gaAnimModeStatBasePercentage[nAction].nBasePercentage;
++    if (gaAnimModeStatBasePercentage[nAction].bHasBasePercentage == 1 && nBonus + nBase > 0)
++        nBonus = nBonus * nBase / (nBonus + nBase);
++
++    int nUnitType = pUnit->dwUnitType, nClassId = pUnit->dwClassId, nMode = aModes[pUnit->dwUnitType][nAction];
++    D2COMMON_11013_ConvertMode(pUnit, &nUnitType, &nClassId, &nMode, ".\\UNITS\\Units.cpp", 0xCB9);
++    const D2AnimDataRecordStrc* pRecord = DATATBLS_GetAnimDataRecord(pUnit, nClassId, nMode, nUnitType, pUnit->pInventory);
++    if (!pRecord || !pRecord->dwFrames || !pRecord->dwAnimSpeed)
++        return 0;
++    int nFrames = pRecord->dwFrames, nBaseSpeed = pRecord->dwAnimSpeed, nRate;
++    if (nAction == 2)
++        nRate = D2_MIN(100 + nBonus, 175);
++    else if (nAction == 1)
++        nRate = 50 + nBonus;
++    else if (nAction == 3)
++        nRate = (STATES_CheckState(pUnit, STATE_HOLYSHIELD) ? 100 : 50) + nBonus;
++    else
++    {
++        nRate = nBonus + STATLIST_UnitGetStatValue(pUnit, STAT_ATTACKRATE, 0);
++        if (UNITS_CanDualWield(pUnit))
++        {
++            D2UnitStrc* pRight = INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, 4);
++            D2UnitStrc* pLeft = INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, 5);
++            if (pRight && pLeft && ITEMSIsA(pRight, 0x2D) && ITEMSIsA(pLeft, 0x2D))
++                nRate += (STATLIST_UnitGetStatValue(pLeft, STAT_ATTACKRATE, 0) - STATLIST_UnitGetStatValue(pRight, STAT_ATTACKRATE, 0)) / 2;
++        }
++        nRate = D2_MIN(D2_MAX(nRate, 15), 175);
++        if (STATES_CheckStateMaskOnUnit(pUnit, 0x26))
++            if (const int nShape = SKILLS_GetShapeshiftedAttackRate(pUnit))
++                nBaseSpeed = nShape;
++        const int nWasMode = pUnit->dwAnimMode;   // the frame bonus reads it
++        pUnit->dwAnimMode = aModes[pUnit->dwUnitType][0];
++        nFrames -= UNITS_GetFrameBonus(pUnit);
++        pUnit->dwAnimMode = nWasMode;
++    }
++    const int nSpeed = nRate * nBaseSpeed / 100;
++    return nSpeed > 0 && nFrames > 0 ? D2_MAX((nFrames * 256 + nSpeed - 1) / nSpeed - 1, 1) : 0;
++}
++
+ // 0x00623F50
+ void __stdcall UnitUpdateAnimRateAndVel(D2UnitStrc* pUnit, const char* szFile, int nLine)
+ {
+--- a/Source/D2Gfx/SRC/Window.cpp
++++ b/Source/D2Gfx/SRC/Window.cpp
+@@ -694,7 +694,7 @@
+ static int gbIblisHudLayer;
+ static D2_LONG gnIblisWorldWidth, gnIblisWorldHeight;
+ static int IBLIS_HasFlag(const char* szName);
+-static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync" };
++static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync", "Iblis Look" };
+ static const int gHudRows[] = { 600, 720, 900, 1080 };
+ static int gVideoValues[IBLIS_VIDEO_COUNT];
+ static int gbLayerRequested;
+@@ -705,7 +705,7 @@
+     if (!loaded)
+     {
+         loaded = 1;
+-        const unsigned int limits[] = { 3, 3, 4, 2 };
++        const unsigned int limits[] = { 3, 3, 4, 2, (unsigned int)IBLIS_LookCount() };
+         for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
+         {
+             D2_ULONG value = 0;
+@@ -724,6 +724,7 @@
+             gVideoValues[IBLIS_HUD] = 0;
+         if (IBLIS_HasFlag("vsync"))
+             gVideoValues[IBLIS_VSYNC] = 1;
++        IBLIS_LookSet(gVideoValues[IBLIS_LOOK]);
+     }
+     return gVideoValues[option];
+ }
+@@ -1213,6 +1214,8 @@
+         gnCaptionHeight = gtWindowRect.bottom - gtWindowRect.top - client.bottom;
+     }
+     gVideoValues[option] = value;
++    if (option == IBLIS_LOOK)
++        IBLIS_LookSet(value);
+     if (option == IBLIS_HUD || option == IBLIS_HEIGHT)
+     {
+         // Keep the output size, even when 640x480 temporarily hides a saved high resolution.
+--- a/Source/Include/IblisPlatform.h
++++ b/Source/Include/IblisPlatform.h
+@@ -6,7 +6,7 @@
+ extern "C" int IBLIS_SDL_WindowedRequested();                               // -w, -window or -windowed
+ extern "C" int IBLIS_SDL_GetDesktopSize(D2_LONG* pWidth, D2_LONG* pHeight);
+ // Engine video preferences (0409).
+-enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_VIDEO_COUNT };
++enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_LOOK, IBLIS_VIDEO_COUNT };
+ int IBLIS_VideoValue(int option);
+ int IBLIS_Borderless();
+ int IBLIS_VSyncActive();
+@@ -17,6 +17,9 @@
+ void IBLIS_ChangeVideoValue(int option, int value);
+ extern "C" int IBLIS_SetDisplay(void* hWnd, int framed, int width, int height);
+ extern "C" int IBLIS_SetVSync(void* hWnd, int enabled);
++extern "C" int IBLIS_LookCount();               // the color profiles (engine/platform/Looks.cpp), 0 being none
++extern "C" const char* IBLIS_LookName(int nLook);
++extern "C" void IBLIS_LookSet(int nLook);
+ extern "C" int IBLIS_SDL_Open(void* hWnd, int nWidth, int nHeight);
+ extern "C" void IBLIS_SDL_Resize(int nWidth, int nHeight);
+ extern "C" void IBLIS_SDL_Present(const unsigned char* pPixels, int nWidth, int nHeight, const unsigned char* pColors);

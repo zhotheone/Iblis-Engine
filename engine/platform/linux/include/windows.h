@@ -195,6 +195,17 @@ DWORD GetCurrentDirectoryA(DWORD nSize, LPSTR szBuffer);
 void Sleep(DWORD nMilliseconds);
 BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER nDistance, LARGE_INTEGER* pNew, DWORD nMethod);
 BOOL GetFileSizeEx(HANDLE hFile, LARGE_INTEGER* pSize);
+DWORD GetFileSize(HANDLE hFile, LPDWORD pnHigh);
+#define HKEY_CURRENT_USER ((HKEY)(ULONG_PTR)0x80000001u)   // registry.cpp
+#define KEY_READ 0x20019
+#define KEY_WRITE 0x20006
+#define REG_SZ 1
+#define REG_DWORD 4
+LONG RegOpenKeyExA(HKEY hKey, LPCSTR szSubKey, DWORD, DWORD, HKEY* phKey);
+LONG RegCreateKeyExA(HKEY hKey, LPCSTR szSubKey, DWORD, LPSTR, DWORD, DWORD, void*, HKEY* phKey, LPDWORD pDisposition);
+LONG RegQueryValueExA(HKEY hKey, LPCSTR szName, LPDWORD, LPDWORD pType, BYTE* pData, LPDWORD pSize);
+LONG RegSetValueExA(HKEY hKey, LPCSTR szName, DWORD, DWORD nType, const BYTE* pData, DWORD nSize);
+LONG RegCloseKey(HKEY hKey);
 DWORD GetFileAttributesA(LPCSTR szName);
 BOOL GetFileAttributesExA(LPCSTR szName, GET_FILEEX_INFO_LEVELS eLevel, void* pData);
 BOOL CreateDirectoryA(LPCSTR szName, SECURITY_ATTRIBUTES* pSecurity);

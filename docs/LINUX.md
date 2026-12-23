@@ -79,6 +79,9 @@ window can't open until L6). Building takes about a minute on two cores.
     linkage, MSVC the definition's. Such a copy is made local (`linux_link.py`).
   - Copies Microsoft's names tell apart by return type, which Itanium names leave out: all but the first made
     weak (`--fold`).
+    Where the two are different functions (link_aliases.cpp points one elsewhere), the alias can't apply and the
+    caller has to name the one it means: `DRLG_GetActNoFromLevelId` (Linux and Android halted on loading a character
+    past act I) and `PATH_GetDirection`, both in 0442.
   - An `inline` function defined in one file and called from another: MSVC emits it where it is defined, Clang
     only where it is used. `msvc_compat.h` makes every `inline` function `used`.
   - The statics another piece refers to by name (comdat_any.txt's export lines): Clang drops a static it sees no
@@ -143,7 +146,8 @@ the cases found:
 - **Array alignment.** Clang aligns every global array of 16 bytes or more to 16 (on Windows too); MSVC only as its
   elements need. The padding moved `gaBorderIndices` 8 bytes from its neighbour, and map generation diverged in the
   Blood Moor. Each game file now goes through its IR (`tools/linux_align.py`): the front end's module, every array
-  global given its element's alignment (and the module's references to it that said 16), then the optimiser. The
+  global given its element's alignment (and the module's references to it, or to an element of it, that said 16; without
+  the second, auto gold's list crashed on its first pickup; tests/linux_align_test.py), then the optimiser. The
   generated code uses unaligned SSE moves on them, as it must.
 - **The install path.** With the registry empty, the game finds `d2exp.mpq` beside the program or in its current
   folder (FOG_IsExpansion); the runner starts in the game's folder.
@@ -214,6 +218,8 @@ Rogue Encampment, the inventory, the Escape menu, and Save and Exit, which write
   What the game writes it reads back. 1.14d writes its default gateway list and reads it again, and with the
   registry empty that recursed until the stack ran out. Keys are made on first use, as the game reads the registry
   from its static constructors.
+- **With a `Save` folder beside the program** both the registry file and the saves are in it instead
+  ([portable play](ENGINE_SETTINGS.md#portable-play)).
 - **The save folder** is `~/.local/share/IblisEngine/Diablo II/` (`$XDG_DATA_HOME`): `SHGetKnownFolderPath`, which
   Fog finds in Shell32 with `GetProcAddress`, answers the engine's data folder for Saved Games.
 - **The language file** (`D2.LNG`, which 1.14d loads as a data module) is a module with no resources when it is

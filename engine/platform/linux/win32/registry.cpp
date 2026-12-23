@@ -1,7 +1,8 @@
 // The Linux build's registry (docs/LINUX.md, L6): Win32's registry calls over a file, so what the game writes it
 // reads back, in this run and the next, as on Windows (the gateway list, the last character, the options the game
 // keeps there). The file is $IBLIS_REGISTRY, or registry.txt in the engine's folder under $XDG_CONFIG_HOME
-// (~/.config/IblisEngine/). Names are compared without case, as Windows does. Each line of the file is a key in
+// (~/.config/IblisEngine/); in portable play it is in the Save folder beside the program (engine/platform/Portable.cpp).
+// Names are compared without case, as Windows does. Each line of the file is a key in
 // brackets, or a value under the last key: its name, its type and its bytes in hex, split by tabs.
 #include "win32_internal.h"
 
@@ -14,6 +15,8 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <vector>
+
+extern "C" const char* IBLIS_PortableFolder();
 
 namespace
 {
@@ -48,6 +51,8 @@ std::string FilePath()
 {
     if (const char* sz = getenv("IBLIS_REGISTRY"))
         return sz;
+    if (const char* szSave = IBLIS_PortableFolder())
+        return iblis_win32::ToUnix((std::string(szSave) + "registry.txt").c_str());
     const char* szConfig = getenv("XDG_CONFIG_HOME");
     std::string s = szConfig && *szConfig ? szConfig : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/.config";
     mkdir(s.c_str(), 0755);

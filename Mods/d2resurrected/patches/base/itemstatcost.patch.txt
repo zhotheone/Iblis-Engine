@@ -1,0 +1,18 @@
+Stat	Signed	Send Bits	Divide	Save Bits	Save Add	descpriority	descfunc	descval	descstrpos	descstrneg
+map_density	1	9	1024	9	0	80	4	1	Modmapdensity	Modmapdensity
+map_life	1	9	1024	9	0	79	4	1	Modmaplife	Modmaplife
+map_damage	1	9	1024	9	0	78	4	1	Modmapdamage	Modmapdamage
+map_resist	1	9	1024	9	0	77	20	1	Modmapresist	Modmapresist
+skill_channeling_tick	1	9	1024	9	0					
+map_rarity	1	9	1024	9	0	60	4	1	Modmaprarity	Modmaprarity
+map_quantity	1	9	1024	9	0	59	4	1	Modmapquantity	Modmapquantity
+item_corrupted	1	1	1024	1	0	0	3	0	ModCorrupted	ModCorrupted
+heraldtier	1	9	1024	9	0					
+map_umod5	1	1	1024	1	0	70	3	0	ModMapUMod5	ModMapUMod5
+map_umod6	1	1	1024	1	0	69	3	0	ModMapUMod6	ModMapUMod6
+map_umod7	1	1	1024	1	0	68	3	0	ModMapUMod7	ModMapUMod7
+map_umod9	1	1	1024	1	0	67	3	0	ModMapUMod9	ModMapUMod9
+map_umod18	1	1	1024	1	0	66	3	0	ModMapUMod18	ModMapUMod18
+map_umod25	1	1	1024	1	0	65	3	0	ModMapUMod25	ModMapUMod25
+map_umod27	1	1	1024	1	0	64	3	0	ModMapUMod27	ModMapUMod27
+map_umod28	1	1	1024	1	0	63	3	0	ModMapUMod28	ModMapUMod28

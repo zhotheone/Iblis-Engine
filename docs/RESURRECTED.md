@@ -469,6 +469,7 @@ that names something the game lacks keeps 1.14d's value, and the tool lists it.
     ranged, 2 melee, 3 hybrid), `aip2` as the monstats skill slot of the basic attack and `aip3` as the mode of the
     basic attack without a skill (D2R 0x1405BEAC0, 0x1405BF6E0, 0x1405BF070), where 1.14d tests the class and only
     tells `aip1` 0 from not 0. Without 0206, D2R's tables would have sent the Rogue (`aip1` 1) into melee.
+    A row with neither `aip2` nor `aip3` (1.14d's table) keeps 1.14d's rules (engine/patches/0411).
     `aip4` (whether the hireling's bonus damage applies to missiles) has no reader found yet, so it is inert.
   - The first version of this writer (#439) left 1.14d's SubType, Share, Resist, Resist/Lvl, weapon types and art
     columns empty. They now come from D2R's renamed columns or from 1.14d's row for that mercenary (fixed 2026-12-09).
@@ -548,6 +549,13 @@ engine column, and engine/patches/0212 adds the page.
   - Lines come under **headings**: Speed, Offense, Defense, Recovery, Find and Other, by stat (strings
     `IblisAdvStatsSpeed` and the like, else English).
   - With the **mercenary's inventory** open, the key shows the mercenary's stats.
+- **Since 0445** (the owner, 2026-12-22: as Project Diablo 2 does it) the first page is a summary, and D2R's lines
+  follow it on the next pages:
+  - each element's resistance and cap, absorption, bonus skill damage, pierce and added attack damage, in its color;
+  - defense, attack rating, weapon damage, damage taken off, crushing blow and the other chances, leech, life and mana
+    a kill, magic and gold find, gold;
+  - cast, attack, hit recovery and block: the bonus, the frames the action takes and the breakpoints, the one reached
+    in green. They are worked out from the game's own animation data and speed code, so a mod's changes count.
 
 ## R5: the loot filter (2026-12-10)
 
@@ -681,3 +689,41 @@ as parameter is resolved to the skill. Decided by Claude (2026-12-08): the group
 has them, rather than being written out into their entries, so a group that rolls (Piercerib's Fire or Cold Arrow)
 keeps rolling. This carries Eternity's D2R numbers (`eternity-update`), Piercerib's bow skills, Wraithstep's Warlock
 skill tab and Opalvein's random magic damage.
+
+## Maps (2.1, 2026-12-23; not D2R's)
+
+The owner asked for a longer endgame with Diablo II's own items for loot. The engine's side is docs/MODDING.md, "Maps".
+
+| Map | Act | Tier | Level | Boss |
+|---|---|---|---|---|
+| Restless Crypt | I | 1 | 86 | Gravewarden Morvane |
+| Drowned Tomb | II | 1 | 86 | Nahkaret the Blood Vizier |
+| Forsaken Moor | I | 1 | 86 | Gorehoof the Untamed |
+| Sunscorched Canyon | II | 1 | 86 | Sekhara the Dune Queen |
+| Desolate Steppes | IV | 1 | 86 | Varoth the Forsworn |
+| Durance of Spite | III | 2 | 88 | Sankekur the Last Heretic |
+| River of Cinders | IV | 2 | 88 | Brazen Tyrant |
+| Frozen Abyss | V | 3 | 91 | Glacierheart |
+| Shattered Keep | V | 3 | 91 | Keeper of the Last Seal |
+| Throne of Ash | V | last | 95 | Izual Reborn |
+
+- Tier 3 and the Throne of Ash let no town portal open. Each boss has a treasure class of its own (`Map Boss ...`) with
+  some of the game's uniques and set items likelier.
+- **Cube**: a magic map and Io, or a rare map and 3 perfect gems, a new rare map; 3 maps of a tier, one of the next;
+  4 of tier 3, the Throne of Ash.
+- **Crafting**: a magic item, an act boss's essence and a perfect gem, a rare with one sure property; a rare, Pul and a
+  perfect skull, a new rare; a set, unique or crafted item, Lem and 3 perfect skulls, a socket.
+- **Corruption**: a finished item and Vex. One of four strong properties (36 to 40 in a hundred), a rare instead of it
+  (25), or nothing; the cube refuses it from then on.
+- The Moor, the Canyon and the Steppes are open country, laid out as the Moo Moo Farm, the Canyon of the Magi and the
+  Outer Steppes are. The tiers drop as often as before: tier 1's share is split among its five maps.
+- About 110 to 140 monsters in tier 1 (180 with a density roll), 100 to 280 in tier 2 and 180 in tier 3, with the rolls
+  tried. Nothing in a map is immune: no monster or boss has a resistance over 75, so a character of one element can clear
+  every map without a Sunder charm (the engine's rule, docs/MODDING.md). Izual Reborn is a monster
+  of the mod's own (`mapizual`), after Uber Izual with less life, damage and resistance; the Pandemonium's is untouched.
+- **Balance** (2026-12-23): a bot played a copy of a level 73 cold Sorceress (677 life, Blizzard 24) in the Linux game,
+  with her gear, mana, casting speed and mercenary, a death costing ten seconds. Deaths in ten minutes, at 1 player: the
+  Pit 6, Ancient Tunnels 6, Worldstone Keep 9, Chaos Sanctuary 1; Restless Crypt 9, Drowned Tomb 13, Durance of Spite 15,
+  River of Cinders 1. With 1,197 life and 8 more levels in her cold skills: Durance 5, River 4, Frozen Abyss 13, Shattered Keep 1,
+  Throne of Ash 6. One run each, so a few deaths either way mean nothing. All this was before the cap on resistances and
+  the three open maps.

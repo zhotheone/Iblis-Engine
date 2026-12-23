@@ -1,0 +1,16 @@
+code	name	compactsave	version	level	rarity	spawnable	nodurability	cost	namestr	invwidth	invheight	flippyfile	invfile	useable	type	dropsound	dropsfxframe	usesound	pSpell	calc1	bitfield1	spelldesc	spelldescstr
+ws1	Worldstone Shard (Act I)	1	100	80	1	1	1	5000	ws1	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	1	1		
+ws2	Worldstone Shard (Act II)	1	100	80	1	1	1	5000	ws2	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	2	1		
+ws3	Worldstone Shard (Act III)	1	100	80	1	1	1	5000	ws3	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	3	1		
+ws4	Worldstone Shard (Act IV)	1	100	80	1	1	1	5000	ws4	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	4	1		
+ws5	Worldstone Shard (Act V)	1	100	80	1	1	1	5000	ws5	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	5	1		
+ma1	Restless Crypt Map	0	100	1	1	1	1	5000	ma1	1	1	flpquil	invquil	1	mpt1	item_scroll	10	item_scroll	16			1	MapUsema1
+ma2	Drowned Tomb Map	0	100	1	1	1	1	5000	ma2	1	1	flpquil	invquil	1	mpt1	item_scroll	10	item_scroll	16			1	MapUsema2
+ma3	Durance of Spite Map	0	100	1	1	1	1	10000	ma3	1	1	flpjaw	invjaw	1	mpt2	item_scroll	10	item_scroll	16			1	MapUsema3
+ma4	River of Cinders Map	0	100	1	1	1	1	10000	ma4	1	1	flpjaw	invjaw	1	mpt2	item_scroll	10	item_scroll	16			1	MapUsema4
+ma5	Frozen Abyss Map	0	100	1	1	1	1	15000	ma5	1	1	flphorn	invhorn	1	mpt3	item_scroll	10	item_scroll	16			1	MapUsema5
+ma6	Shattered Keep Map	0	100	1	1	1	1	15000	ma6	1	1	flphorn	invhorn	1	mpt3	item_scroll	10	item_scroll	16			1	MapUsema6
+ma7	Throne of Ash Map	0	100	1	1	1	1	20000	ma7	1	1	flpflag	invflag	1	mpt4	item_scroll	10	item_scroll	16			1	MapUsema7
+ma8	Forsaken Moor Map	0	100	1	1	1	1	5000	ma8	1	1	flpquil	invquil	1	mpt1	item_scroll	10	item_scroll	16			1	MapUsema8
+ma9	Sunscorched Canyon Map	0	100	1	1	1	1	5000	ma9	1	1	flpquil	invquil	1	mpt1	item_scroll	10	item_scroll	16			1	MapUsema9
+ma0	Desolate Steppes Map	0	100	1	1	1	1	5000	ma0	1	1	flpquil	invquil	1	mpt1	item_scroll	10	item_scroll	16			1	MapUsema0

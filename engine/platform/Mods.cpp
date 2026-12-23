@@ -306,12 +306,19 @@ struct Mod
     struct AdvStashSlot { char szCode[5]; int nTab, nX, nY, nWidth, nHeight; };
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
+    struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; };
+    std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0454)
+    std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
+    int aMapChance[4] = {};             // a unique's or minion's, a superunique's
+    int nMapAtlas = 0;                  // its "atlasBonus": percent for each map whose boss the character has killed
     bool bShowLevelInfo = false;
     bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
     bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
     bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0448)
+    bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0453)
+    bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0455)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
@@ -368,6 +375,27 @@ int SwitchValue(const char* szName, int nDefault)
         }
     }
     return nDefault;
+}
+
+extern "C" const char* IBLIS_PortableFolder();   // Portable.cpp
+
+// The mods of ours that were renamed: a profile, a character's .mods and a shared stash with the old id go on working
+const char* const kRenamedMods[][2] = { { "holy-grail", "d2resurrected" }, { "charm-inventory", "projectd2" } };
+
+std::string NewModId(const std::string& sId)
+{
+    for (const auto& aNames : kRenamedMods)
+        if (_stricmp(sId.c_str(), aNames[0]) == 0)
+            return aNames[1];
+    return sId;
+}
+
+std::string OldModId(const std::string& sId)
+{
+    for (const auto& aNames : kRenamedMods)
+        if (_stricmp(sId.c_str(), aNames[1]) == 0)
+            return aNames[0];
+    return sId;
 }
 
 std::string ExeFolder()
@@ -528,7 +556,7 @@ void ReadZip(Mod& tMod)
     if (GetFileAttributesExA(tMod.sPath.c_str(), GetFileExInfoStandard, &tData))
         tWrite = tData.ftLastWriteTime;
     char szLocal[MAX_PATH];
-    const DWORD nLocal = GetEnvironmentVariableA("LOCALAPPDATA", szLocal, MAX_PATH);
+    const DWORD nLocal = IBLIS_PortableFolder() ? 0 : GetEnvironmentVariableA("LOCALAPPDATA", szLocal, MAX_PATH);
     const std::string sRoot = nLocal && nLocal < MAX_PATH ? std::string(szLocal) + "\\IblisEngine\\ModCache\\" : ExeFolder() + "ModCache\\";
     char szStamp[64];
     wsprintfA(szStamp, "-%I64u-%08lx%08lx\\", nFileSize, tWrite.dwHighDateTime, tWrite.dwLowDateTime);
@@ -1174,6 +1202,53 @@ void ReadManifest(Mod& tMod)
             tMod.nAdvCubeY = (int)pCube->aItems[1].fValue;
         }
     }
+    if (const Json* pMaps = tManifest.Get("maps"))   // 0454
+    {
+        const std::string sBad = "The mod \"" + tMod.sId + "\": \"maps\" in manifest.json is {\"list\": [{\"item\": item code, "
+            "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name}, ...], \"treasureClass\": name, "
+            "\"chance\": [4 numbers, 0 to 10000], \"atlasBonus\": 0 to 100}, at most 32 maps.";
+        const Json* pList = pMaps->eType == Json::Object ? pMaps->Get("list") : 0;
+        if (!pList || pList->eType != Json::Array || pList->aItems.empty() || pList->aItems.size() > 32)
+            Fail(sBad);
+        for (const Json& tItem : pList->aItems)
+        {
+            const Json* pCode = tItem.eType == Json::Object ? tItem.Get("item") : 0;
+            const Json* pLevels = pCode ? tItem.Get("levels") : 0;
+            const Json* pBoss = pCode ? tItem.Get("boss") : 0;
+            if (!pCode || pCode->eType != Json::String || pCode->sValue.empty() || pCode->sValue.size() > 4
+                || !pLevels || pLevels->eType != Json::Array || pLevels->aItems.empty() || !pBoss || pBoss->eType != Json::String)
+                Fail(sBad);
+            Mod::Map tMap = {};
+            memcpy(tMap.szCode, pCode->sValue.c_str(), pCode->sValue.size());
+            tMap.sBoss = pBoss->sValue;
+            for (const Json& tLevel : pLevels->aItems)
+            {
+                if (tLevel.eType != Json::String)
+                    Fail(sBad);
+                tMap.aLevels.push_back(tLevel.sValue);
+            }
+            tMod.aMaps.push_back(tMap);
+        }
+        if (const Json* pTreasure = pMaps->Get("treasureClass"))
+        {
+            const Json* pChance = pMaps->Get("chance");
+            if (pTreasure->eType != Json::String || !pChance || pChance->eType != Json::Array || pChance->aItems.size() != 4)
+                Fail(sBad);
+            tMod.sMapTreasure = pTreasure->sValue;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (pChance->aItems[i].eType != Json::Number || pChance->aItems[i].fValue < 0 || pChance->aItems[i].fValue > 10000)
+                    Fail(sBad);
+                tMod.aMapChance[i] = (int)pChance->aItems[i].fValue;
+            }
+        }
+        if (const Json* pAtlas = pMaps->Get("atlasBonus"))
+        {
+            if (pAtlas->eType != Json::Number || pAtlas->fValue < 0 || pAtlas->fValue > 100)
+                Fail(sBad);
+            tMod.nMapAtlas = (int)pAtlas->fValue;
+        }
+    }
     for (const char* szKey : {"showItemLevel", "showMaxSockets"})
     {
         if (const Json* pShow = tManifest.Get(szKey))
@@ -1196,6 +1271,8 @@ void ReadManifest(Mod& tMod)
         { "autosave", &tMod.bAutosave },
         { "offlineContent", &tMod.bOfflineContent },
         { "charmInventory", &tMod.bCharmInventory },
+        { "mercenaryGear", &tMod.bMercenaryGear },
+        { "damageNumbers", &tMod.bDamageNumbers },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -3088,7 +3165,7 @@ void ConvertMods(ModState& tState)
             continue;
         const std::string sWho = "The mod \"" + pMod->sId + "\"";
         char szLocal[MAX_PATH];
-        const DWORD nLocal = GetEnvironmentVariableA("LOCALAPPDATA", szLocal, MAX_PATH);
+        const DWORD nLocal = IBLIS_PortableFolder() ? 0 : GetEnvironmentVariableA("LOCALAPPDATA", szLocal, MAX_PATH);
         const std::string sCache = (nLocal && nLocal < MAX_PATH ? std::string(szLocal) + "\\IblisEngine\\Converted\\" : ExeFolder() + "Converted\\")
             + pMod->sId + "-" + pMod->sConvertVersion + "\\";
         const std::string sDone = sCache + "converted.ok";
@@ -3282,6 +3359,7 @@ const ModState& State()
         if (nFirst == std::string::npos)
             continue;
         sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
+        sLine = NewModId(sLine);
         if (!ValidName(sLine))
             Fail("Profile \"" + sProfile + "\": \"" + sLine + "\" isn't a mod id (letters, digits, '-', '_' and '.').");
         for (const auto& pOther : sState.aMods)
@@ -3492,6 +3570,24 @@ extern "C" int IBLIS_ModCharmInventory()
     return 0;
 }
 
+// Whether a mod in the profile lets mercenaries wear gloves, boots and a belt ("mercenaryGear"; engine/patches/0453).
+extern "C" int IBLIS_ModMercenaryGear()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bMercenaryGear)
+            return 1;
+    return 0;
+}
+
+// Whether a mod in the profile shows damage numbers over monsters ("damageNumbers"; engine/patches/0455).
+extern "C" int IBLIS_ModDamageNumbers()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bDamageNumbers)
+            return 1;
+    return 0;
+}
+
 // The shared stash's page count a mod in the profile asks for with its manifest's "sharedStashPages" (the most any
 // asks for), 0 without one: D2R's Personal and Shared stash tabs (D2Game PLAYER/PlrSave.cpp, D2Client UI/inv.cpp).
 extern "C" int IBLIS_ModSharedStashPages()
@@ -3501,6 +3597,108 @@ extern "C" int IBLIS_ModSharedStashPages()
         if (pMod->nSharedStashPages > nPages)
             nPages = pMod->nSharedStashPages;
     return nPages;
+}
+
+namespace
+{
+int LevelIdByName(const std::string& sName);
+}
+
+// Maps (engine/patches/0454, docs/MODDING.md "Maps"): the first mod in the profile with a manifest "maps" gives the items
+// that open a level of their own, each map's levels (one a run) and boss, and how they drop. D2Game MONSTER/MonsterUnique.cpp.
+static const Mod* MapsMod()
+{
+    for (const auto& pMod : State().aMods)
+        if (!pMod->aMaps.empty())
+            return pMod.get();
+    return 0;
+}
+
+extern "C" int IBLIS_ModMapCount()
+{
+    const Mod* pMod = MapsMod();
+    return pMod ? (int)pMod->aMaps.size() : 0;
+}
+
+// The map an item code (as items.txt keeps it, padded with spaces) opens, -1 for none.
+extern "C" int IBLIS_ModMapOfItem(unsigned int nCode)
+{
+    const int nMaps = IBLIS_ModMapCount();
+    for (int i = 0; i < nMaps; ++i)
+    {
+        unsigned int n = 0;
+        for (int j = 3; j >= 0; --j)
+            n = n << 8 | (unsigned char)(MapsMod()->aMaps[i].szCode[j] ? MapsMod()->aMaps[i].szCode[j] : ' ');
+        if (n == nCode)
+            return i;
+    }
+    return -1;
+}
+
+// The level a map's run nRun (from 0) opens, 0 past its last.
+extern "C" int IBLIS_ModMapLevel(int nMap, int nRun)
+{
+    if (nMap < 0 || nMap >= IBLIS_ModMapCount() || nRun < 0 || nRun >= (int)MapsMod()->aMaps[nMap].aLevels.size())
+        return 0;
+    const std::string& sLevel = MapsMod()->aMaps[nMap].aLevels[nRun];
+    const int nLevel = LevelIdByName(sLevel);
+    if (nLevel <= 0)
+        Fail("The mod \"" + MapsMod()->sId + "\": \"maps\" names the level \"" + sLevel + "\", which levels.txt has no row for.");
+    return nLevel;
+}
+
+extern "C" const char* IBLIS_ModMapBoss(int nMap)
+{
+    return nMap >= 0 && nMap < IBLIS_ModMapCount() ? MapsMod()->aMaps[nMap].sBoss.c_str() : 0;
+}
+
+// The treasure class maps drop from and the chance of a monster of nKind (0 normal, 1 champion, 2 unique or minion,
+// 3 superunique), in ten thousandths; 0 without one.
+extern "C" const char* IBLIS_ModMapTreasure(int nKind, int* pnChance)
+{
+    const Mod* pMod = MapsMod();
+    if (!pMod || pMod->sMapTreasure.empty() || nKind < 0 || nKind > 3)
+        return 0;
+    *pnChance = pMod->aMapChance[nKind];
+    return pMod->sMapTreasure.c_str();
+}
+
+extern "C" int IBLIS_StateRead(const char* szModId, unsigned int nPlayerId, int nDifficulty, void* pBuffer, int nMax);
+extern "C" int IBLIS_StateWrite(const char* szModId, unsigned int nPlayerId, int nDifficulty, const void* pData, int nSize);
+
+// The character's atlas: a bit for each map whose boss he has killed, by the map's item code so that a changed list
+// keeps it (his state file's Hell block: the codes). nAdd: the map to add, -1 for none.
+extern "C" unsigned int IBLIS_ModMapAtlas(unsigned int nPlayerId, int nAdd)
+{
+    const Mod* pMod = MapsMod();
+    if (!pMod)
+        return 0;
+    char aCodes[64][4];
+    const int nSize = IBLIS_StateRead(pMod->sId.c_str(), nPlayerId, 2, aCodes, sizeof(aCodes));
+    int nCodes = nSize > 0 ? (nSize > (int)sizeof(aCodes) ? (int)sizeof(aCodes) : nSize) / 4 : 0;
+    unsigned int nBits = 0;
+    for (int i = 0; i < nCodes; ++i)
+        for (size_t j = 0; j < pMod->aMaps.size(); ++j)
+            if (!memcmp(aCodes[i], pMod->aMaps[j].szCode, 4))
+                nBits |= 1u << j;
+    if (nAdd >= 0 && nAdd < (int)pMod->aMaps.size() && !(nBits & 1u << nAdd) && nCodes < 64)
+    {
+        memcpy(aCodes[nCodes++], pMod->aMaps[nAdd].szCode, 4);
+        if (IBLIS_StateWrite(pMod->sId.c_str(), nPlayerId, 2, aCodes, nCodes * 4))
+            nBits |= 1u << nAdd;
+    }
+    return nBits;
+}
+
+// The percent the character's atlas adds to the chance of a map and to magic find in maps.
+extern "C" int IBLIS_ModMapAtlasBonus(unsigned int nPlayerId)
+{
+    const Mod* pMod = MapsMod();
+    int n = 0;
+    if (pMod)
+        for (unsigned int nBits = IBLIS_ModMapAtlas(nPlayerId, -1); nBits; nBits &= nBits - 1)
+            n += pMod->nMapAtlas;
+    return n;
 }
 
 // D2R's gem, material and rune stash tabs (engine/patches/0210): the first mod in the profile with a manifest
@@ -3829,6 +4027,8 @@ std::map<std::pair<int, int>, int> gaClassSounds;               // (class, base 
 }
 
 // The client's sound table as it loads (its text, the mods' patches merged): the rows' names, for soundPrefix.
+std::vector<std::string> gaLootSoundFiles;                      // LootSounds\\*.wav beside the game (0445)
+
 extern "C" void IBLIS_ModSoundNames(const char* pText, int nSize)
 {
     gaSoundNames.clear();
@@ -3929,6 +4129,16 @@ extern "C" int IBLIS_ModFindFile(const char* szName, char* szOut, int nOutSize, 
     }
     if (sName[0] == '\\' || sName.find(':') != std::string::npos || sName.find("..") != std::string::npos || NotContent(Lower(sName)))
         return 0;
+    // the loot filter's own sounds (LootSoundRows, 0445)
+    const size_t nLootSound = Lower(sName).find("\\sfx\\lootsounds\\");
+    if (nLootSound != std::string::npos)
+    {
+        const std::string sPath = ExeFolder() + "LootSounds\\" + sName.substr(nLootSound + 16);
+        if (sPath.size() + 1 > static_cast<size_t>(nOutSize) || GetFileAttributesA(sPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return 0;
+        std::memcpy(szOut, sPath.c_str(), sPath.size() + 1);
+        return 1;
+    }
     for (auto it = tState.aMods.rbegin(); it != tState.aMods.rend(); ++it)
     {
         Mod& tMod = **it;
@@ -4974,10 +5184,10 @@ extern "C" int IBLIS_ModWayIn(int nLevelId, int nIndex)
 
 // The tables a place needs numbers in: levels.txt rows a mod adds get their Id (their row's number, the
 // "Expansion" line not counted), lvlprest.txt rows their Def, and lvlprest.txt's LevelId may name a level; and
-// monstats.txt rows a mod adds their hcIdx.
+// monstats.txt rows a mod adds their hcIdx. lvlmaze.txt's Level may name a level too (0454).
 static void NumberAddedRows(const std::string& sTable, const std::vector<std::string>& aHeader, std::vector<std::vector<std::string>>& aRows)
 {
-    const bool bLevels = sTable == "levels", bPresets = sTable == "lvlprest";
+    const bool bLevels = sTable == "levels", bPresets = sTable == "lvlprest", bMazes = sTable == "lvlmaze";
     if (sTable == "monstats")
     {
         // monstats.txt rows a mod adds with hcIdx blank get the number after the row before them
@@ -4996,7 +5206,7 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
         }
         return;
     }
-    if (!bLevels && !bPresets)
+    if (!bLevels && !bPresets && !bMazes)
         return;
     const auto Column = [&](const char* szName) {
         for (size_t i = 0; i < aHeader.size(); ++i)
@@ -5004,8 +5214,8 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
                 return static_cast<int>(i);
         return -1;
     };
-    const int nNumber = Column(bLevels ? "Id" : "Def");
-    const int nLevel = bPresets ? Column("LevelId") : -1;
+    const int nNumber = bMazes ? -1 : Column(bLevels ? "Id" : "Def");
+    const int nLevel = bPresets ? Column("LevelId") : bMazes ? Column("Level") : -1;
     int nIndex = 0;
     for (auto& aRow : aRows)
     {
@@ -5020,7 +5230,7 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
         {
             const int nId = LevelIdByName(aRow[nLevel]);
             if (nId < 0)
-                Fail("lvlprest.txt: the row \"" + aRow[0] + "\" names the level \"" + aRow[nLevel] + "\", which levels.txt has no row for.");
+                Fail(sTable + ".txt: the row \"" + aRow[0] + "\" names the level \"" + aRow[nLevel] + "\", which levels.txt has no row for.");
             aRow[nLevel] = std::to_string(nId);
         }
         ++nIndex;
@@ -5064,9 +5274,9 @@ std::vector<std::pair<std::string, std::string>> ParseModsFile(const std::string
         sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
         const size_t nSpace = sLine.find_first_of(" \t");
         if (nSpace == std::string::npos)
-            aMods.emplace_back(sLine, "-");
+            aMods.emplace_back(NewModId(sLine), "-");
         else
-            aMods.emplace_back(sLine.substr(0, nSpace), sLine.substr(sLine.find_first_not_of(" \t", nSpace)));
+            aMods.emplace_back(NewModId(sLine.substr(0, nSpace)), sLine.substr(sLine.find_first_not_of(" \t", nSpace)));
     }
     return aMods;
 }
@@ -5218,7 +5428,7 @@ extern "C" int IBLIS_StateWrite(const char* szModId, unsigned int nPlayerId, int
 
 // (0416) The shared stash is kept per load order: the profile's mods' ids in order (their versions don't count, so a
 // mod's update keeps the stash), each order's stash in "Stash <id>\" beside the profile's saves with a "load order.txt"
-// naming its mods. A mod that is only a manifest (charm-inventory) adds no rows and doesn't count.
+// naming its mods. A mod that is only a manifest (projectd2) adds no rows and doesn't count.
 // Every load order of a profile numbers the rows its mods add the same way (KeepRowNumbers), so a character taken to another load order reads that order's stash as its own items. The stash from before (the
 // profile's one, beside its saves) becomes the stash of the first load order that opens it. szOut gets the file;
 // 0 without a profile's mods (the caller keeps its own path).
@@ -5260,14 +5470,17 @@ extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char
     const ModState& tState = State();
     if (!tState.bActive || tState.aMods.empty() || !szFolder || !szName || !szOut || nOutSize <= 0)
         return 0;
-    std::string sIds, sAllIds, sList;
+    std::string sIds, sAllIds, sOldIds, sAllOldIds, sList;
     for (const auto& pMod : tState.aMods)
     {
         const std::string sId = Lower(pMod->sId) + "\n";
+        const std::string sOldId = OldModId(pMod->sId) + "\n";
         sAllIds += sId;
+        sAllOldIds += Lower(sOldId);
         if (OnlyManifest(*pMod))
             continue;
         sIds += sId;
+        sOldIds += Lower(sOldId);
         sList += pMod->sId + "\r\n";
     }
     const auto StashFolder = [szFolder](const std::string& s)
@@ -5280,8 +5493,9 @@ extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char
         return 0;
     if (!IsFile(sFolder + "load order.txt"))
         WriteDiskFile(sFolder + "load order.txt", "# The load order whose shared stash this folder holds (Iblis Engine, docs/MODDING.md \"Shared stash\").\r\n" + sList);
-    // a stash from before 0416, or from when the manifest-only mods counted
-    for (const std::string& sBefore : { StashFolder(sAllIds) + szName, std::string(szFolder) + szName })
+    // a stash from before our mods were renamed, from when the manifest-only mods counted, or from before 0416
+    for (const std::string& sBefore : { StashFolder(sOldIds) + szName, StashFolder(sAllIds) + szName, StashFolder(sAllOldIds) + szName,
+                                        std::string(szFolder) + szName })
         if (!IsFile(sFile) && IsFile(sBefore))
             MoveFileExA(sBefore.c_str(), sFile.c_str(), 0);
     memcpy(szOut, sFile.c_str(), sFile.size() + 1);
@@ -10069,6 +10283,41 @@ static bool KeepRowNumbers(const std::string& sTable, const std::vector<std::str
     return bChanged || bBlank || !aPlaces.empty();
 }
 
+// (0445) With a mod's loot filter, each .wav in LootSounds beside the game is a sounds.txt row after all others, a copy
+// of the rune's: "file:x.wav", played through the game's own mixer and volume. The names' length is SoundHdr.cpp's limit.
+static bool LootSoundRows(const ModState& tState, const std::vector<std::string>& aHeader, std::vector<std::vector<std::string>>& aRows)
+{
+    gaLootSoundFiles.clear();
+    bool bFilter = false;
+    for (const auto& pMod : tState.aMods)
+        bFilter = bFilter || pMod->pLootFilter;
+    size_t nFile = 0;
+    while (nFile < aHeader.size() && Lower(aHeader[nFile]) != "filename")
+        ++nFile;
+    std::vector<std::string> aLike;
+    for (const auto& aRow : aRows)
+        if (!aRow.empty() && Lower(aRow[0]) == "item_rune")
+            aLike = aRow;
+    if (!bFilter || nFile >= aLike.size())
+        return false;
+    ListFolder(ExeFolder() + "LootSounds\\", "", gaLootSoundFiles, 16);
+    gaLootSoundFiles.erase(std::remove_if(gaLootSoundFiles.begin(), gaLootSoundFiles.end(), [](const std::string& s) {
+        return s.size() < 5 || s.size() > 48 || s.compare(s.size() - 4, 4, ".wav") || s.find_first_of("\t\"") != std::string::npos;
+    }), gaLootSoundFiles.end());
+    std::sort(gaLootSoundFiles.begin(), gaLootSoundFiles.end());
+    if (gaLootSoundFiles.size() > 64)
+        gaLootSoundFiles.resize(64);
+    while (!aRows.empty() && (aRows.back().empty() || aRows.back()[0].empty()))
+        aRows.pop_back();
+    for (const std::string& sName : gaLootSoundFiles)
+    {
+        aLike[0] = "file:" + sName;
+        aLike[nFile] = "LootSounds\\" + sName;
+        aRows.push_back(aLike);
+    }
+    return !gaLootSoundFiles.empty();
+}
+
 extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int nBaseSize, int* pnSize)
 {
     ModState& tState = const_cast<ModState&>(State());
@@ -10110,6 +10359,8 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
         if (KeepRowNumbers(sTable, aBaseKeys, aHeader, aRows, sConflicts) && sApplied.empty())
             sApplied = "the profile's kept row numbers (" + RegistryPath() + ")";
     }
+    if (sTable == "sounds" && LootSoundRows(tState, aHeader, aRows))
+        sApplied += (sApplied.empty() ? "" : ", ") + std::string("LootSounds");
     NumberAddedRows(sTable, aHeader, aRows);
     if (sTable == "soundenviron")
     {
@@ -11066,7 +11317,7 @@ std::vector<std::string> ProfileIds(const std::string& sText)
         const size_t nFirst = sLine.find_first_not_of(" \t\r");
         if (nFirst == std::string::npos)
             continue;
-        sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
+        sLine = NewModId(sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1));
         bool bTwice = false;
         for (const std::string& sId : aIds)
             bTwice = bTwice || _stricmp(sId.c_str(), sLine.c_str()) == 0;
@@ -12057,7 +12308,7 @@ extern "C" const char* IBLIS_ModMenuImport(int row)
             continue;
         const std::string suffix = Lower(name.substr(source.name.size()));
         if (suffix != ".key" && suffix != ".map" && suffix != ".mods"
-            && !(suffix.size() == 4 && suffix.compare(0, 3, ".ma") == 0 && suffix[3] >= '0' && suffix[3] <= '9')
+            && !(suffix.size() == 4 && (suffix.compare(0, 3, ".ma") == 0 || suffix.compare(0, 3, ".mb") == 0) && suffix[3] >= '0' && suffix[3] <= '9')
             && !(suffix.size() > 7 && suffix.compare(suffix.size() - 6, 6, ".state") == 0)
             && !(suffix.size() > 9 && suffix.compare(suffix.size() - 8, 8, ".automap") == 0))
             continue;
@@ -12730,6 +12981,9 @@ const LootData* LootFilterData()
     return nullptr;
 }
 
+const int IBLIS_LOOT_COLORS = 13;
+void ChronicleCopy(const std::string& sText, char* szOut, int nOut);   // below
+
 struct LootRule
 {
     std::string sName;
@@ -12737,6 +12991,9 @@ struct LootRule
     int nGold = 0;
     std::set<int> aRarity, aTiers, aCategories, aMiscCategories;
     std::set<std::string> aCodes, aMiscCodes;
+    int nColor = -1;          // the label's colour, one of the game's font's (0 white ... 12), -1 its own
+    std::string sSound;       // what plays as it drops: a sounds.txt row, or "file:x.wav" for LootSounds\x.wav; "" its own
+    std::string sLabel;       // the label's text, %name% the item's own; "" its own
 };
 
 struct LootProfile
@@ -12914,6 +13171,13 @@ bool LootProfileFrom(const Json& tCode, const LootData& tData, LootProfile& tOut
             || !Categories("equipmentCategory", tR.aCategories) || !Categories("itemCategory", tR.aMiscCategories)
             || !Codes("equipmentItemCode", tR.aCodes) || !Codes("itemCode", tR.aMiscCodes))
             return false;
+        if (const Json* p = tRule.Get("iblisColor"))
+            if (p->eType == Json::Number && p->fValue >= 0 && p->fValue < IBLIS_LOOT_COLORS)
+                tR.nColor = (int)p->fValue;
+        if (const Json* p = tRule.Get("iblisSound"))
+            tR.sSound = p->sValue.substr(0, 63);
+        if (const Json* p = tRule.Get("iblisName"))
+            tR.sLabel = p->sValue.substr(0, 63);
         tOut.aRules.push_back(tR);
     }
     return true;
@@ -13087,39 +13351,70 @@ bool LootRuleMatches(const LootRule& tRule, const LootData& tData, const IblisLo
 }
 }   // namespace
 
-// Whether the Show Items key labels the item: 1 with no loot filter.
-extern "C" int IBLIS_LootFilterShows(const IblisLootItem* pItem)
+namespace
 {
+// An item's category (D2R's 0x140372D70): its own, else its type's, else none (0); and that one's parent.
+int LootItemCategory(const LootData& tData, unsigned int dwCode, unsigned int dwTypeCode, int* pParent)
+{
+    const int nCategories = (int)tData.aCategories.size();
+    int nCategory = 0;
+    const auto itItem = tData.aItems.find(LootCode(dwCode));
+    const auto itType = tData.aTypes.find(LootCode(dwTypeCode));
+    if (itItem != tData.aItems.end())
+        nCategory = itItem->second;
+    else if (itType != tData.aTypes.end())
+        nCategory = itType->second;
+    if (nCategory < 0 || nCategory >= nCategories)
+        nCategory = 0;
+    const int nParent = tData.aCategories[nCategory].nParent;
+    *pParent = nParent < 0 || nParent >= nCategories ? 0 : nParent;
+    return nCategory;
+}
+}   // namespace
+
+// How a rule has an item look and sound as it drops (0445); D2Client's UI/showitems.cpp has the same struct.
+struct IblisLootStyle
+{
+    int nColor;
+    char szSound[64], szLabel[64];
+};
+
+// Whether the Show Items key labels the item: 1 with no loot filter. pStyle, when given, gets the first colour, sound and
+// text the show rules it matches have.
+extern "C" int IBLIS_LootFilterStyle(const IblisLootItem* pItem, IblisLootStyle* pStyle)
+{
+    if (pStyle)
+    {
+        *pStyle = IblisLootStyle();
+        pStyle->nColor = -1;
+    }
     const LootData* pData = LootFilterData();
     const LootProfile* pProfile = pData && pItem ? LootFilterSelected() : nullptr;
-    if (!pProfile || pProfile->aRules.empty() || pItem->bQuest)
+    if (!pProfile || pProfile->aRules.empty())
         return 1;
-    // the item's category (D2R's 0x140372D70): its own, else its type's, else none (0); and that one's parent
-    int nCategory = 0;
-    const auto itItem = pData->aItems.find(LootCode(pItem->dwCode));
-    const auto itType = pData->aTypes.find(LootCode(pItem->dwTypeCode));
-    if (itItem != pData->aItems.end())
-        nCategory = itItem->second;
-    else if (itType != pData->aTypes.end())
-        nCategory = itType->second;
-    if (nCategory < 0 || nCategory >= (int)pData->aCategories.size())
-        nCategory = 0;
-    int nParent = pData->aCategories[nCategory].nParent;
-    if (nParent < 0 || nParent >= (int)pData->aCategories.size())
-        nParent = 0;
-    bool bHidden = false;
+    int nParent;
+    const int nCategory = LootItemCategory(*pData, pItem->dwCode, pItem->dwTypeCode, &nParent);
+    bool bHidden = false, bShown = false;
     for (const LootRule& tRule : pProfile->aRules)
     {
-        if (!tRule.bEnabled || (bHidden && tRule.bHide))
+        if (!tRule.bEnabled || ((bHidden || bShown) && tRule.bHide) || !LootRuleMatches(tRule, *pData, *pItem, nCategory, nParent))
             continue;
-        if (LootRuleMatches(tRule, *pData, *pItem, nCategory, nParent))
+        if (tRule.bHide)
         {
-            if (!tRule.bHide)
-                return 1;
             bHidden = true;
+            continue;
         }
+        bShown = true;
+        if (!pStyle)
+            break;
+        if (pStyle->nColor < 0)
+            pStyle->nColor = tRule.nColor;
+        if (!pStyle->szSound[0])
+            ChronicleCopy(tRule.sSound, pStyle->szSound, sizeof(pStyle->szSound));
+        if (!pStyle->szLabel[0])
+            ChronicleCopy(tRule.sLabel, pStyle->szLabel, sizeof(pStyle->szLabel));
     }
-    return !bHidden;
+    return bShown || !bHidden || pItem->bQuest;
 }
 
 namespace
@@ -13529,6 +13824,138 @@ extern "C" int IBLIS_ChronicleRecent(int nIndex, char* szOut, int nOut)
     return 1;
 }
 
+// ---- The Chronicle's bestiary and playtime (engine/patches/0449) ----
+// Kept in Bestiary.json beside Chronicle.json, for every character of the save folder: {"played": milliseconds in games,
+// "monsters": {"<monstats.txt row>": [kills, as a champion, as a unique], ...}, "superuniques": {"<superuniques.txt row>":
+// [kills], ...}}. A file of its own, since it is written all through a game and an engine without it would drop its
+// fields from Chronicle.json. Written at most every 30 seconds, and on leaving a game.
+namespace
+{
+const int kBestiarySuper = 0x10000;   // added to a superunique's row (D2Client Unknown_004A6460.cpp, IBLIS_BST_SUPER)
+
+struct BestiaryState
+{
+    bool bLoaded = false;
+    bool bChanged = false;
+    DWORD nSaved = 0;
+    double fPlayed = 0;   // milliseconds
+    std::map<int, std::array<int, 3>> aKills;
+};
+
+std::string BestiaryFile()
+{
+    const std::string sFile = ChronicleFile();
+    return sFile.substr(0, sFile.size() - strlen("Chronicle.json")) + "Bestiary.json";
+}
+
+BestiaryState& Bestiary()
+{
+    static BestiaryState tState;
+    if (tState.bLoaded)
+        return tState;
+    tState.bLoaded = true;
+    tState.nSaved = GetTickCount();
+    const std::string sText = ReadDiskFile(BestiaryFile());
+    if (sText.empty())
+        return tState;
+    Json tFile;
+    JsonReader tReader(sText);
+    if (!tReader.Read(tFile) || tFile.eType != Json::Object)
+    {
+        IBLIS_ModKeepDamaged(BestiaryFile().c_str());   // the next save writes over it
+        return tState;
+    }
+    if (const Json* pPlayed = tFile.Get("played"))
+        if (pPlayed->eType == Json::Number && pPlayed->fValue > 0)
+            tState.fPlayed = pPlayed->fValue;
+    for (int bSuper = 0; bSuper < 2; ++bSuper)
+    {
+        const Json* pRows = tFile.Get(bSuper ? "superuniques" : "monsters");
+        if (!pRows || pRows->eType != Json::Object)
+            continue;
+        for (const auto& tRow : pRows->aMembers)
+        {
+            const int nRow = atoi(tRow.first.c_str());
+            if (nRow < 0 || nRow >= kBestiarySuper || tRow.second.eType != Json::Array)
+                continue;
+            std::array<int, 3>& aCounts = tState.aKills[bSuper ? nRow + kBestiarySuper : nRow];
+            for (size_t i = 0; i < 3 && i < tRow.second.aItems.size(); ++i)
+                aCounts[i] = std::max(0, (int)tRow.second.aItems[i].fValue);
+        }
+    }
+    return tState;
+}
+}   // namespace
+
+extern "C" void IBLIS_BestiarySave()
+{
+    BestiaryState& tState = Bestiary();
+    if (!tState.bChanged)
+        return;
+    tState.nSaved = GetTickCount();
+    std::string sOut = "{\"played\": " + std::to_string((long long)tState.fPlayed);
+    for (int bSuper = 0; bSuper < 2; ++bSuper)
+    {
+        sOut += bSuper ? "},\n\"superuniques\": {" : ",\n\"monsters\": {";
+        const char* szComma = "";
+        for (const auto& tRow : tState.aKills)
+        {
+            if ((tRow.first >= kBestiarySuper) != (bSuper != 0))
+                continue;
+            const auto& a = tRow.second;
+            sOut += szComma + ("\"" + std::to_string(tRow.first & (kBestiarySuper - 1))) + "\": [" + std::to_string(a[0]) + ", "
+                + std::to_string(a[1]) + ", " + std::to_string(a[2]) + "]";
+            szComma = ", ";
+        }
+    }
+    sOut += "}}\n";
+    if (WriteDiskFile(BestiaryFile(), sOut))
+        tState.bChanged = false;
+}
+
+// Time spent in a game, added; the seconds in all.
+extern "C" int IBLIS_BestiaryPlayed(unsigned int nMilliseconds)
+{
+    BestiaryState& tState = Bestiary();
+    if (nMilliseconds)
+    {
+        tState.fPlayed += nMilliseconds;
+        tState.bChanged = true;
+        if (GetTickCount() - tState.nSaved >= 30000)
+            IBLIS_BestiarySave();
+    }
+    return (int)(tState.fPlayed / 1000);
+}
+
+extern "C" void IBLIS_BestiaryKill(int nRow, int nRank)
+{
+    if (nRow < 0 || nRank < 0 || nRank >= 3)
+        return;
+    ++Bestiary().aKills[nRow][nRank];
+    Bestiary().bChanged = true;
+}
+
+// The kills of a row (-1 for all of them) as a rank (-1 for any).
+extern "C" int IBLIS_BestiaryKills(int nRow, int nRank)
+{
+    int n = 0;
+    const auto& aKills = Bestiary().aKills;
+    for (auto it = nRow < 0 ? aKills.begin() : aKills.find(nRow); it != aKills.end(); ++it)
+    {
+        for (int i = 0; i < 3; ++i)
+            n += nRank < 0 || nRank == i ? it->second[i] : 0;
+        if (nRow >= 0)
+            break;
+    }
+    return n;
+}
+
+// How many kinds have been killed.
+extern "C" int IBLIS_BestiaryFound()
+{
+    return (int)Bestiary().aKills.size();
+}
+
 // ---- D2R's Chronicle screen's lists (engine/patches/0216) ----
 namespace
 {
@@ -13837,6 +14264,17 @@ void LootProfileRewrite(LootProfile& tProfile, const LootData& tData)
             tGold.fValue = tRule.nGold;
             tR.aMembers.emplace_back("goldFilterValue", tGold);
         }
+        if (tRule.nColor >= 0)
+        {
+            Json tColor;
+            tColor.eType = Json::Number;
+            tColor.fValue = tRule.nColor;
+            tR.aMembers.emplace_back("iblisColor", tColor);
+        }
+        if (!tRule.sSound.empty())
+            tR.aMembers.emplace_back("iblisSound", LootJsonString(tRule.sSound));
+        if (!tRule.sLabel.empty())
+            tR.aMembers.emplace_back("iblisName", LootJsonString(tRule.sLabel));
         tRules.aItems.push_back(tR);
     }
     tCode.aMembers.emplace_back("rules", tRules);
@@ -14043,33 +14481,208 @@ extern "C" void IBLIS_LootEdRuleSet(int nProfile, int nRule, const IblisLootRule
     LootEdSave(nProfile);
 }
 
-// Whether the rule names the item by its code: D2R's equipmentItemCode for an item of an equipment category, its
-// itemCode for another; with bToggle, the code is added or taken away first and the profile saved (engine/patches/0233).
-extern "C" int IBLIS_LootEdRuleCode(int nProfile, int nRule, unsigned int dwCode, unsigned int dwTypeCode, int bToggle)
+// A base item as the screen lists it: items.txt's code and its first item type's code.
+struct IblisLootBase
+{
+    unsigned int dwCode, dwTypeCode;
+};
+
+namespace
+{
+// The rule's two sets the category's items are in: D2R's equipmentCategory and equipmentItemCode, or itemCategory and itemCode.
+struct LootSets
+{
+    std::set<int>& aCategories;
+    std::set<std::string>& aCodes;
+};
+
+LootSets LootRuleSets(LootRule& tRule, const LootData& tData, int nCategory)
+{
+    if (tData.aCategories[nCategory].bEquipment)
+        return { tRule.aCategories, tRule.aCodes };
+    return { tRule.aMiscCategories, tRule.aMiscCodes };
+}
+
+// 0 not in the rule, 1 named by its code, 2 with its category
+int LootItemOn(LootRule& tRule, const LootData& tData, const IblisLootBase& tBase)
+{
+    int nParent;
+    const int nCategory = LootItemCategory(tData, tBase.dwCode, tBase.dwTypeCode, &nParent);
+    if (!nCategory)
+        return 0;
+    const LootSets t = LootRuleSets(tRule, tData, nCategory);
+    return t.aCategories.count(nCategory) || (nParent && t.aCategories.count(nParent)) ? 2 : (int)t.aCodes.count(LootCode(tBase.dwCode));
+}
+
+// Writes a whole parent category (Weapons) as its subcategories, so that one of them can be changed.
+void LootSplitParent(LootSets t, const LootData& tData, int nParent, const IblisLootBase* aAll, int nAll)
+{
+    if (!nParent || !t.aCategories.erase(nParent))
+        return;
+    for (int c = 1; c < (int)tData.aCategories.size(); ++c)
+        if (tData.aCategories[c].nParent == nParent)
+            t.aCategories.insert(c);
+    for (int i = 0; i < nAll; ++i)
+    {
+        int nUp;
+        if (LootItemCategory(tData, aAll[i].dwCode, aAll[i].dwTypeCode, &nUp) == nParent)
+            t.aCodes.insert(LootCode(aAll[i].dwCode));
+    }
+}
+}   // namespace
+
+// An item's category, 0 for none.
+extern "C" int IBLIS_LootEdItemCategory(const IblisLootBase* pBase)
+{
+    const LootData* pData = LootFilterData();
+    int nParent;
+    return pData ? LootItemCategory(*pData, pBase->dwCode, pBase->dwTypeCode, &nParent) : 0;
+}
+
+extern "C" int IBLIS_LootEdItemOn(int nProfile, int nRule, const IblisLootBase* pBase)
 {
     LootRule* pRule = LootEdRule(nProfile, nRule);
     const LootData* pData = LootFilterData();
-    if (!pRule || !pData)
-        return 0;
-    int nCategory = 0;
-    const auto itItem = pData->aItems.find(LootCode(dwCode));
-    const auto itType = pData->aTypes.find(LootCode(dwTypeCode));
-    if (itItem != pData->aItems.end())
-        nCategory = itItem->second;
-    else if (itType != pData->aTypes.end())
-        nCategory = itType->second;
-    const bool bEquipment = nCategory > 0 && nCategory < (int)pData->aCategories.size() && pData->aCategories[nCategory].bEquipment;
-    std::set<std::string>& aCodes = bEquipment ? pRule->aCodes : pRule->aMiscCodes;
-    const std::string sCode = LootCode(dwCode);
-    if (bToggle && !sCode.empty())
+    return pRule && pData ? LootItemOn(*pRule, *pData, *pBase) : 0;
+}
+
+// Ticks or unticks one base item. One that is on with its category leaves the category's others on, each by its code;
+// once all of a category's are on by code, the category itself is.
+extern "C" void IBLIS_LootEdToggleItem(int nProfile, int nRule, const IblisLootBase* pBase, const IblisLootBase* aAll, int nAll)
+{
+    LootRule* pRule = LootEdRule(nProfile, nRule);
+    const LootData* pData = LootFilterData();
+    int nParent;
+    const int nCategory = pRule && pData ? LootItemCategory(*pData, pBase->dwCode, pBase->dwTypeCode, &nParent) : 0;
+    if (!nCategory)
+        return;
+    const LootSets t = LootRuleSets(*pRule, *pData, nCategory);
+    std::set<std::string> aCategoryCodes;
+    for (int i = 0; i < nAll; ++i)
     {
-        if (aCodes.count(sCode))
-            aCodes.erase(sCode);
-        else
-            aCodes.insert(sCode);
+        int nUp;
+        if (LootItemCategory(*pData, aAll[i].dwCode, aAll[i].dwTypeCode, &nUp) == nCategory)
+            aCategoryCodes.insert(LootCode(aAll[i].dwCode));
+    }
+    if (LootItemOn(*pRule, *pData, *pBase))
+    {
+        LootSplitParent(t, *pData, nParent, aAll, nAll);
+        if (t.aCategories.erase(nCategory))
+            t.aCodes.insert(aCategoryCodes.begin(), aCategoryCodes.end());
+        t.aCodes.erase(LootCode(pBase->dwCode));
+    }
+    else
+    {
+        t.aCodes.insert(LootCode(pBase->dwCode));
+        if (std::includes(t.aCodes.begin(), t.aCodes.end(), aCategoryCodes.begin(), aCategoryCodes.end()))
+        {
+            t.aCategories.insert(nCategory);
+            for (const std::string& sCode : aCategoryCodes)
+                t.aCodes.erase(sCode);
+        }
+    }
+    LootEdSave(nProfile);
+}
+
+// Ticks a whole category, its subcategories with it, or unticks it when all of it is on.
+extern "C" void IBLIS_LootEdToggleCategory(int nProfile, int nRule, int nCategory, const IblisLootBase* aAll, int nAll)
+{
+    LootRule* pRule = LootEdRule(nProfile, nRule);
+    const LootData* pData = LootFilterData();
+    if (!pRule || !pData || nCategory <= 0 || nCategory >= (int)pData->aCategories.size())
+        return;
+    const LootSets t = LootRuleSets(*pRule, *pData, nCategory);
+    bool bAll = true;
+    std::set<std::string> aCodes;
+    for (int i = 0; i < nAll; ++i)
+    {
+        int nUp;
+        const int c = LootItemCategory(*pData, aAll[i].dwCode, aAll[i].dwTypeCode, &nUp);
+        if (c != nCategory && nUp != nCategory)
+            continue;
+        aCodes.insert(LootCode(aAll[i].dwCode));
+        bAll = bAll && LootItemOn(*pRule, *pData, aAll[i]);
+    }
+    const bool bOn = !(bAll && !aCodes.empty()) && !t.aCategories.count(nCategory);
+    LootSplitParent(t, *pData, pData->aCategories[nCategory].nParent, aAll, nAll);
+    t.aCategories.erase(nCategory);
+    for (int c = 1; c < (int)pData->aCategories.size(); ++c)
+        if (pData->aCategories[c].nParent == nCategory)
+            t.aCategories.erase(c);
+    for (const std::string& sCode : aCodes)
+        t.aCodes.erase(sCode);
+    if (bOn)
+        t.aCategories.insert(nCategory);
+    LootEdSave(nProfile);
+}
+
+extern "C" void IBLIS_LootEdRenameRule(int nProfile, int nRule, const char* szName)
+{
+    if (LootRule* pRule = LootEdRule(nProfile, nRule))
+    {
+        pRule->sName = szName;
         LootEdSave(nProfile);
     }
-    return aCodes.count(sCode) ? 1 : 0;
+}
+
+// A copy of the rule after it; its index.
+extern "C" int IBLIS_LootEdCopyRule(int nProfile, int nRule)
+{
+    if (!LootEdRule(nProfile, nRule))
+        return nRule;
+    LootProfile* pProfile = LootEdProfile(nProfile);
+    LootRule tRule = pProfile->aRules[nRule];
+    std::vector<std::string> aTaken;
+    for (const LootRule& t : pProfile->aRules)
+        aTaken.push_back(t.sName);
+    tRule.sName = LootEdFreeName((tRule.sName + " copy").c_str(), aTaken);
+    pProfile->aRules.insert(pProfile->aRules.begin() + nRule + 1, tRule);
+    LootEdSave(nProfile);
+    return nRule + 1;
+}
+
+// The rule's colour, sound and text; with bSet they are taken from *pStyle and saved.
+extern "C" int IBLIS_LootEdRuleStyle(int nProfile, int nRule, IblisLootStyle* pStyle, int bSet)
+{
+    LootRule* pRule = LootEdRule(nProfile, nRule);
+    if (!pRule)
+        return 0;
+    if (bSet)
+    {
+        pRule->nColor = pStyle->nColor;
+        pRule->sSound = pStyle->szSound;
+        pRule->sLabel = pStyle->szLabel;
+        LootEdSave(nProfile);
+        return 1;
+    }
+    pStyle->nColor = pRule->nColor;
+    ChronicleCopy(pRule->sSound, pStyle->szSound, sizeof(pStyle->szSound));
+    ChronicleCopy(pRule->sLabel, pStyle->szLabel, sizeof(pStyle->szLabel));
+    return 1;
+}
+
+// The sounds a rule can play: some of the game's own, then the .wav files in LootSounds beside the game, which
+// LootSoundRows added to sounds.txt as the game started. An index's key and shown name; 0 past the last.
+extern "C" int IBLIS_LootSoundAt(int nIndex, char* szKey, char* szName, int nOut)
+{
+    static const char* const kSounds[][2] = { { "item_rune", "Rune" }, { "item_gem", "Gem" }, { "item_ring", "Ring" }, { "item_amulet", "Amulet" },
+        { "item_jewel", "Jewel" }, { "item_charm", "Charm" }, { "item_gold", "Gold" }, { "cursor_questdone", "Quest done" },
+        { "cursor_level_up", "Level up" }, { "cursor_hostile", "Hostile" }, { "cursor_convert_item", "Transmute" }, { "cursor_identify_item", "Identify" },
+        { "object_shrine_holy", "Shrine" }, { "object_chest_special", "Sparkling chest" }, { "object_arcanerune", "Arcane rune" },
+        { "quest_tainted_sun_flash_1", "Sun flash" }, { "quest_horadric_staff_light", "Horadric light" } };
+    const int nStock = (int)(sizeof(kSounds) / sizeof(kSounds[0]));
+    if (nIndex < 0 || nIndex >= nStock + (int)gaLootSoundFiles.size())
+        return 0;
+    ChronicleCopy(nIndex < nStock ? kSounds[nIndex][0] : "file:" + gaLootSoundFiles[nIndex - nStock], szKey, nOut);
+    ChronicleCopy(nIndex < nStock ? kSounds[nIndex][1] : gaLootSoundFiles[nIndex - nStock], szName, nOut);
+    return 1;
+}
+
+// A key's row in the client's sounds.txt; 0 for none (a file that is gone, sound off).
+extern "C" int IBLIS_LootSoundRow(const char* szKey)
+{
+    const auto it = gaSoundByName.find(Lower(szKey));
+    return it == gaSoundByName.end() ? 0 : it->second;
 }
 
 // A new rule at the end, "Rule N": shown, enabled, testing nothing yet; its index.

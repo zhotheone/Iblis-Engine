@@ -47,6 +47,14 @@ the game's own flags work there too. Some of them:
 The resolution is chosen in the game's Video Options (Resolution), and kept for the next start.
 
 
+
+Keeping everything in one folder
+--------------------------------
+Make a folder called Save beside the program: characters, options and logs are then kept in it, and the whole
+game folder can be moved to another computer. To bring your characters along, copy what is in your old save
+folder (Saved Games\Diablo II on Windows) into Save.
+
+
 Mods
 ----
 Put a mod in a folder called Mods beside the program: one file, Mods\<id>.zip, or a folder Mods\<id>\.

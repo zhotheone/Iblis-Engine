@@ -1,0 +1,473 @@
+--- a/Source/D2Client/UI/CmdTbl.cpp
++++ b/Source/D2Client/UI/CmdTbl.cpp
+@@ -2378,7 +2378,7 @@
+         return;
+     }
+ 
+-    if (gnHotkeyMode != 2 && (pMsg->wParam == 'J' || pMsg->wParam == 'L' || pMsg->wParam == 0x1B))
++    if (gnHotkeyMode != 2 && (pMsg->wParam == 'J' || pMsg->wParam == 'L' || pMsg->wParam == 'O' || pMsg->wParam == 0x1B))
+     {
+         int bBound = 0, bLBound = 0;
+         for (int i = 0; i < NUM_HOTKEYS; ++i)
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -4651,6 +4651,7 @@
+     IBLIS_LF_RULE, IBLIS_LF_RULE_ENABLED, IBLIS_LF_RULE_TYPE, IBLIS_LF_NEW_RULE, IBLIS_LF_COPY_RULE, IBLIS_LF_DELETE_RULE, IBLIS_LF_RULE_MOVE,
+     IBLIS_LF_RARITY, IBLIS_LF_ETHSOCK, IBLIS_LF_TIER, IBLIS_LF_GOLD, IBLIS_LF_CATEGORY, IBLIS_LF_CATEGORY_ON, IBLIS_LF_ITEM,
+     IBLIS_LF_COLOR, IBLIS_LF_SOUND_BY, IBLIS_LF_SOUND_PLAY, IBLIS_LF_LABEL_TOKEN, IBLIS_LF_SCROLL_RULES, IBLIS_LF_SCROLL_CATS, IBLIS_LF_SCROLL_ITEMS,
++    IBLIS_GX_BY, IBLIS_GX_BAR, IBLIS_GX_UPSCALER, IBLIS_GX_SCROLL, IBLIS_GX_RESET,   // the graphics screen's (0446)
+     IBLIS_LF_SEARCH, IBLIS_LF_EDIT_PROFILE, IBLIS_LF_EDIT_RULE, IBLIS_LF_EDIT_GOLD, IBLIS_LF_EDIT_LABEL,   // the text boxes, which take the keys
+ };
+ 
+@@ -4660,6 +4661,7 @@
+ };
+ 
+ static int gbIblisLf;
++static int gbIblisGx;   // the graphics screen (0446), which has the loot filter screen's place, look and clicks
+ static int gnIblisLfRule;
+ static int gnIblisLfRuleTop, gnIblisLfCatTop, gnIblisLfItemTop;
+ static int gnIblisLfCats, gnIblisLfItemRows;   // how many rows the categories and the base items have now
+@@ -5206,17 +5208,207 @@
+     FONT_DrawTextWithBox(wszText, nLabelX, nY + 20, 0, 1, tStyle.nColor < 0 ? 0 : tStyle.nColor);
+ }
+ 
+-// The Chronicle or the loot filter screen is open: no ground labels over it (SHOWITEMS_DrawUnitNames)
++// The Chronicle, the loot filter or the graphics screen is open: no ground labels over it (SHOWITEMS_DrawUnitNames)
+ extern "C" int IBLIS_ScreenOpen()
+ {
+-    return gbIblisChr || gbIblisLf;
++    return gbIblisChr || gbIblisLf || gbIblisGx;
++}
++
++// Iblis Engine (0446): the graphics screen, Ctrl+O as D2GL's menu: the effects (engine/platform/Effects.cpp) and what
++// Video Options has of the picture, each change seen and kept at once.
++#include "IblisPlatform.h"
++extern "C" int IBLIS_FxCount();
++extern "C" const char* IBLIS_FxName(int i);
++extern "C" int IBLIS_FxMax(int i);
++extern "C" int IBLIS_FxValue(int i);
++extern "C" void IBLIS_FxSet(int i, int nValue);
++extern "C" const char* IBLIS_FxText(int i);
++extern "C" void IBLIS_FxReset();
++extern "C" int IBLIS_FxPresetCount();
++extern "C" const char* IBLIS_FxPresetName(int i);
++extern "C" int IBLIS_FxPreset();
++extern "C" void IBLIS_FxPresetSet(int i);
++extern "C" const char* IBLIS_FxStatus();
++
++#define IBLIS_GX_ROWS 16
++#define IBLIS_GX_PITCH 21
++#define IBLIS_GX_RIGHT 262      // where the options start
++#define IBLIS_GX_VIDEO 100      // rows from here are Video Options' (IblisVideoOption)
++#define IBLIS_GX_BAR_LEFT 130   // an option's bar, from its label
++#define IBLIS_GX_BAR_WIDTH 190
++static int gnIblisGxTop;
++static int gnIblisGxDrag = -1;   // the bar the mouse holds
++
++static void IBLIS_GxSetBar(int nRow, int nX)
++{
++    int nLeft, nTop;
++    IBLIS_LfBox(&nLeft, &nTop);
++    const int nMax = IBLIS_FxMax(nRow), nAt = nX - (nLeft + IBLIS_GX_RIGHT + IBLIS_GX_BAR_LEFT) - 3;
++    int nValue = (nAt * nMax + (IBLIS_GX_BAR_WIDTH - 6) / 2) / (IBLIS_GX_BAR_WIDTH - 6);
++    nValue = nValue < 0 ? 0 : nValue > nMax ? nMax : nValue;
++    if (nValue != IBLIS_FxValue(nRow))
++        IBLIS_FxSet(nRow, nValue);
++}
++
++static int IBLIS_GxVideoCount(int nOption)
++{
++    return nOption == IBLIS_LOOK ? IBLIS_LookCount() : nOption == IBLIS_DISPLAY ? 3 : 2;
++}
++
++static void IBLIS_GxRow(const char* szName, int nX, int nY, int nRow)
++{
++    Unicode wszText[64];
++    IBLIS_ChrDrawA(szName, nX, nY, 0);
++    int nAt = nX + IBLIS_GX_BAR_LEFT;
++    if (nRow < IBLIS_GX_VIDEO && IBLIS_FxMax(nRow) > 3)
++    {
++        const int nFill = IBLIS_FxValue(nRow) * (IBLIS_GX_BAR_WIDTH - 6) / IBLIS_FxMax(nRow);
++        IBLIS_ChrRow(nAt, nY - 14, nAt + IBLIS_GX_BAR_WIDTH, nY + 5, IBLIS_LfOver(nAt, nY - 15, nAt + IBLIS_GX_BAR_WIDTH, nY + 6));
++        if (nFill)
++            D2GFX_DrawBox(nAt + 3, nY - 11, nAt + 3 + nFill, nY + 2, IBLIS_CHR_DIM, 5);
++        IBLIS_LfRecord(nAt, nY - 15, nAt + IBLIS_GX_BAR_WIDTH, nY + 6, IBLIS_GX_BAR, nRow);
++        IBLIS_ChrDrawA(IBLIS_FxText(nRow), nAt + IBLIS_GX_BAR_WIDTH + 8, nY, 4);
++        return;
++    }
++    const char* szValue = "";
++    static const char* const aszDisplay[3] = { "Fullscreen", "Windowed", "Borderless" };
++    if (nRow < IBLIS_GX_VIDEO)
++        szValue = IBLIS_FxText(nRow);
++    else if (nRow == IBLIS_GX_VIDEO + IBLIS_LOOK)
++        szValue = IBLIS_LookName(IBLIS_VideoValue(IBLIS_LOOK));
++    else if (nRow == IBLIS_GX_VIDEO + IBLIS_DISPLAY)
++        szValue = aszDisplay[IBLIS_VideoValue(IBLIS_DISPLAY)];
++    else
++        szValue = IBLIS_VideoValue(nRow - IBLIS_GX_VIDEO) ? "On" : "Off";
++    // the action's argument: the row, and the way in its sign
++    nAt += IBLIS_LfBoxButton("<", nAt, nY, IBLIS_GX_BY, -(nRow + 1), 0, 0) + 2;
++    IBLIS_ChrRow(nAt, nY - 15, nAt + 146, nY + 6, 0);
++    IBLIS_ChrAscii(szValue, wszText, 64);
++    IBLIS_ChrDrawFit(wszText, nAt + 6, nY, 4, 136);
++    IBLIS_LfRecord(nAt, nY - 15, nAt + 146, nY + 6, IBLIS_GX_BY, nRow + 1);
++    IBLIS_LfBoxButton(">", nAt + 148, nY, IBLIS_GX_BY, nRow + 1, 0, 0);
++}
++
++static void IBLIS_GxDraw()
++{
++    int nLeft, nTop;
++    IBLIS_LfBox(&nLeft, &nTop);
++    const int nRight = nLeft + IBLIS_LF_W, nBottom = nTop + IBLIS_LF_H, nCentreX = (nLeft + nRight) / 2;
++    gnIblisLfMouseX = sub_00468730();
++    gnIblisLfMouseY = sub_00468740();
++    if (gnIblisGxDrag >= 0)
++    {
++        if (GetAsyncKeyState(1) & 0x8000)
++            IBLIS_GxSetBar(gnIblisGxDrag, gnIblisLfMouseX);
++        else
++            gnIblisGxDrag = -1;
++    }
++    Unicode wszText[128];
++    IBLIS_ChrStone(nLeft, nTop, nRight, nBottom);
++    IBLIS_ChrRow(nCentreX - 132, nTop + 3, nCentreX + 132, nTop + 28, 0);
++    const int nOldFont = D2Win_10127_SetFont(IBLIS_CHR_TITLE);
++    IBLIS_ChrText("IblisGraphics", L"Graphics", wszText, 64);
++    D2Win_10117_DrawText(wszText, nCentreX - D2Win_10121_GetTextWidth(wszText) / 2, nTop + 24, 0, 0);
++    IBLIS_ChrDrawCel(IBLIS_CEL_CLOSE, IBLIS_LfOver(nRight - 36, nTop + 4, nRight - 4, nTop + 36) ? 11 : 10, nRight - 36, nTop + 36, 5);
++    IBLIS_LfRecord(nRight - 36, nTop + 4, nRight - 4, nTop + 36, IBLIS_LF_CLOSE, 0);
++
++    // the upscalers
++    IBLIS_ChrRow(nLeft + 6, nTop + 38, nLeft + IBLIS_GX_RIGHT - 8, nBottom - 4, 0);
++    IBLIS_LfHeading("IblisGraphicsUpscaler", L"Upscaler", nLeft + 14, nTop + 60);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    const int nCount = IBLIS_FxPresetCount(), nChosen = IBLIS_FxPreset(), nListRight = nLeft + IBLIS_GX_RIGHT - 28;
++    if (gnIblisGxTop > nCount - IBLIS_GX_ROWS)
++        gnIblisGxTop = nCount > IBLIS_GX_ROWS ? nCount - IBLIS_GX_ROWS : 0;
++    for (int i = 0; i < IBLIS_GX_ROWS && gnIblisGxTop + i < nCount; ++i)
++    {
++        const int nRow = gnIblisGxTop + i, nY = nTop + 84 + i * IBLIS_GX_PITCH;
++        const int bHover = IBLIS_LfOver(nLeft + 12, nY - 15, nListRight, nY + 5);
++        if (nRow == nChosen || bHover)
++            IBLIS_ChrRow(nLeft + 12, nY - 15, nListRight, nY + 5, 1);
++        IBLIS_ChrAscii(IBLIS_FxPresetName(nRow), wszText, 64);
++        IBLIS_ChrDrawFit(wszText, nLeft + 18, nY, nRow == nChosen ? 4 : 0, nListRight - nLeft - 24);
++        IBLIS_LfRecord(nLeft + 12, nY - 15, nListRight, nY + 5, IBLIS_GX_UPSCALER, nRow);
++    }
++    if (nCount > IBLIS_GX_ROWS)
++    {
++        IBLIS_ChrScrollBar(nListRight + 4, nTop + 69, nTop + 69 + IBLIS_GX_ROWS * IBLIS_GX_PITCH, gnIblisGxTop, nCount, IBLIS_GX_ROWS);
++        IBLIS_LfRecord(nListRight + 2, nTop + 69, nListRight + 18, nTop + 69 + IBLIS_GX_ROWS * IBLIS_GX_PITCH, IBLIS_GX_SCROLL, nCount);
++    }
++    IBLIS_ChrAscii(*IBLIS_FxStatus() ? IBLIS_FxStatus() : nCount == 1 ? "No Shaders folder beside the game." : nChosen > 0 ? "RetroArch's, over the enlarged frame." : "", wszText, 100);
++    D2Win_10127_SetFont(6);
++    IBLIS_ChrDrawFit(wszText, nLeft + 14, nBottom - 16, *IBLIS_FxStatus() ? 1 : 5, IBLIS_GX_RIGHT - 32);
++
++    // the rest
++    IBLIS_ChrRow(nLeft + IBLIS_GX_RIGHT - 4, nTop + 38, nRight - 6, nBottom - 4, 0);
++    static const struct { int nBefore; const char* szKey; const wchar_t* wszHeading; } atGroups[] = {
++        { 0, "IblisGraphicsColors", L"Colors" }, { 2, "IblisGraphicsEdges", L"Edges" }, { 6, "IblisGraphicsHd", L"High definition" } };
++    const int nX = nLeft + IBLIS_GX_RIGHT + 6;
++    int nY = nTop + 60, nGroup = 0;
++    for (int i = 0; i < IBLIS_FxCount(); ++i, nY += 22)
++    {
++        if (nGroup < 3 && atGroups[nGroup].nBefore == i)
++        {
++            nY += nGroup ? 6 : 0;
++            IBLIS_LfHeading(atGroups[nGroup].szKey, atGroups[nGroup].wszHeading, nX, nY);
++            D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++            nY += 23;
++            if (!nGroup++)
++            {
++                IBLIS_GxRow("Look", nX, nY, IBLIS_GX_VIDEO + IBLIS_LOOK);
++                nY += 22;
++            }
++        }
++        IBLIS_GxRow(IBLIS_FxName(i), nX, nY, i);
++    }
++    nY += 6;
++    IBLIS_LfHeading("IblisGraphicsScreen", L"Screen", nX, nY);
++    D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_GxRow("Display", nX, nY + 23, IBLIS_GX_VIDEO + IBLIS_DISPLAY);
++    IBLIS_GxRow("VSync", nX, nY + 45, IBLIS_GX_VIDEO + IBLIS_VSYNC);
++    IBLIS_LfBoxButton("All effects off", nX, nBottom - 14, IBLIS_GX_RESET, 0, 0, 0);
++    D2Win_10127_SetFont(nOldFont);
++}
++
++static void IBLIS_GxEdit(int nAction, int nArg)
++{
++    int nLeft, nTop;
++    IBLIS_LfBox(&nLeft, &nTop);
++    if (nAction == IBLIS_LF_CLOSE)
++        gbIblisGx = 0;
++    else if (nAction == IBLIS_GX_UPSCALER)
++        IBLIS_FxPresetSet(nArg);
++    else if (nAction == IBLIS_GX_SCROLL)
++        gnIblisGxTop = IBLIS_ChrScrollClick(gnIblisLfMouseY, nTop + 69, nTop + 69 + IBLIS_GX_ROWS * IBLIS_GX_PITCH, gnIblisGxTop, nArg, IBLIS_GX_ROWS);
++    else if (nAction == IBLIS_GX_BAR)
++        IBLIS_GxSetBar(gnIblisGxDrag = nArg, gnIblisLfMouseX);
++    else if (nAction == IBLIS_GX_RESET)
++    {
++        IBLIS_FxReset();
++        IBLIS_FxPresetSet(0);
++        IBLIS_ChangeVideoValue(IBLIS_LOOK, 0);
++    }
++    else if (nAction == IBLIS_GX_BY)
++    {
++        const int nWay = nArg < 0 ? -1 : 1, nRow = nArg * nWay - 1, nOption = nRow - IBLIS_GX_VIDEO;
++        const int nCount = nOption >= 0 ? IBLIS_GxVideoCount(nOption) : IBLIS_FxMax(nRow) + 1;
++        const int nNew = ((nOption >= 0 ? IBLIS_VideoValue(nOption) : IBLIS_FxValue(nRow)) + nWay + nCount) % nCount;
++        if (nOption >= 0)
++            IBLIS_ChangeVideoValue(nOption, nNew);
++        else
++            IBLIS_FxSet(nRow, nNew);
++    }
+ }
+ 
+ extern "C" void IBLIS_LootScreenDraw()
+ {
+     gnIblisLfHits = 0;
+     if (gbIblisChr)
+-        gbIblisLf = 0;   // the Chronicle screen opened over it: one screen at a time
++        gbIblisLf = gbIblisGx = 0;   // the Chronicle screen opened over it: one screen at a time
++    if (gbIblisGx)
++    {
++        IBLIS_GxDraw();
++        return;
++    }
+     if (!gbIblisLf)
+         return;
+     if (!IBLIS_LootEdOn())
+@@ -5465,7 +5657,7 @@
+ // A click while the screen is open: 1 when it was on the screen (taken).
+ extern "C" int IBLIS_LootScreenClick(int nX, int nY)
+ {
+-    if (!gbIblisLf)
++    if (!gbIblisLf && !gbIblisGx)
+         return 0;
+     int nLeft, nTop;
+     IBLIS_LfBox(&nLeft, &nTop);
+@@ -5477,7 +5669,10 @@
+         const IblisLfHit& tHit = gaIblisLfHits[i];
+         if (nX >= tHit.nLeft && nX < tHit.nRight && nY >= tHit.nTop && nY < tHit.nBottom)
+         {
+-            IBLIS_LfEdit(tHit.nAction, tHit.nArg);
++            if (gbIblisGx)
++                IBLIS_GxEdit(tHit.nAction, tHit.nArg);
++            else
++                IBLIS_LfEdit(tHit.nAction, tHit.nArg);
+             SOUNDINST_PlaySound(4, 0, 0, 0, 0);
+             bHit = 1;
+             break;
+@@ -5491,6 +5686,20 @@
+ // A key (UI/CmdTbl.cpp; bLBound when the player has bound L): L opens or closes the screen, Escape closes it.
+ extern "C" int IBLIS_LootScreenKey(int nKey, int bLBound)
+ {
++    // the graphics screen: Ctrl+O, and Escape
++    if (nKey == 'O' && !(GetAsyncKeyState(0x11) & 0x8000))
++        return 0;
++    if (nKey == 'O' || (nKey == 0x1B && gbIblisGx))
++    {
++        if (gbIblisLf)
++            IBLIS_LfFocus(0);
++        gbIblisGx = !gbIblisGx;
++        gbIblisLf = 0;
++        gnIblisGxDrag = -1;
++        if (gbIblisGx)
++            gbIblisChr = 0;
++        return 1;
++    }
+     if (nKey == 0x1B && gbIblisLf)
+     {
+         IBLIS_LfFocus(0);
+@@ -5503,7 +5712,7 @@
+     gbIblisLf = !gbIblisLf;
+     gnIblisLfConfirm = -1;
+     if (gbIblisLf)
+-        gbIblisChr = 0;   // one screen at a time
++        gbIblisChr = gbIblisGx = 0;   // one screen at a time
+     return 1;
+ }
+ 
+@@ -5580,7 +5789,7 @@
+         if (IBLIS_ChrOver(nX, nY, nLeft, nTop, nLeft + IBLIS_CHR_W, nTop + IBLIS_CHR_H))
+             return 1;
+     }
+-    if (gbIblisLf)
++    if (gbIblisLf || gbIblisGx)
+     {
+         IBLIS_LfBox(&nLeft, &nTop);
+         if (nX >= nLeft && nX < nLeft + IBLIS_LF_W && nY >= nTop && nY < nTop + IBLIS_LF_H)
+@@ -5618,6 +5827,16 @@
+                 gnIblisChrTop = IBLIS_WheelScroll(gnIblisChrTop, nSteps, gnIblisChrShown, IBLIS_CHR_ENTRY_ROWS);
+         }
+     }
++    else if (gbIblisGx)
++    {
++        int nLeft, nTop;
++        IBLIS_LfBox(&nLeft, &nTop);
++        if (nX >= nLeft && nX < nLeft + IBLIS_LF_W && nY >= nTop && nY < nTop + IBLIS_LF_H)
++        {
++            bTaken = 1;
++            gnIblisGxTop = IBLIS_WheelScroll(gnIblisGxTop, nSteps, IBLIS_FxPresetCount(), IBLIS_GX_ROWS);
++        }
++    }
+     else if (gbIblisLf)
+     {
+         int nLeft, nTop;
+--- a/Source/D2Gdi/Src/gdiCore.cpp
++++ b/Source/D2Gdi/Src/gdiCore.cpp
+@@ -607,6 +607,7 @@
+ extern "C" void IBLIS_SDL_SaveScene(int owner, const unsigned char* pixels, int w, int h, const unsigned char* colors);
+ extern "C" int IBLIS_SDL_RestoreScene(int owner, unsigned char* pixels);
+ extern "C" void IBLIS_SDL_PresentScene();
++extern "C" void IBLIS_HdTextFrame();   // engine/platform/HdText.cpp (0446)
+ 
+ void IBLIS_SaveScene(int owner)
+ {
+@@ -637,7 +638,10 @@
+     D2_ASSERT(gpRenderCriticalSection, 0x10D);
+     EnterCriticalSection(gpRenderCriticalSection);
+     if (IBLIS_SDL_Requested())
++    {
+         IBLIS_SaveScene(0);   // discard the previous scene, including on transitions and loading screens
++        IBLIS_HdTextFrame();
++    }
+     if (pObject)
+     {
+         GDI_ApplyClearBuffer(1, nKey, a, b);
+@@ -971,6 +975,59 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0446): with HD text on, each letter drawn into the frame is noted with what was under it, and is
++// drawn again at the screen's resolution when the frame is shown (engine/platform/HdText.cpp). Around the draw: 0
++// before it, 1 after it.
++extern "C" int IBLIS_FxHdText();
++extern "C" int IBLIS_IsFont(const void* pCelFile);   // D2Win/Src/D2WinFont.cpp
++extern "C" int IBLIS_FontFrame(const void* pCelFile, int nChar);
++extern "C" int IBLIS_HdTextKnown(const void* pFont, int nFrame);
++extern "C" void IBLIS_HdTextShape(const void* pFont, int nFrame, const unsigned char* pPixels, int nSize, int nOriginX, int nOriginY);
++extern "C" void IBLIS_HdTextLetter(const void* pFont, int nFrame, int nX, int nY, const unsigned char* pPixels, int nWidth, int nHeight, int bDrawn);
++int __stdcall IBLIS_GDI_RenderCel(D2GfxDataStrc* pContext, int nX, int nY, unsigned char* pBuffer, int nWidth, int nHeight);
++
++class IblisHdLetter
++{
++    D2GfxDataStrc* m_pContext;
++    int m_nX, m_nY;
++
++public:
++    IblisHdLetter(D2GfxDataStrc* pContext, int nX, int nY, int bWhole)
++        : m_pContext(0), m_nX(nX), m_nY(nY)
++    {
++        // not in the world's own frame (-hudlayer), which is shown at its own size
++        if (!bWhole || !IBLIS_FxHdText() || !IBLIS_SDL_Requested() || gpIblisHudBits || !IBLIS_IsFont(pContext->pCelFile))
++            return;
++        const int nSize = 160;
++        if (!IBLIS_HdTextKnown(pContext->pCelFile, pContext->nFrame))
++        {
++            // with it the letters that tell the font's size and kind
++            static unsigned char saBuffer[nSize * nSize];
++            const int anFrames[4] = { (int)pContext->nFrame, IBLIS_FontFrame(pContext->pCelFile, 'H'),
++                IBLIS_FontFrame(pContext->pCelFile, 'h'), IBLIS_FontFrame(pContext->pCelFile, 'x') };
++            for (int i = 0; i < 4; ++i)
++            {
++                if (anFrames[i] < 0 || IBLIS_HdTextKnown(pContext->pCelFile, anFrames[i]))
++                    continue;
++                D2GfxDataStrc tCopy;
++                memset(&tCopy, 0, sizeof(tCopy));
++                tCopy.pCelFile = pContext->pCelFile;
++                tCopy.nFrame = anFrames[i];
++                memset(saBuffer, 0, sizeof(saBuffer));
++                IBLIS_GDI_RenderCel(&tCopy, 40, 110, saBuffer, nSize, nSize);
++                IBLIS_HdTextShape(pContext->pCelFile, anFrames[i], saBuffer, nSize, 40, 110);
++            }
++        }
++        m_pContext = pContext;
++        IBLIS_HdTextLetter(pContext->pCelFile, pContext->nFrame, nX, nY, gpSurfaceBits, gnRenderWidth, gnRenderHeight, 0);
++    }
++    ~IblisHdLetter()
++    {
++        if (m_pContext)
++            IBLIS_HdTextLetter(m_pContext->pCelFile, m_pContext->nFrame, m_nX, m_nY, gpSurfaceBits, gnRenderWidth, gnRenderHeight, 1);
++    }
++};
++
+ // 0x006C84B0
+ int __fastcall GDICORE_DrawImage(void* pData, int nX, int nY, unsigned int dwGamma, int nDrawMode, void* pPalette)
+ {
+@@ -989,6 +1046,7 @@
+     if (nDrawMode == 7)
+         pGammaTable = gpGfxPaletteView->pRemap;
+ 
++    IblisHdLetter tLetter(pContext, nX, nY, 1);   // Iblis Engine
+     CelDraw(pContext, nX, nY, gnGdiOriginX, gnModeWidth,
+         gpScreenBuffer_007C9154, gnRenderHeight, gnRenderWidth, (D2_INTPTR)pGammaTable, nCaps, (D2_INTPTR)pPalette);
+     return 1;
+@@ -1017,6 +1075,7 @@
+         if (nPalette)
+             pPaletteTable = gpGfxPaletteView->pStandardShiftPalettes[nPalette];
+ 
++        IblisHdLetter tLetter(pContext, nX, nY, 1);   // Iblis Engine
+         CelDraw(pContext, nX, nY, gnGdiOriginX, gnModeWidth,
+             gpScreenBuffer_007C9154, gnRenderHeight, gnRenderWidth, (D2_INTPTR)pGammaTable, nCaps, (D2_INTPTR)pPaletteTable);
+     }
+@@ -1033,6 +1092,7 @@
+         return;
+ 
+     const int nRows = nDrawHeight;
++    IblisHdLetter tLetter(pContext, nX, nY, nSkipTop == 0 && nRows >= CelGetHeight(pContext->pCel));   // Iblis Engine
+     CelDrawEx(pContext, nX, nY, gnGdiOriginX, gnModeWidth, gpScreenBuffer_007C9154,
+         gnRenderHeight, gnRenderWidth, 0, GDICORE_GetSetting(nDrawMode, &nDrawHeight),
+         nSkipTop, nRows, 0);
+--- a/Source/D2Win/Src/D2WinFont.cpp
++++ b/Source/D2Win/Src/D2WinFont.cpp
+@@ -201,9 +201,48 @@
+     gatFontCache[nFont].pCharInfo = pFont->aChars;
+ }
+ 
++// Iblis Engine (0446): whether a cel file is one of the fonts, for text at the screen's resolution (engine/platform/HdText.cpp)
++extern "C" int IBLIS_IsFont(const void* pCelFile)
++{
++    for (int i = 0; i < 14; ++i)
++        if (gatFontCache[i].pCellFile && gatFontCache[i].pCellFile == pCelFile)
++            return 1;
++    return 0;
++}
++
++static const D2FontStrc* IBLIS_FontInfo(const void* pCelFile)
++{
++    for (int i = 0; i < 14; ++i)
++        if (gatFontCache[i].pCellFile && gatFontCache[i].pCellFile == pCelFile)
++            return gatFontCache[i].pFontInfo[0];
++    return 0;
++}
++
++// The picture a font has for a character, and the other way around; -1 when it has none
++extern "C" int IBLIS_FontFrame(const void* pCelFile, int nChar)
++{
++    const D2FontStrc* pFont = IBLIS_FontInfo(pCelFile);
++    for (int i = 0; pFont && i < pFont->nCharCount; ++i)
++        if (pFont->aChars[i].wChar == nChar)
++            return pFont->aChars[i].nImageIndex;
++    return -1;
++}
++
++extern "C" int IBLIS_FontChar(const void* pCelFile, int nFrame)
++{
++    const D2FontStrc* pFont = IBLIS_FontInfo(pCelFile);
++    for (int i = 0; pFont && i < pFont->nCharCount; ++i)
++        if (pFont->aChars[i].nImageIndex == nFrame)
++            return pFont->aChars[i].wChar;
++    return -1;
++}
++
++extern "C" void IBLIS_HdTextForget();
++
+ // 0x005015F0
+ void __stdcall FONT_UnloadFonts()
+ {
++    IBLIS_HdTextForget();   // Iblis Engine
+     for (int i = 0; i < 14; ++i)
+     {
+         if (gatFontCache[i].pCellFile)

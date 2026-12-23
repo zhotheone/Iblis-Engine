@@ -63,7 +63,8 @@ so any function can be compared with the original.
 GPL-3.0 (see [LICENSE](LICENSE)). The licence covers the engine. Mods can use any licence their authors choose.
 
 Parts of the source are adapted from Iblis Codex (`NOTICE-IBLIS-CODEX.txt`, MIT), D2MOO by ThePhrozenKeep
-(`NOTICE-D2MOO.txt`, MIT) and zlib (`NOTICE-ZLIB.txt`).
+(`NOTICE-D2MOO.txt`, MIT) and zlib (`NOTICE-ZLIB.txt`). The effects, shaders and fonts of the graphics screen:
+`NOTICE-EFFECTS.txt`.
 
 Diablo II and its data belong to Blizzard Entertainment. This project is not affiliated with or endorsed by Blizzard.
 

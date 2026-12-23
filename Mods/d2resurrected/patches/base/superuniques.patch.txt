@@ -1,0 +1,11 @@
+Superunique	Name	Class	hcIdx	Mod1	Mod2	Mod3	MinGrp	MaxGrp	EClass	AutoPos	Stacks	Utrans	Utrans(N)	Utrans(H)	TC	TC(N)	TC(H)	*eol
+Gravewarden Morvane	Gravewarden Morvane	zombie5	66	5	6	23	5	7	1	1	1	21	21	21	Map Boss ma1	Map Boss ma1	Map Boss ma1	0
+Nahkaret the Blood Vizier	Nahkaret the Blood Vizier	vampire8	67	6	25	27	4	6	1	1	1	22	22	22	Map Boss ma2	Map Boss ma2	Map Boss ma2	0
+Sankekur the Last Heretic	Sankekur the Last Heretic	councilmember3	68	6	5	25	4	6	1	1	1	23	23	23	Map Boss ma3	Map Boss ma3	Map Boss ma3	0
+Brazen Tyrant	Brazen Tyrant	megademon5	69	9	5	25	4	6	1	1	1	24	24	24	Map Boss ma4	Map Boss ma4	Map Boss ma4	0
+Glacierheart	Glacierheart	frozenhorror5	70	18	5	28	5	7	1	1	1	25	25	25	Map Boss ma5	Map Boss ma5	Map Boss ma5	0
+Keeper of the Last Seal	Keeper of the Last Seal	bloodlord5	71	5	6	25	5	7	1	1	1	26	26	26	Map Boss ma6	Map Boss ma6	Map Boss ma6	0
+Izual Reborn	Izual Reborn	mapizual	72	6	25	0	0	0	0	1	1	27	27	27	Map Boss ma7	Map Boss ma7	Map Boss ma7	0
+Gorehoof the Untamed	Gorehoof the Untamed	goatman4	73	5	6	7	5	7	1	1	1	21	21	21	Map Boss ma8	Map Boss ma8	Map Boss ma8	0
+Sekhara the Dune Queen	Sekhara the Dune Queen	pantherwoman4	74	6	7	27	5	7	1	1	1	22	22	22	Map Boss ma9	Map Boss ma9	Map Boss ma9	0
+Varoth the Forsworn	Varoth the Forsworn	doomknight1	75	5	6	28	4	6	1	1	1	23	23	23	Map Boss ma0	Map Boss ma0	Map Boss ma0	0

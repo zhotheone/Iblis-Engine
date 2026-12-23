@@ -26,11 +26,12 @@ mkdir -p "$DIST"
 
 # the readme with the version and commit filled in, Windows line ends for the Windows download
 readme() { sed -e "s/@VERSION@/$VERSION/g" -e "s/@COMMIT@/$COMMIT/g" "$ROOT/release/README.txt"; }
-NOTICES=(LICENSE NOTICE-IBLIS-CODEX.txt NOTICE-D2MOO.txt NOTICE-ZLIB.txt NOTICE-SDL.txt)
+NOTICES=(LICENSE NOTICE-IBLIS-CODEX.txt NOTICE-D2MOO.txt NOTICE-ZLIB.txt NOTICE-SDL.txt NOTICE-EFFECTS.txt)
 
 W=$STAGE/IblisEngine-$VERSION-windows-x64
 mkdir -p "$W"
 cp "$WIN" "$W/IblisEngine64.exe"
+cp -r "$ROOT/Shaders" "$ROOT/Fonts" "$W/"   # the graphics screen's upscalers, HD text's fonts (docs/ENGINE_EFFECTS.md)
 readme | sed 's/$/\r/' > "$W/README.txt"
 for n in "${NOTICES[@]}"; do sed 's/\r*$/\r/' "$ROOT/$n" > "$W/$n"; done
 (cd "$STAGE" && rm -f "$DIST/IblisEngine-$VERSION-windows-x64.zip" && zip -q -r -X "$DIST/IblisEngine-$VERSION-windows-x64.zip" "IblisEngine-$VERSION-windows-x64")
@@ -38,6 +39,7 @@ for n in "${NOTICES[@]}"; do sed 's/\r*$/\r/' "$ROOT/$n" > "$W/$n"; done
 L=$STAGE/IblisEngine-$VERSION-linux-x64
 mkdir -p "$L"
 cp "$LIN" "$L/iblis-engine"
+cp -r "$ROOT/Shaders" "$ROOT/Fonts" "$L/"
 chmod 755 "$L/iblis-engine"
 readme > "$L/README.txt"
 for n in "${NOTICES[@]}"; do cp "$ROOT/$n" "$L/$n"; done

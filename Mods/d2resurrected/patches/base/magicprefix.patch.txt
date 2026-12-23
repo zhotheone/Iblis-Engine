@@ -1,0 +1,9 @@
+Name	version	spawnable	rare	level	frequency	group	mod1code	mod1min	mod1max	mod2code	mod2min	mod2max	itype1	divide	multiply	add
+Teeming	100	1	1	1	6	901	map-density	20	40	map-rarity	10	20	maps	0	0	0
+Swarming	100	1	1	60	4	901	map-density	41	70	map-rarity	21	35	maps	0	0	0
+Hulking	100	1	1	1	6	902	map-life	30	50	map-quantity	5	10	maps	0	0	0
+Colossal	100	1	1	60	4	902	map-life	60	100	map-quantity	11	20	maps	0	0	0
+Frenzied	100	1	1	1	6	903	map-damage	20	35	map-rarity	15	25	maps	0	0	0
+Murderous	100	1	1	60	4	903	map-damage	40	60	map-rarity	30	45	maps	0	0	0
+Withering	100	1	1	1	5	904	map-resist	10	20	map-rarity	20	30	maps	0	0	0
+Hopeless	100	1	1	60	3	904	map-resist	25	40	map-quantity	15	25	maps	0	0	0

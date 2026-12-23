@@ -1,6 +1,0 @@
-code	name	compactsave	version	level	rarity	spawnable	nodurability	cost	namestr	invwidth	invheight	flippyfile	invfile	useable	type	dropsound	dropsfxframe	usesound	pSpell	calc1	bitfield1
-ws1	Worldstone Shard (Act I)	1	100	80	1	1	1	5000	ws1	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	1	1
-ws2	Worldstone Shard (Act II)	1	100	80	1	1	1	5000	ws2	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	2	1
-ws3	Worldstone Shard (Act III)	1	100	80	1	1	1	5000	ws3	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	3	1
-ws4	Worldstone Shard (Act IV)	1	100	80	1	1	1	5000	ws4	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	4	1
-ws5	Worldstone Shard (Act V)	1	100	80	1	1	1	5000	ws5	1	1	flpmss	invmss	1	herb	item_gem	12	item_gem	15	5	1

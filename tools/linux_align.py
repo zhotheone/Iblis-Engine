@@ -12,7 +12,7 @@ code (a 16-byte-aligned SSE store to an array MSVC would place 4-aligned would f
 
 The IR is the front end's (-O0, without optnone, so the optimiser runs afterwards on the corrected module): each
 array global, defined or declared, whose alignment is 16 but whose element type needs less gets its element's
-ABI alignment, and the module's references that state `align 16` for it get the same.
+ABI alignment, and the module's references that state `align 16` for it or for an element of it get the same.
 """
 import re
 import sys
@@ -76,6 +76,25 @@ def align_of(t, structs, ignore_packed=False):
     return 16
 
 
+def lower_elements(lines, changed):
+    """The accesses through a pointer into a changed array (an element's address, or a member of one)."""
+    local = {}
+    for i, line in enumerate(lines):
+        if line.startswith('define '):
+            local = {}
+        m = re.match(r'\s+(%[\w.]+) = getelementptr .*?\bptr ([@%][\w.$"\-]+)', line)
+        a = m and (changed.get(m.group(2)) or local.get(m.group(2)))
+        if a:
+            local[m.group(1)] = a
+        elif local and 'align 16' in line:
+            for name, a in local.items():
+                if name in line:
+                    line = re.sub(r'align 16 %s(?![\w.])' % re.escape(name), 'align %d %s' % (a, name), line)
+                    line = re.sub(r'(ptr %s), align 16\b' % re.escape(name), r'\1, align %d' % a, line)
+            lines[i] = line
+    return lines
+
+
 def main():
     text = open(sys.argv[1]).read()
     structs = {}
@@ -99,6 +118,7 @@ def main():
     for name, a in changed.items():
         text = re.sub(r'align 16 %s\b' % re.escape(name), 'align %d %s' % (a, name), text)
         text = re.sub(r'(ptr %s), align 16\b' % re.escape(name), r'\1, align %d' % a, text)
+    text = '\n'.join(lower_elements(text.split('\n'), changed))
     open(sys.argv[2], 'w').write(text)
 
 

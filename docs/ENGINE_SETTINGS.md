@@ -37,6 +37,7 @@ renderer checks. Perspective still requires a renderer that implements it.
 | HUD | Classic (default), Layered, Native | Immediately |
 | Classic height | 600 (default), 720, 900 or 1080 rows | Immediately, Classic HUD only |
 | VSync | Off (default), On | Immediately |
+| Look | Off (default), fourteen color profiles, then your own | Immediately |
 
 Borderless keeps a frameless window at desktop size from startup through menus and gameplay.
 Resolution changes the game image inside it. The menus scale to fit at 4:3 with side bars on wide
@@ -47,11 +48,39 @@ the world at full resolution under a scaled HUD. Native draws both at the select
 The original 640×480 and 800×600 layouts stay intact.
 
 The new rows save their zero-based choices alongside Resolution as `Iblis Display`, `Iblis HUD`,
-`Iblis HUD Height` and `Iblis VSync`. Startup flags still apply on every launch, including flags
+`Iblis HUD Height`, `Iblis VSync` and `Iblis Look`. Startup flags still apply on every launch, including flags
 in `IblisEngine.ini`. Use `-borderless` for a desktop-sized window or `-w` to request a window
 with the saved border preference. Use `-vsync` to start with synchronization on. The HUD flags
 in [ENGINE_HUD_LAYER.md](ENGINE_HUD_LAYER.md) select the startup layout and `-hud HEIGHT`
 can still supply a custom height. Remove startup overrides to use the saved choices.
+
+### The graphics screen
+
+Ctrl+O in a game opens it: the looks below, effects, upscalers, HD text and cursor, Display and VSync. See
+docs/ENGINE_EFFECTS.md.
+
+### Looks
+
+A look changes the colors of the whole game, HUD and menus included (engine/platform/Looks.cpp, engine/patches/0445).
+Movies keep their own. The built-in ones are Vivid, Bright, Warm, Cold, Gothic, Cinematic, Glow, Dream, Hellfire,
+Emerald, Desert, Faded, Sepia and Noir.
+
+Add your own in `Looks.txt` beside the game, one a line, read when the game starts:
+
+```
+My look: brightness 1.1, contrast 1.1, saturation 0.9, gamma 1.1, shadows 0.9 1 1.1, highlights 1.1 1 0.9, bloom 0.3, vignette 0.3
+```
+
+- `brightness`, `contrast`, `saturation` and `gamma` are 1 when left out. A gamma above 1 lightens the dark parts.
+- `shadows` and `highlights` multiply the red, green and blue of the dark and the bright parts.
+- `bloom` (light glowing around bright things) and `vignette` (darker corners) go from 0 to 1.
+- A line starting with `#` is a comment.
+
+A `Looks` folder beside the game adds LUT pictures as looks: PNG files 256x16, 1024x32 or 4096x64, the strips ReShade
+and D2GL use, red to the right in each square, green down, blue from square to square.
+
+The saved choice is the look's place in the list, so put new ones at the end of the file. Looks need the SDL renderer
+(the default); the Glide one (`-3dfx`) doesn't have them.
 
 ## The Resolution option
 
@@ -73,6 +102,21 @@ With `-nosdl` and no `-res` the entry is 1.14d's 640x480/800x600 toggle, and not
 
 Code: D2Gfx's `IBLIS_GetResolutionChoices`/`IBLIS_SetHighResolution` (x64/patches/0054, Window.cpp) and the
 entry's callbacks and value drawing in D2Client's Unknown_0047CC90.cpp.
+
+## Portable play
+
+Make a folder named `Save` beside the game's program, and all it keeps is in the game's folder, so the folder can be
+moved or copied to another computer whole:
+
+- Characters, profiles and shared stashes are in `Save\`, not `Saved Games\Diablo II\`. To bring yours along, copy what
+  is in `Saved Games\Diablo II\` into `Save\`. The game doesn't do it, and doesn't read the old folder any more.
+- What 1.14d keeps in the registry (options, the last character) is in `Save\Settings.ini`. A value not there yet is read
+  from the registry once and copied. On Linux the file is `Save/registry.txt`, so options don't pass between the two;
+  characters do.
+- Logs are in `Save\` too, and the mods' caches (`ModCache`) beside the program. The game's files are looked for beside
+  the program, not where the registry says.
+
+Without the folder nothing changes. The program must be able to write to its folder: not under `Program Files`.
 
 ## Single player extras
 

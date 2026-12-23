@@ -1,0 +1,299 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -3380,6 +3380,8 @@
+ 
+ extern "C" int IBLIS_ModCharmInventory();   // Iblis Engine: engine/platform/Mods.cpp (0448)
+ extern "C" void IBLIS_SetCharmPage(int nPage);   // D2Common ITEMS/Items.cpp
++extern "C" int IBLIS_ModMercenaryGear();   // engine/platform/Mods.cpp (0453)
++extern "C" void IBLIS_SetMercGear(int bOn);   // D2Common ITEMS/Items.cpp
+ 
+ // 0x0044D5F0
+ void __fastcall GAME_ApplyConfigGame(D2ConfigStrc* pConfig)
+@@ -3389,6 +3391,7 @@
+     SStrCopy(gszGameName, pConfig->szGameName, 0x7FFFFFFF);
+     gnGameType = pConfig->dwGameType;
+     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0448)
++    IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0453)
+     gwJoinId = pConfig->wJoinID;
+     gnServerHash = pConfig->dwGameHash;
+ }
+--- a/Source/D2Client/UI/Hireables.cpp
++++ b/Source/D2Client/UI/Hireables.cpp
+@@ -1701,6 +1701,8 @@
+     return INVENTORY_GetCursorItem(pPlayer->pInventory);
+ }
+ 
++extern "C" int IBLIS_MercWears(D2UnitStrc* pItem);   // Iblis Engine: D2Common ITEMS/Items.cpp (0453)
++
+ // 0x004934D0
+ int __stdcall HIREABLES_CanEquipHirelingItem(int playSound)
+ {
+@@ -1718,7 +1720,7 @@
+    if(playSound) UNITSND_PlayEventSound(petId,1,84);
+    return 1;
+   }
+-  if(ITEMSIsA(item,3) || ITEMSIsA(item,37)) result=1;
++  if(ITEMSIsA(item,3) || ITEMSIsA(item,37) || IBLIS_MercWears(item)) result=1;
+   D2UnitStrc* pet=CUNIT_FindClientUnit(petId,1);
+   if(!pet) return 0;
+   switch(ROSTERPETS_GetHirelingClassId(petId)) {
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -1389,6 +1389,8 @@
+ int __stdcall SKILLS_GetWeaponMasteryBonus(D2UnitStrc* pUnit, D2UnitStrc* pItem, D2SkillStrc* pSkill, int nType); // 0x00645830
+ 
+ extern D2MercStatLineStrc gaMercStatLines[12]; // 0x007221A8
++extern "C" int IBLIS_MercGear();   // Iblis Engine: D2Common ITEMS/Items.cpp (0453)
++extern "C" int IBLIS_MercWears(D2UnitStrc* pItem);
+ 
+ static void INV_DrawMercStats(D2UnitStrc* pUnit); // 0x0048A990
+ 
+@@ -1967,6 +1969,22 @@
+         DATATBLS_GetInventoryComponentGrid(13, gnBeltUiRecordRow, &gaBodyLocRects[8], 7);
+         DATATBLS_GetInventoryComponentGrid(13, gnBeltUiRecordRow, &gaBodyLocRects[9], 8);
+         DATATBLS_GetInventoryComponentGrid(13, gnBeltUiRecordRow, &gaBodyLocRects[10], 9);
++        // Iblis Engine (0453): a mercenary's belt, boots and gloves, which 1.14d's inventory.txt has no place for: in the
++        // panel's empty strip under his statistics, the player's slots' sizes, placed from his body armour's
++        static const D2CoordStrc s_atMercGear[3] = { { -23, 314 }, { 56, 300 }, { -104, 300 } };
++        for (int i = 8; i <= 10 && IBLIS_MercGear(); ++i)
++        {
++            if (gaBodyLocRects[i].rect.nLeft > 0)
++                continue;
++            gaBodyLocRects[i] = gaCompGrids[i];
++            D2InvRectStrc* pRect = &gaBodyLocRects[i].rect;
++            pRect->nRight -= pRect->nLeft;
++            pRect->nBottom -= pRect->nTop;
++            pRect->nLeft = gaBodyLocRects[3].rect.nLeft + s_atMercGear[i - 8].nX;
++            pRect->nTop = gaBodyLocRects[3].rect.nTop + s_atMercGear[i - 8].nY;
++            pRect->nRight += pRect->nLeft;
++            pRect->nBottom += pRect->nTop;
++        }
+         DATATBLS_GetInventoryRect(6, gnBeltUiRecordRow, &gtTradePage1Rect);
+         DATATBLS_GetInventoryGridInfo(6, gnBeltUiRecordRow, &gtTradePage1Grid);
+         DATATBLS_GetInventoryRect(7, gnBeltUiRecordRow, &gtTradePage2Rect);
+@@ -3739,6 +3757,7 @@
+ // 0x004868B0
+ void __cdecl INV_LoadInvPanelCels()
+ {
++    gbUiRecordsLoaded = 0;   // Iblis Engine (0453): the mercenary's slots depend on the game's kind
+     if (IBLIS_CharmPage())
+         gpIblisBagTabsCel = GAME_LoadUiCelFile("Panel\\buyselltabs");
+     gpCelInvArmor = GAME_LoadUiCelFile("Panel\\inv_armor");
+@@ -7554,6 +7573,19 @@
+         TEXTURE_CelDraw(&tGfx, gaBodyLocRects[1].rect.nLeft + gtOffsetHead.nX, gaBodyLocRects[1].rect.nBottom + gtOffsetHead.nY, -1, 5, 0);
+     }
+ 
++    // Iblis Engine (0453): the belt's, boots' and gloves' places, and what the player's show when empty
++    for (int i = 8; i <= 10 && IBLIS_MercGear(); ++i)
++    {
++        const D2InvCompGridStrc* pSlot = &gaBodyLocRects[i];
++        INV_IblisFrame(pSlot->rect.nLeft - 2, pSlot->rect.nTop - 2, pSlot->nWidth + 4, pSlot->nHeight + 4, 0);
++        if (pInventory && INVENTORY_GetItemFromBodyLoc(pInventory, i))
++            continue;
++        const D2CoordStrc* pOffset = i == 8 ? &gtOffsetBelt : i == 9 ? &gtOffsetFeet : &gtOffsetGloves;
++        tGfx.pCelFile = (D2CelFileStrc*)(i == 8 ? gpCelInvBelt : i == 9 ? gpCelInvBoots : gpCelInvHelmGlove);
++        tGfx.nFrame = 0;
++        TEXTURE_CelDraw(&tGfx, pSlot->rect.nLeft + pOffset->nX, pSlot->rect.nBottom + pOffset->nY, -1, 5, 0);
++    }
++
+     D2UnitStrc* pRightItem = pInventory ? INVENTORY_GetItemFromBodyLoc(pInventory, 4) : 0;
+     D2UnitStrc* pLeftItem = pInventory ? INVENTORY_GetItemFromBodyLoc(pInventory, 5) : 0;
+     int bTwoHanded = pInventory ? IBLIS_WieldTypeToEquip(pUnit, pInventory) == 2 : 0;   // Iblis Engine (0252)
+@@ -7604,7 +7636,7 @@
+         return 0;
+     if (ITEMS_CheckItemFlag(pItem, 0x100, 0x302F, ".\\UI\\inv.cpp"))
+         return 0;
+-    if (ITEMSIsA(pItem, 3) || ITEMSIsA(pItem, 0x25))
++    if (ITEMSIsA(pItem, 3) || ITEMSIsA(pItem, 0x25) || IBLIS_MercWears(pItem))
+     {
+         bResult = 1;
+         *pbSlotMatch = bResult;
+--- a/Source/D2Common/ITEMS/Items.cpp
++++ b/Source/D2Common/ITEMS/Items.cpp
+@@ -6719,6 +6719,22 @@
+     gnIblisCharmPage = nPage;
+ }
+ 
++// Iblis Engine (0453): whether mercenaries wear gloves, boots and belts too, as Project Diablo 2's do: a mod's
++// "mercenaryGear" in a single-player game, set as a game starts (D2Client GAME/Game.cpp).
++static int gbIblisMercGear;
++extern "C" int IBLIS_MercGear()
++{
++    return gbIblisMercGear;
++}
++extern "C" void IBLIS_SetMercGear(int bOn)
++{
++    gbIblisMercGear = bOn;
++}
++extern "C" int IBLIS_MercWears(D2UnitStrc* pItem)
++{
++    return gbIblisMercGear && (ITEMSIsA(pItem, 15) || ITEMSIsA(pItem, 16) || ITEMSIsA(pItem, 19));   // boots, gloves, belt
++}
++
+ // 0x0062FF70
+ int __stdcall ITEMS_IsCharmUsable(D2UnitStrc* pItem, D2UnitStrc* pPlayer)
+ {
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp
+@@ -4727,6 +4727,8 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_MercWears(D2UnitStrc* pItem);   // Iblis Engine: D2Common ITEMS/Items.cpp (0453)
++
+ // 0x0054D230
+ static int __stdcall PLRMSG_TryEquipMercItem(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pMerc, D2UnitStrc* pItem)
+ {
+@@ -4750,7 +4752,7 @@
+     }
+ 
+     int bCanBeEquipped = 0;
+-    if (ITEMSIsA(pItem, 3) || ITEMSIsA(pItem, 0x25))
++    if (ITEMSIsA(pItem, 3) || ITEMSIsA(pItem, 0x25) || IBLIS_MercWears(pItem))
+     {
+         bCanBeEquipped = 1;
+     }
+--- a/Source/Fog/Src/ErrorManager.cpp
++++ b/Source/Fog/Src/ErrorManager.cpp
+@@ -190,6 +190,7 @@
+ 
+ extern "C" int __cdecl strcmp(const char* sz1, const char* sz2);
+ 
++extern "C" const char* IBLIS_PortableFolder();   // Iblis Engine: engine/platform/Portable.cpp (0453)
+ extern "C" __declspec(dllimport) D2_LONG __stdcall SHGetFolderPathA(void* hWnd, int nFolder, void* hToken, D2_ULONG dwFlags, char* szPath); // 0x006CC43C
+ 
+ extern "C" __declspec(dllimport) int __stdcall MoveFileA(const char* szExisting, const char* szNew); // 0x006CC1D0
+@@ -1476,9 +1477,11 @@
+ int __fastcall ERRORMANAGER_GetBlizzardDataPath(char* szOutPath, int nSize)
+ {
+     char szPath[0x104];
+-    if (SHGetFolderPathA(0, 0x1C, 0, 0, szPath) < 0)
++    if (IBLIS_PortableFolder())   // Iblis Engine (0453)
++        SStrCopy(szPath, IBLIS_PortableFolder(), 0x104);
++    else if (SHGetFolderPathA(0, 0x1C, 0, 0, szPath) < 0)
+         return 0;
+-    SStrPack(szPath, "\\Blizzard Entertainment", 0x7FFFFFFF);
++    SStrPack(szPath, IBLIS_PortableFolder() ? "Blizzard Entertainment" : "\\Blizzard Entertainment", 0x7FFFFFFF);
+     if (!FOG_AppendBackslash(szPath, nSize))
+         return 0;
+     if (!FOG_CreatePathHierarchy(szPath))
+@@ -1570,7 +1573,10 @@
+     char szSavePath[0x104];
+     char szNewPath[0x104];
+     szPath[0] = 0;
+-    if (!SRegLoadString("Diablo II", "NewSavePath", 1, szPath, nSize) && GetLastError() == 2
++    const char* szPortable = IBLIS_PortableFolder();   // the Save folder beside the program, in place of the registry's
++    if (szPortable)
++        SStrCopy(szPath, szPortable, nSize);
++    else if (!SRegLoadString("Diablo II", "NewSavePath", 1, szPath, nSize) && GetLastError() == 2
+         && SRegLoadString("Diablo II", "Save Path", 0, szSavePath, 0x104))
+     {
+         const size_t nLength = strlen(szSavePath);
+@@ -1596,7 +1602,7 @@
+             }
+         }
+     }
+-    if (GetFileAttributesA(szPath) == (D2_ULONG)-1)
++    if (!szPortable && GetFileAttributesA(szPath) == (D2_ULONG)-1)
+     {
+         szPath[0] = 0;
+     }
+@@ -2932,7 +2938,8 @@
+ // 0x00406BA0
+ int __fastcall FOG_GetInstallPath(char* szPath, unsigned int nSize)
+ {
+-    if (!SRegLoadString("Diablo II", "InstallPath", 0, szPath, nSize))
++    // Iblis Engine (0453): portable, the game is where the program is, whatever an earlier place wrote
++    if (IBLIS_PortableFolder() || !SRegLoadString("Diablo II", "InstallPath", 0, szPath, nSize))
+     {
+         szPath[0] = 0;
+     }
+--- a/Source/Fog/Src/LogManager.cpp
++++ b/Source/Fog/Src/LogManager.cpp
+@@ -285,12 +285,20 @@
+     return fopen(szPath, szMode);
+ }
+ 
++extern "C" const char* IBLIS_PortableFolder();   // Iblis Engine: engine/platform/Portable.cpp (0453)
++
+ // 0x0040F000
+ void __fastcall LOGMANAGER_GetLogDirectory(char* szDirectory, int nSize)
+ {
+     char szPath[0x104];
+     *szDirectory = 0;
+-    if (SHGetFolderPathA(0, 5, 0, 0, szPath) >= 0)
++    if (IBLIS_PortableFolder())   // Iblis Engine (0453)
++    {
++        SStrCopy(szDirectory, IBLIS_PortableFolder(), nSize);
++        SStrPack(szDirectory, "GameLogs\\", nSize);
++        FOG_CreatePathHierarchy(szDirectory);
++    }
++    else if (SHGetFolderPathA(0, 5, 0, 0, szPath) >= 0)
+     {
+         SStrCopy(szDirectory, szPath, nSize);
+         ERRORMANAGER_AppendBackslash(szDirectory, nSize);
+--- a/Source/Storm/SOURCE/SREG.CPP
++++ b/Source/Storm/SOURCE/SREG.CPP
+@@ -7,6 +7,7 @@
+ 
+ void __stdcall SErrSetLastError(unsigned int dwErrCode); // 0x0041C340
+ 
++extern "C" int IBLIS_PortableSet(const char* szKey, const char* szName, D2_ULONG dwType, const unsigned char* pData, D2_ULONG cbData);   // Iblis Engine: engine/platform/Portable.cpp (0453)
+ extern "C" __declspec(dllimport) D2_LONG __stdcall RegCloseKey(void* hKey); // 0x006CC030
+ 
+ extern "C" __declspec(dllimport) D2_LONG __stdcall RegCreateKeyExA(void* hKey, const char* szSubKey, D2_ULONG nReserved, char* szClass, D2_ULONG nOptions, D2_ULONG samDesired, void* pSecurity, void** phkResult, D2_ULONG* pDisposition); // 0x006CC004
+@@ -60,6 +61,8 @@
+         SRegGetBaseKey(nFlags, szKey, 0x104);
+     }
+     SStrPack(szKey, szKeyName, 0x104);
++    if (IBLIS_PortableSet(szKey, szValue, 0, 0, 0))   // Iblis Engine (0453); the registry's goes too, or it would come back
++        bResult = 1;
+ 
+     D2_LONG nUserError = 0;
+     if ((nFlags & 5) != 4)
+@@ -121,6 +124,10 @@
+     return bResult;
+ }
+ 
++// Iblis Engine (0453): in portable play the values are in the Save folder's Settings.ini (engine/platform/Portable.cpp);
++// one that isn't there yet is taken over from the registry as it is first read.
++extern "C" int IBLIS_PortableGet(const char* szKey, const char* szName, D2_ULONG* pType, unsigned char* pData, D2_ULONG* pcbData);
++
+ // 0x00414B00
+ static int __stdcall LoadRegistryEntry(const char* szKeyName, const char* szValueName, unsigned int nFlags, D2_ULONG* pType, unsigned char* pData, D2_ULONG nSize, D2_ULONG* pcbData)
+ {
+@@ -134,6 +141,16 @@
+         SRegGetBaseKey(nFlags, szKey, 0x104);
+     }
+     SStrPack(szKey, szKeyName, 0x104);
++    *pcbData = nSize;
++    const int nPortable = IBLIS_PortableGet(szKey, szValueName, pType, pData, pcbData);
++    if (nPortable == 0)
++        return 1;
++    if (nPortable == 234)   // ERROR_MORE_DATA
++    {
++        SetLastError(nPortable);
++        return 0;
++    }
++    *pcbData = 0;
+     if (!(nFlags & 4))
+     {
+         nError = RegOpenKeyExA((void*)(D2_INTPTR)(int)0x80000001, szKey, 0, 0x20019, &hKey);
+@@ -156,6 +173,8 @@
+     }
+     if (!nError)
+     {
++        if (pData)
++            IBLIS_PortableSet(szKey, szValueName, *pType, pData, *pcbData);
+         return 1;
+     }
+     SetLastError(nError);
+@@ -172,6 +191,8 @@
+         SRegGetBaseKey(nFlags, szKey, 0x104);
+     }
+     SStrPack(szKey, szKeyName, 0x104);
++    if (IBLIS_PortableSet(szKey, szValueName, dwType, pData, cbData))   // Iblis Engine (0453)
++        return 1;
+     void* hKey;
+     D2_ULONG nDisposition;
+     D2_LONG nError = RegCreateKeyExA((nFlags & 4) ? (void*)(D2_INTPTR)(int)0x80000002 : (void*)(D2_INTPTR)(int)0x80000001, szKey, 0, 0, 0, 0x20006, 0, &hKey, &nDisposition);

@@ -1,3 +1,23 @@
+--- a/Source/D2Client/SKILLS/SkillsMon.cpp
++++ b/Source/D2Client/SKILLS/SkillsMon.cpp
+@@ -116,7 +116,7 @@
+ unsigned char __stdcall INVENTORY_GetEightWayDirection(unsigned char nIndex); // 0x0063E7A0
+ 
+ 
+-int __stdcall PATH_GetDirection(D2DynamicPathStrc* pPath); // 0x00648810
++unsigned char __stdcall PATH_GetNewDirection(D2DynamicPathStrc* pPath); // 0x00648810
+ 
+ 
+ 
+@@ -744,7 +744,7 @@
+         aDirections[5] = 16;
+         aDirections[6] = 14;
+         aDirections[7] = 12;
+-        const unsigned char nDirection = aDirections[INVENTORY_GetEightWayDirection(PATH_GetDirection(pPath))];
++        const unsigned char nDirection = aDirections[INVENTORY_GetEightWayDirection(PATH_GetNewDirection(pPath))];
+ 
+         int nDeltaX;
+         int nDeltaY;
 --- a/Source/D2CMP/SRC/CelCmp.cpp
 +++ b/Source/D2CMP/SRC/CelCmp.cpp
 @@ -1619,8 +1619,10 @@
@@ -189,6 +209,22 @@
              Unicode::strcat(wszText, INV_PrefixColorCode(wszReqStr, bRedStr));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszModReq, bRedModReq));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszReqDex, bRedDex));
+--- a/Source/D2Client/UI/npcmenu_004B5C60.cpp
++++ b/Source/D2Client/UI/npcmenu_004B5C60.cpp
+@@ -62,8 +62,11 @@
+     virtual int OnKeyRight(SMSGHANDLER_PARAMS* pMsg);
+     virtual int OnKeyLeft(SMSGHANDLER_PARAMS* pMsg);
+     virtual int GetValue();
+-    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, int nArg8, int nArgC, int nArg10,
+-        int nArg14, int nData, int nArg1C, int nArg20, int nArg24);
++    // Iblis Engine (0442): six texts, as ListBoxWrapper::AddLine takes them: as ints, x64 left the pointers' high halves
++    // unset and the hire list crashed copying them
++    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, const Unicode* wszText2,
++        const Unicode* wszText3, const Unicode* wszText4, const Unicode* wszText5, int nData, int nArg1C, int nArg20,
++        int nArg24);
+     virtual void Slot13();
+     virtual void Slot14();
+     virtual void Slot15();
 --- a/Source/D2Client/UI/showitems.cpp
 +++ b/Source/D2Client/UI/showitems.cpp
 @@ -170,6 +170,7 @@
@@ -211,6 +247,30 @@
      {
          SELECT_ClearSelection();
          D2Win_10129_DrawFramedText(0,0,0,0,0);
+--- a/Source/D2Common/DUNGEON/Dungeon.cpp
++++ b/Source/D2Common/DUNGEON/Dungeon.cpp
+@@ -116,7 +116,7 @@
+ 
+ 
+ 
+-int __fastcall DRLG_GetActNoFromLevelId(int nLevelId); // 0x00642740
++int __cdecl D2COMMON_10018_Return0(); // 0x00642740
+ 
+ 
+ D2RoomCoordListStrc* __fastcall DRLGLOGIC_GetRoomCoordListAtSubtile(D2DrlgRoomStrc* pDrlgRoom, int nX, int nY); // 0x0066CEB0
+@@ -1175,7 +1175,11 @@
+ // 0x0061AB30
+ int __stdcall DUNGEON_GetActNoFromRoom(D2ActiveRoomStrc* pRoom)
+ {
+-    return DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom));
++    // Iblis Engine (0442): 1.14d calls the function that returns 0, not DRLG_GetActNoFromLevelId. The two were told
++    // apart only by return type, which Linux's and Android's names leave out: there a player past act I halted.
++    // The unused level id stays: this call is what makes MSVC emit the inline function other files link to.
++    DUNGEON_GetLevelIdFromRoom(pRoom);
++    return D2COMMON_10018_Return0();
+ }
+ 
+ // 0x0061AB60
 --- a/Source/D2Game/Ai/AiThink4.cpp
 +++ b/Source/D2Game/Ai/AiThink4.cpp
 @@ -9604,10 +9604,10 @@

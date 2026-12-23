@@ -1,0 +1,221 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -3382,6 +3382,8 @@
+ extern "C" void IBLIS_SetCharmPage(int nPage);   // D2Common ITEMS/Items.cpp
+ extern "C" int IBLIS_ModMercenaryGear();   // engine/platform/Mods.cpp (0453)
+ extern "C" void IBLIS_SetMercGear(int bOn);   // D2Common ITEMS/Items.cpp
++extern "C" int IBLIS_ModDamageNumbers();   // engine/platform/Mods.cpp (0455)
++extern "C" void IBLIS_SetDamageNumbers(int bOn);   // UI/showitems.cpp
+ 
+ // 0x0044D5F0
+ void __fastcall GAME_ApplyConfigGame(D2ConfigStrc* pConfig)
+@@ -3392,6 +3394,7 @@
+     gnGameType = pConfig->dwGameType;
+     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0448)
+     IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0453)
++    IBLIS_SetDamageNumbers((gnGameType == 0 || gnGameType == 1) && IBLIS_ModDamageNumbers());   // Iblis Engine (0455)
+     gwJoinId = pConfig->wJoinID;
+     gnServerHash = pConfig->dwGameHash;
+ }
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -353,6 +353,130 @@
+     }
+ }
+ 
++// Iblis Engine (0455): damage numbers, with a mod's "damageNumbers" in a single-player game, where the server's code
++// runs on the client's own thread. The server's hits are only read: nothing here changes the game.
++extern "C" __declspec(dllimport) D2_ULONG __stdcall GetTickCount();
++extern "C" int __cdecl sprintf(char* szDest, const char* szFormat, ...);
++extern "C" void* __cdecl memset(void* pDst, int nValue, D2_SIZE_T nSize);
++int __stdcall STATLIST_GetUnitAlignment(D2UnitStrc* pUnit);
++
++struct IblisDamageNumber
++{
++    int nUnitId, nColor, bOverTime;
++    int nDamage;                    // in 256ths of a point, as life is
++    int nX, nY, nHeight;            // where the monster stood, in the world's pixels
++    int nPrecisionX, nPrecisionY;   // the same for perspective
++    unsigned int nStart;
++};
++enum { IBLIS_DAMAGE_NUMBERS = 128, IBLIS_DAMAGE_MS = 1000, IBLIS_DAMAGE_RISE = 40 };
++static IblisDamageNumber gaIblisDamage[IBLIS_DAMAGE_NUMBERS];   // a ring: the oldest goes first
++static unsigned int gnIblisDamageNext;
++static int gbIblisDamageNumbers;
++
++// Set as each game starts (GAME/Game.cpp)
++extern "C" void IBLIS_SetDamageNumbers(int bOn)
++{
++    gbIblisDamageNumbers = bOn;
++    memset(gaIblisDamage, 0, sizeof(gaIblisDamage));
++}
++
++// A monster that isn't on the player's side loses nDamage life (D2Game UNIT/SUnitDmg.cpp and MONSTER/MonsterMode.cpp).
++// Damage over time comes every frame, so it adds up in one number for as long as that shows.
++extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime)
++{
++    if (!gbIblisDamageNumbers || nDamage <= 0 || GetUnitType(pUnit) != UNIT_MONSTER || STATLIST_GetUnitAlignment(pUnit) == 2)
++        return;
++    const unsigned int nNow = GetTickCount();
++    if (bOverTime)
++    {
++        for (int i = 0; i < IBLIS_DAMAGE_NUMBERS; ++i)
++        {
++            IblisDamageNumber* p = &gaIblisDamage[i];
++            if (p->nDamage && p->bOverTime && p->nUnitId == (int)pUnit->dwUnitId && p->nColor == nColor && nNow - p->nStart < IBLIS_DAMAGE_MS)
++            {
++                p->nDamage += nDamage;
++                return;
++            }
++        }
++    }
++    D2MonStats2Txt* pMonStats2Txt = UNITS_GetMonStats2TxtRecordFromMonsterId(pUnit->dwClassId);
++    IblisDamageNumber* p = &gaIblisDamage[gnIblisDamageNext++ % IBLIS_DAMAGE_NUMBERS];
++    p->nUnitId = pUnit->dwUnitId;
++    p->nColor = nColor;
++    p->bOverTime = bOverTime;
++    p->nDamage = nDamage;
++    p->nX = UNITS_GetClientCoordX(pUnit);
++    p->nY = UNITS_GetClientCoordY(pUnit);
++    p->nHeight = pMonStats2Txt ? pMonStats2Txt->nPixHeight : 64;
++    p->nPrecisionX = UNITS_GetPrecisionX(pUnit);
++    p->nPrecisionY = UNITS_GetPrecisionY(pUnit);
++    p->nStart = nNow;
++}
++
++// Each number rises from over its monster's head for a second (UI/ui.cpp, UI_DrawUIPanels)
++void __cdecl IBLIS_DrawDamageNumbers()
++{
++    if (!gbIblisDamageNumbers || IBLIS_ScreenOpen())
++        return;
++    int nMinX = 0, nMaxX = gnScreenWidth;   // the world left in view beside open panels, as for the item labels
++    switch (UI_GetPanelSlideMode())
++    {
++    case 1: nMaxX = IBLIS_RightPanelEdge(gnScreenWidth); break;
++    case 2: nMinX = IBLIS_LeftPanelEdge(gnScreenWidth); break;
++    case 3:
++        if (!IBLIS_IsHighResolution())
++            return;
++        nMinX = IBLIS_LeftPanelEdge(gnScreenWidth);
++        nMaxX = IBLIS_RightPanelEdge(gnScreenWidth);
++        break;
++    }
++    const int bPerspective = D2GFX_CheckPerspective();
++    const unsigned int nNow = GetTickCount();
++    const int nOldFont = D2Win_10127_SetFont(1);
++    for (unsigned int i = 0; i < IBLIS_DAMAGE_NUMBERS; ++i)
++    {
++        const IblisDamageNumber* p = &gaIblisDamage[(gnIblisDamageNext + i) % IBLIS_DAMAGE_NUMBERS];   // the newest on top
++        const unsigned int nAge = nNow - p->nStart;
++        if (p->nDamage < 256 || nAge >= IBLIS_DAMAGE_MS)   // under a point isn't shown, as Poison Nova's own hits
++            continue;
++        int nX, nY;
++        if (bPerspective)
++        {
++            if (!SCALE_CheckPerspectivePosition(p->nPrecisionX, p->nPrecisionY))
++                continue;
++            SCALE_AdjustPerspectivePosition(p->nPrecisionX, p->nPrecisionY, 0, &nX, &nY);
++            switch (UI_GetPanelSlideMode())
++            {
++            case 1: nX -= IBLIS_SlideFor(gnScreenWidth); break;
++            case 2: nX += IBLIS_SlideFor(gnScreenWidth); break;
++            }
++        }
++        else
++        {
++            nX = p->nX - PLAYER_GetScreenOffsetX();
++            nY = p->nY - PLAYER_GetScreenOffsetY();
++            IBLIS_WorldToHudPoint(&nX, &nY);
++        }
++        nX += (int)((p - gaIblisDamage) * 37 % 61) - 30;   // hits landing together stay readable
++        nY -= IBLIS_WorldToHudLength(p->nHeight) + (int)(nAge * IBLIS_DAMAGE_RISE / IBLIS_DAMAGE_MS);
++
++        char szDamage[16];
++        Unicode wszDamage[16];
++        sprintf(szDamage, "%d", p->nDamage >> 8);
++        int n = 0;
++        for (; szDamage[n]; ++n)
++            wszDamage[n].wChar = (unsigned char)szDamage[n];
++        wszDamage[n].wChar = 0;
++        const int nWidth = D2Win_10121_GetTextWidth(wszDamage);
++        nX -= nWidth / 2;
++        if (nX < nMinX || nX + nWidth > nMaxX || nY < 16 || nY > gnScreenHeight - 48)
++            continue;
++        D2Win_10117_DrawText(wszDamage, nX + 1, nY + 1, 6, 0);   // a black shadow
++        D2Win_10117_DrawText(wszDamage, nX, nY, p->nColor, 0);
++    }
++    D2Win_10127_SetFont(nOldFont);
++}
++
+ struct D2ClientValues40Strc
+ {
+     char unk0x00[0x14];
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -3053,6 +3053,8 @@
+     TEXT_FreeTextSliderCel();
+ }
+ 
++void __cdecl IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0455)
++
+ // 0x00456EE0
+ void __fastcall UI_DrawUIPanels(D2ViewStrc* pView)
+ {
+@@ -3231,6 +3233,7 @@
+         INV_DrawHelpScreen();
+         }
+     }
++    IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0455)
+     // Iblis Engine (0451): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
+     if (gaUIVarStates[13] && (UI_GetPanelSlideMode() != 3 || IBLIS_IsHighResolution()))
+     {
+--- a/Source/D2Game/MONSTER/MonsterMode.cpp
++++ b/Source/D2Game/MONSTER/MonsterMode.cpp
+@@ -1297,6 +1297,8 @@
+     pModeChange->nEventFlag = nEventFlag;
+ }
+ 
++extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime);   // Iblis Engine: D2Client UI/showitems.cpp (0455)
++
+ // 0x005A6920
+ void __fastcall MONSTERMODE_ApplyStatRegen(D2GameStrc* pGame, D2UnitStrc* pUnit, int nEventType, int nParam)
+ {
+@@ -1329,6 +1331,8 @@
+         }
+     }
+ 
++    // Iblis Engine (0455): poison green, burning red, bleeding white
++    IBLIS_DamageNumber(pUnit, -nRegen, STATES_CheckState(pUnit, STATE_POISON) ? 2 : STATES_CheckState(pUnit, STATE_BURNING) ? 1 : 0, 1);
+     nHitpoints += nRegen;
+     if (nHitpoints > nMaxHp)
+     {
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -2148,6 +2148,19 @@
+         STATLIST_SetUnitStat(pDefender, STAT_HITPOINTS, nMaxLife, 0);
+ }
+ 
++// Iblis Engine (0455): the text colour of a hit's largest part, for the damage numbers (D2Client UI/showitems.cpp)
++extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime);
++static int IBLIS_DamageColor(const D2DamageStrc* pDamage)
++{
++    const int aParts[5][2] = { { pDamage->dwPhysDamage, 0 }, { pDamage->dwFireDamage, 1 }, { pDamage->dwColdDamage, 3 },
++        { pDamage->dwLtngDamage, 9 }, { pDamage->dwMagDamage, 8 } };   // white, red, blue, yellow, orange
++    int nBest = 0;
++    for (int i = 1; i < 5; ++i)
++        if (aParts[i][0] > aParts[nBest][0])
++            nBest = i;
++    return aParts[nBest][1];
++}
++
+ // 0x0057C6C0
+ void __fastcall SUNITDMG_ExecuteEvents(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bMissile, D2DamageStrc* pDamage)
+ {
+@@ -2249,6 +2262,7 @@
+ 
+     IBLIS_HitMaxLifeDrain(pAttacker, pDefender, bMissile, pDamage);   // Iblis Engine (0311): Diablo's Black Death
+     IBLIS_BloodOath(pGame, pAttacker, pDefender, pDamage);   // Iblis Engine: a player's Blood Oath (D2Game/SKILLS/SkillNec.cpp)
++    IBLIS_DamageNumber(pDefender, pDamage->dwDmgTotal, IBLIS_DamageColor(pDamage), 0);   // Iblis Engine (0455)
+     SUNITDMG_DrainLife(pDefender, pDamage->dwDmgTotal);
+ 
+     SUNITDMG_DrainMana(pDefender, pDamage->dwManaLeech);

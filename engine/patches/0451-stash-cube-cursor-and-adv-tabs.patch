@@ -1,6 +1,14 @@
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -4045,6 +4045,32 @@
+@@ -1143,6 +1143,7 @@
+ static int INV_IblisInAdvCubeGrid(int nX, int nY);   // Iblis Engine: the cube on an advanced stash tab (0211), below
+ static D2InventoryGridInfoStrc* INV_IblisAdvCubeGrid();
+ static int INV_IblisAdvTab();
++static int INV_IblisHasAdvSlot(D2UnitStrc* pItem);
+ 
+ int __cdecl GAME_IsExitPending(); // 0x0044DA30
+ 
+@@ -4045,6 +4046,32 @@
      return INV_IsInNpcPanelRectInline(nX, nY);
  }
  
@@ -33,7 +41,7 @@
  // 0x00486E60
  static void __stdcall INV_ClickOutsidePanel(int nY, SMSGHANDLER_PARAMS* pMsg, int nX)
  {
-@@ -4072,6 +4098,10 @@
+@@ -4072,6 +4099,10 @@
      {
          return;
      }
@@ -44,7 +52,7 @@
      pMsg->bReturn = 1;
      gbHoverInGrid = 0;
      gbHoverInBodyLoc = 0;
-@@ -4948,6 +4978,8 @@
+@@ -4948,6 +4979,8 @@
  static D2CelFileStrc* gapIblisAdvItemCel[IBLIS_ADV_MAX_SLOTS];
  static unsigned short gaIblisAdvCount[IBLIS_ADV_MAX_SLOTS];
  static int gbIblisAdvCube;                       // 0211: the player has the cube (event 0x5A type 113)
@@ -53,7 +61,33 @@
  static D2CelFileStrc* gpIblisAdvConvertCel;      // 0211: D2R's miniconvert, the Transmute button
  static int gbIblisAdvConvertDown;
  static D2InventoryGridInfoStrc gtIblisAdvCubeGrid;   // 0211: the cube's grid where these tabs show it
-@@ -4974,6 +5006,17 @@
+@@ -4970,10 +5003,43 @@
+     return INV_IblisAdvTabs() && gnIblisStashTab > nPages ? gnIblisStashTab - nPages - 1 : -1;
+ }
+ 
++// (0451) whether an item has a slot on the gem, material or rune tabs
++static int INV_IblisHasAdvSlot(D2UnitStrc* pItem)
++{
++    if (!INV_IblisAdvTabs())
++        return 0;
++    const unsigned int nCode = ITEMS_GetBaseCode(pItem);
++    const int nSlots = IBLIS_ModAdvStashSlotCount();
++    for (int nSlot = 0; nSlot < nSlots; ++nSlot)
++    {
++        char szCode[5] = {};
++        int nTab, aRect[4];
++        if (!IBLIS_ModAdvStashSlot(nSlot, szCode, &nTab, aRect))
++            continue;
++        int i = 0;
++        while (i < 4 && (unsigned char)(szCode[i] ? szCode[i] : ' ') == ((nCode >> (8 * i)) & 0xFF))
++            ++i;
++        if (i == 4)
++            return 1;
++    }
++    return 0;
++}
++
+ // 0211: whether the player has the Horadric Cube on these tabs (event 0x5A type 113, UI/text.cpp)
  extern "C" void IBLIS_InvSetAdvStashCube(unsigned int nHasCube)
  {
      gbIblisAdvCube = nHasCube != 0;
@@ -71,7 +105,7 @@
  }
  
  // The server's count for a slot (event 0x5A type 112: the slot << 16 | the count; 0xFFFFFFFF clears them all).
-@@ -4982,11 +5025,29 @@
+@@ -4982,11 +5048,29 @@
      if (nParam == 0xFFFFFFFF)
      {
          memset(gaIblisAdvCount, 0, sizeof(gaIblisAdvCount));
@@ -102,7 +136,7 @@
  }
  
  // The stash gold shown and withdrawn from: the shared stash's on a shared page (0115), else STAT_GOLDBANK.
-@@ -5035,6 +5096,16 @@
+@@ -5035,6 +5119,16 @@
      if (gbIblisPlainStash)
          for (int i = 0; i < 4; ++i)
              gapIblisShopTab[i] = IBLIS_StashTabPart(i);
@@ -119,7 +153,7 @@
      if (!gpIblisStashTabsCel && !gbIblisPlainStash)
      {
          SStrPrintf(szPath, sizeof(szPath), "%s\\ui\\panel\\StashTabs", gszDataGlobal);
-@@ -5059,8 +5130,6 @@
+@@ -5059,8 +5153,6 @@
              }
              SStrPrintf(szPath, sizeof(szPath), "%s\\ui\\panel\\AdvStashCube", gszDataGlobal);
              gpIblisAdvCubeCel = ARCHIVE_LoadClientCellFile(szPath, 0);
@@ -128,7 +162,7 @@
          }
          const int nSlots = IBLIS_ModAdvStashSlotCount();
          for (int nSlot = 0; nSlot < nSlots && nSlot < IBLIS_ADV_MAX_SLOTS; ++nSlot)
-@@ -5088,7 +5157,7 @@
+@@ -5088,7 +5180,7 @@
      gbIblisPlainStash = 0;
      D2CelFileStrc** aCels[] = { &gpIblisStashTabsCel, &gpIblisSharedStashCel, &gpIblisStashNavCel, &gpIblisAdvTabsCel,
          &gapIblisShopTab[0], &gapIblisShopTab[1], &gapIblisShopTab[2], &gapIblisShopTab[3],
@@ -137,7 +171,7 @@
      for (D2CelFileStrc** ppCel : aCels)
      {
          if (*ppCel)
-@@ -5121,12 +5190,17 @@
+@@ -5121,12 +5213,17 @@
      return INV_IblisAdvTabs() && (gpIblisAdvTabsCel || gbIblisPlainStash) ? 5 : 2;
  }
  
@@ -156,7 +190,7 @@
      for (int i = 0; i < nTabs; ++i)
          if (nX >= gnPanelOffsetX + i * nStep && nX < gnPanelOffsetX + i * nStep + nStep - 1 && nY >= nTop && nY < nTop + nHeight)
              return i;
-@@ -5166,7 +5240,13 @@
+@@ -5166,7 +5263,13 @@
      {
          if (nTab != INV_IblisShownStashTab())
              INV_IblisSelectStashTab(nTab >= 2 ? nPages + nTab - 1 : nTab ? (gnIblisSharedPage <= nPages ? gnIblisSharedPage : 1) : 0);
@@ -171,7 +205,7 @@
      }
      const int nArrow = INV_IblisOverStashArrow(nX, nY);
      if (nArrow)
-@@ -5174,7 +5254,7 @@
+@@ -5174,7 +5277,7 @@
          const int nPage = gnIblisStashTab + nArrow;
          if (nPage >= 1 && nPage <= nPages)
              INV_IblisSelectStashTab(nPage);
@@ -180,7 +214,7 @@
      }
      return 0;
  }
-@@ -5242,7 +5322,7 @@
+@@ -5242,7 +5345,7 @@
      const int nTop = INV_IblisStashTop();
      int nCubeX, nCubeY;
      if (gbIblisPlainStash)
@@ -189,7 +223,7 @@
      if (D2InventoryGridInfoStrc* pGrid = INV_IblisAdvCubeGrid())
      {
          if (gbIblisPlainStash)
-@@ -5250,10 +5330,6 @@
+@@ -5250,10 +5353,6 @@
              for (int y = 0; y < pGrid->nGridY; ++y)
                  for (int x = 0; x < pGrid->nGridX; ++x)
                      INV_IblisFrame(pGrid->nGridLeft+x*29, pGrid->nGridTop+y*29, 29, 29, 0);
@@ -200,7 +234,7 @@
          }
          // 0211: the cube's own items in its grid here, and its Transmute button
          const D2InventoryGridInfoStrc tSaved = gtCubeGrid;
-@@ -5283,6 +5359,25 @@
+@@ -5283,6 +5382,25 @@
          TEXTURE_CelDraw(pContext, gnPanelOffsetX + nCubeX, nTop + nCubeY + 116, -1, 5, 0);
      }
      const int nOldFont = D2Win_10127_SetFont(6);
@@ -226,7 +260,7 @@
      const int nSlots = IBLIS_ModAdvStashSlotCount();
      for (int nSlot = 0; nSlot < nSlots && nSlot < IBLIS_ADV_MAX_SLOTS; ++nSlot)
      {
-@@ -5302,7 +5397,7 @@
+@@ -5302,7 +5420,7 @@
          pContext->pCelFile = gapIblisAdvItemCel[nSlot];
          pContext->nFrame = 0;
          TEXTURE_CelDraw(pContext, gnPanelOffsetX + aRect[0] + (aRect[2] - nWidth) / 2 + 1,
@@ -235,7 +269,7 @@
          if (gaIblisAdvCount[nSlot])
          {
              char szNumber[8];
-@@ -5331,14 +5426,23 @@
+@@ -5331,14 +5449,23 @@
          D2ItemsTxt* pItemsTxt = DATATBLS_GetItemRecordFromItemCode(nCode, &nItemId);
          if (pItemsTxt)
          {
@@ -248,7 +282,7 @@
 +            if (gaIblisAdvCount[nOver])
 +            {
 +                // 0451: the framed text's lines go upwards, so the last line comes first
-+                INV_IblisString("StashSlotHint", L"Click: take one, Shift-click: take all", wszText, 64);
++                INV_IblisString("StashSlotHint", gbIblisAdvCube ? L"Click: take one, Shift: all, Ctrl+Shift: to the cube" : L"Click: take one, Shift-click: take all", wszText, 64);
 +                while (wszText[n].wChar)
 +                    ++n;
 +                wszText[n++].wChar = '\n';
@@ -263,7 +297,7 @@
                  wszText[n++].wChar = szCount[i];
              wszText[n].wChar = 0;
              D2Win_10129_DrawFramedText(wszText, gnPanelOffsetX + aRect[0], nTop + aRect[1] - 4, 0, 0);
-@@ -5371,7 +5475,7 @@
+@@ -5371,7 +5498,7 @@
          return 1;
      }
      const int nTop = INV_IblisStashTop();
@@ -272,7 +306,16 @@
          return 0;
      if (nX >= gnPanelOffsetX + 272 && nY >= nTop + 384)
          return 0;   // the close button
-@@ -5414,11 +5518,11 @@
+@@ -5383,7 +5510,7 @@
+     }
+     const int nSlot = INV_IblisOverAdvSlot(nX, nY);
+     if (nSlot >= 0 && gaIblisAdvCount[nSlot])
+-        MSG_SendShorts(0x4F, 0x63, (nFlags & 4) ? 1 : 0, (short)nSlot);   // IBLIS_STASH_ADV_WITHDRAW
++        MSG_SendShorts(0x4F, 0x63, (nFlags & 12) == 12 ? 2 : (nFlags & 4) ? 1 : 0, (short)nSlot);   // IBLIS_STASH_ADV_WITHDRAW
+     return 1;
+ }
+ 
+@@ -5414,11 +5541,11 @@
                      pContext->pCelFile = gapIblisShopTab[bActive * 2 + side];
                      pContext->nFrame = 0;
                      if (pContext->pCelFile)
@@ -286,7 +329,7 @@
                  D2Win_10127_SetFont(0);
                  continue;
              }
-@@ -5447,10 +5551,11 @@
+@@ -5447,10 +5574,11 @@
          pContext->pCelFile = gbIblisPlainStash ? GAME_GetBuySellButtonCells() : gpIblisStashNavCel;
          if (pContext->pCelFile)
          {
@@ -300,7 +343,7 @@
          }
          Unicode wszFormat[64];
          INV_IblisString("SharedStashPage", L"Page %u / %u", wszFormat, 64);
-@@ -6478,6 +6583,13 @@
+@@ -6478,6 +6606,13 @@
          SMsgBreakHandlerChain(pMsg);
          return;
      }
@@ -314,7 +357,7 @@
      pMsg->bReturn = 1;
      pMsg->lResult = 0;
      SMsgBreakHandlerChain(pMsg);
-@@ -6805,6 +6917,14 @@
+@@ -6805,6 +6940,14 @@
          SMsgBreakHandlerChain(pMsg);
          return;
      }
@@ -329,7 +372,7 @@
      pMsg->bReturn = 1;
      pMsg->lResult = 0;
      SMsgBreakHandlerChain(pMsg);
-@@ -9359,7 +9479,12 @@
+@@ -9359,7 +9502,12 @@
          }
          else if (GAME_IsExpansion())
          {
@@ -342,7 +385,39 @@
          }
          else
          {
-@@ -9794,6 +9919,18 @@
+@@ -9788,12 +9936,50 @@
+         if (pHit)
+         {
+             const int bIsPlayer = pUnit == CUNIT_GetPlayerUnit();
++            // Iblis Engine (0451): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open, moves an item
++            // into the cube, or from the cube to the backpack (IBLIS_STASH_CUBE_MOVE)
++            const int bStashOpen = gnInvPanelMode == 12 || gnInvPanelMode == 13;
++            if (bIsPlayer && nPage != 1 && nPage != 2 && (nFlags & 8) && INV_IblisSharedPages()
++                && (gnInvPanelMode == 14 || (bStashOpen && ((nFlags & 4) || nPage == 3))))
++            {
++                if (!ITEM_IsItemActionBlocked(pHit) && ITEMS_GetBaseCode(pHit) != 0x20786F62 && INV_CheckTradeClickDelay())
++                {
++                    MSG_SendShorts(0x4F, 0x69, (short)(pHit->dwUnitId >> 16), (short)pHit->dwUnitId);
++                    ITEM_SetUninterruptableState(pHit);
++                    SOUNDINST_PlaySound(ITEM_GetDropSound(pHit), 0, 0, 0, 0);
++                }
++                return 1;
++            }
++            // (0451) on the other tabs too: Ctrl-click puts a backpack item in its gem, material or rune slot, Shift-click
++            // all like it on the page
++            if (bIsPlayer && bStashOpen && INV_IblisAdvTab() < 0 && INV_IblisHasAdvSlot(pHit)
++                && (((nFlags & 8) && nPage == 0) || ((nFlags & 4) && (nPage == 0 || nPage == 4))))
++            {
++                if (!ITEM_IsItemActionBlocked(pHit) && INV_CheckTradeClickDelay())
++                {
++                    MSG_SendShorts(0x4F, (nFlags & 4) ? 0x67 : 0x66, (short)(pHit->dwUnitId >> 16), (short)pHit->dwUnitId);
++                    SOUNDINST_PlaySound(ITEM_GetDropSound(pHit), 0, 0, 0, 0);
++                }
++                return 1;
++            }
+             if (bIsPlayer && nPage == 0 && INV_IblisAdvTab() >= 0 && (nFlags & 12))
+             {
+                 if (!ITEM_IsItemActionBlocked(pHit))
                      MSG_SendShorts(0x4F, (nFlags & 4) ? 0x67 : 0x66, (short)(pHit->dwUnitId >> 16), (short)pHit->dwUnitId);
                  return 1;
              }
@@ -361,7 +436,7 @@
              if (INV_IsTradeStateInteractive() && bIsPlayer == 1)
              {
                  if (!ITEM_IsItemActionBlocked(pHit) && INV_CheckTradeClickDelay())
-@@ -10563,6 +10700,10 @@
+@@ -10563,6 +10749,10 @@
      {
          return;
      }
@@ -372,7 +447,7 @@
  
      if (CURSOR_GetCursorState() == 6)
      {
-@@ -10891,11 +11032,14 @@
+@@ -10891,11 +11081,14 @@
      }
      const int nY = pMsg->nYpos;
      const int nX = pMsg->nXpos;
@@ -389,7 +464,7 @@
          SMsgBreakHandlerChain(pMsg);
          return;
      }
-@@ -10952,7 +11096,17 @@
+@@ -10952,7 +11145,17 @@
      }
      if (INV_IsInStashRect(nX, nY))
      {
@@ -408,7 +483,7 @@
          pMsg->bReturn = 1;
          pMsg->lResult = 0;
          SMsgBreakHandlerChain(pMsg);
-@@ -10989,7 +11143,7 @@
+@@ -10989,7 +11192,7 @@
          gbStashButtonClicked = 0;
          return;
      }
@@ -481,7 +556,7 @@
  
  
  void __fastcall ITEM_ClearUninterruptableState(D2UnitStrc* pItem); // 0x004C2180
-@@ -1738,8 +1739,16 @@
+@@ -1754,8 +1755,16 @@
          }
          else
          {
@@ -500,7 +575,7 @@
          }
      }
  
-@@ -1904,7 +1913,9 @@
+@@ -1920,7 +1929,9 @@
              }
              else
              {
@@ -511,7 +586,7 @@
              }
          }
      }
-@@ -3122,6 +3133,11 @@
+@@ -3138,6 +3149,11 @@
              INVENTORY_SetCursorItem(pPlayerInventory, NULL);
              CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(pPlayerInventory));
          }
@@ -565,7 +640,7 @@
          return 1;
 --- a/Source/D2Client/Unknown_004A6460.cpp
 +++ b/Source/D2Client/Unknown_004A6460.cpp
-@@ -3930,13 +3930,14 @@
+@@ -4334,13 +4334,14 @@
      return pFree->pCel;
  }
  
@@ -630,23 +705,26 @@
      }
 --- a/Source/D2Game/ITEMS/Items.cpp
 +++ b/Source/D2Game/ITEMS/Items.cpp
-@@ -3221,6 +3221,7 @@
+@@ -3493,6 +3493,8 @@
          return nTo1;
      return nTo0 + (int)((long long)(nTo1 - nTo0) * (nValue - nMin) / (nMax - nMin));
  }
 +extern "C" int gnIblisGiveQuantity = 0;   // how many a stackable item given below holds, 0 for what it is made with (0451)
++extern "C" int gnIblisGivePage = 0;   // (0451) 3: the item given goes in the cube
  extern "C" int IBLIS_GiveItemFlat(D2GameStrc* pGame, D2UnitStrc* pPlayer, const char* szItem, int nItemLevel, int nQuality,
      const char* szPrefix, const int* aPrefixRoll, const char* szSuffix, const int* aSuffixRoll, int bIdentified,
      const char* szChargedSkill, int nChargedLevel, int nCharges, int nMaxCharges)
-@@ -3293,6 +3294,8 @@
+@@ -3565,7 +3567,9 @@
          if (nMaxDurability > 0 && STATLIST_GetUnitBaseStat(pItem, STAT_DURABILITY, 0) < nMaxDurability)
              STATLIST_SetUnitStat(pItem, STAT_DURABILITY, nMaxDurability, 0);
      }
+-    ITEMS_SetInvPage(pItem, 0);
 +    if (gnIblisGiveQuantity > 0 && ITEMS_CheckIfStackable(pItem))
 +        STATLIST_SetUnitStat(pItem, STAT_QUANTITY, gnIblisGiveQuantity, 0);
-     ITEMS_SetInvPage(pItem, 0);
++    ITEMS_SetInvPage(pItem, (unsigned char)gnIblisGivePage);
      if (!D2GAME_PlaceItem(".\\ITEMS\\Items.cpp", 0, pGame, pPlayer, pItem->dwUnitId, 0, 0, 1, 1, 0))
      {
+         SUNIT_RemoveUnit(pGame, pItem);
 --- a/Source/D2Game/PLAYER/PlrSave.cpp
 +++ b/Source/D2Game/PLAYER/PlrSave.cpp
 @@ -3170,6 +3170,8 @@
@@ -787,11 +865,12 @@
          return 0;
      IblisSharedStash* pShared = IBLIS_StashShared(pEntry->bHardcore, IBLIS_StashPages(pGame));
      *ppPool = &pShared->aGold[0];
-@@ -3521,6 +3543,11 @@
+@@ -3521,6 +3543,12 @@
  extern "C" int IBLIS_GiveItemFlat(D2GameStrc* pGame, D2UnitStrc* pPlayer, const char* szItem, int nItemLevel, int nQuality,
      const char* szPrefix, const int* aPrefixRoll, const char* szSuffix, const int* aSuffixRoll, int bIdentified,
      const char* szChargedSkill, int nChargedLevel, int nCharges, int nMaxCharges);   // ITEMS/Items.cpp (0181)
 +extern "C" int gnIblisGiveQuantity;   // ITEMS/Items.cpp (0451)
++extern "C" int gnIblisGivePage;
 +unsigned int __stdcall ITEMS_CheckIfStackable(D2UnitStrc* pItem);
 +D2ItemsTxt* __stdcall DATATBLS_GetItemRecordFromItemCode(unsigned int dwCode, int* pItemId);
 +int __stdcall UNITS_GetInventoryRecordId(D2UnitStrc* pUnit, unsigned char nInvPage, int bLoD); // 0x00621050
@@ -799,7 +878,7 @@
  int __fastcall D2GAME_RemoveItemIfOnCursor(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pItem); // 0x0055EEA0
  int __stdcall ITEMS_CheckItemFlag(D2UnitStrc* pItem, unsigned int dwFlag, int nLine, const char* szFile); // 0x006280A0
  
-@@ -3530,6 +3557,8 @@
+@@ -3530,6 +3558,8 @@
  {
      int bLoaded;
      unsigned short aCount[IBLIS_ADV_MAX_SLOTS];
@@ -808,7 +887,7 @@
  };
  static IblisAdvStash gaIblisAdvStash[2];   // softcore, hardcore
  
-@@ -3544,6 +3573,14 @@
+@@ -3544,6 +3574,14 @@
      return nSlots > IBLIS_ADV_MAX_SLOTS ? IBLIS_ADV_MAX_SLOTS : nSlots;
  }
  
@@ -823,7 +902,7 @@
  // The slot's item code as items.txt keeps it (four bytes, padded with spaces).
  static unsigned int IBLIS_AdvSlotCode(int nSlot)
  {
-@@ -3583,25 +3620,36 @@
+@@ -3583,25 +3621,36 @@
      if (!pFile)
          return pStash;
      unsigned int aHeader[2];
@@ -867,7 +946,7 @@
      return pStash;
  }
  
-@@ -3612,26 +3660,22 @@
+@@ -3612,26 +3661,22 @@
          return;
      char szFile[0x440];
      IBLIS_AdvFileName(szFile, bHardcore);
@@ -904,10 +983,11 @@
  }
  
  static void IBLIS_AdvSendCounts(D2UnitStrc* pPlayer, int bHardcore)
-@@ -3668,6 +3712,21 @@
+@@ -3668,39 +3713,70 @@
          && !ITEMS_CheckItemFlag(pItem, 0x1000000, __LINE__, __FILE__);
  }
  
+-// Mode 0 takes the cursor, 1 the clicked backpack item, 2 all matching backpack items.
 +// (0451) A stack (Skeleton Keys) counts each of its items: puts in what the slot has room for, and leaves the rest of
 +// the stack where it is. 1 when the whole stack went in, and the caller takes the item away.
 +static int IBLIS_AdvPutIn(D2UnitStrc* pPlayer, D2UnitStrc* pItem, unsigned short* pCount, int nLimit)
@@ -923,20 +1003,36 @@
 +    return 0;
 +}
 +
- // Mode 0 takes the cursor, 1 the clicked backpack item, 2 all matching backpack items.
++// Mode 0 takes the cursor on an advanced tab; on any tab, 1 takes the clicked item and 2 all like it on its page (the
++// backpack or the stash page shown). On the other tabs a clicked one with no slot, or a full one, moves to the page shown.
++extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId);
  extern "C" int IBLIS_StashAdvDeposit(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nMode, unsigned int nId)
  {
-@@ -3683,12 +3742,18 @@
-         if (!pItem || pItem->dwAnimMode != 0 || ITEMS_GetInvPage(pItem) != 0)
+-    IblisStashPlayer* pEntry = IBLIS_AdvPlayer(pGame, pPlayer);
++    IblisStashPlayer* pEntry = !nMode ? IBLIS_AdvPlayer(pGame, pPlayer) : IBLIS_AdvTabs(pGame) ? IBLIS_StashFind(pGame, pPlayer, 1) : 0;
+     if (!pEntry || !pPlayer->pInventory)
+         return 0;
+     D2UnitStrc* pItem = INVENTORY_GetCursorItem(pPlayer->pInventory);
++    int nPage = 0;
+     if (nMode)
+     {
+         if (pItem)
+             return 0;
+         pItem = SUNIT_GetServerUnit(pGame, 4, nId);
+-        if (!pItem || pItem->dwAnimMode != 0 || ITEMS_GetInvPage(pItem) != 0)
++        if (!pItem || pItem->dwUnitType != UNIT_ITEM || pItem->dwAnimMode != 0)
++            return 0;
++        nPage = ITEMS_GetInvPage(pItem);
++        if (nPage != 0 && nPage != INVPAGE_STASH)
              return 0;
      }
 -    if (!pItem || !IBLIS_AdvCanStore(pItem))
 +    if (!pItem)
-         return 0;
++        return 0;
 +    if (!IBLIS_AdvCanStore(pItem))
 +    {
 +        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
-+        return 0;
+         return 0;
 +    }
      D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
      const int nSlots = IBLIS_AdvSlots(), nLimit = IBLIS_ModAdvStashLimit();
@@ -947,7 +1043,14 @@
          ++nSlot;
      IblisAdvStash* pStash = IBLIS_AdvStash(pEntry->bHardcore);
      if (!pTxt || nSlot == nSlots || pStash->aCount[nSlot] >= nLimit)
-@@ -3698,9 +3763,8 @@
+     {
++        if (nMode == 1 && nPage == 0 && nCurAdvTab < 0)
++        {
++            IBLIS_StashQuickMove(pGame, pPlayer, nId);
++            return 1;
++        }
+         SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
+         return 0;
      }
      if (!nMode)
      {
@@ -959,7 +1062,7 @@
      }
      else
      {
-@@ -3711,8 +3775,8 @@
+@@ -3711,19 +3787,19 @@
          if (!pClient || !pNode)
              return 0;
          const int nClass = pItem->dwClassId;
@@ -970,8 +1073,11 @@
          if (nMode == 2)
          {
              for (pNode = INVENTORY_GetFirstItem(pPlayer->pInventory); pNode && pStash->aCount[nSlot] < nLimit; )
-@@ -3722,8 +3786,8 @@
-                 if (pOther && pOther->dwAnimMode == 0 && ITEMS_GetInvPage(pOther) == 0
+             {
+                 D2UnitStrc* pOther = INVENTORY_UnitIsItem(pNode);
+                 pNode = INVENTORY_GetNextItem(pNode);
+-                if (pOther && pOther->dwAnimMode == 0 && ITEMS_GetInvPage(pOther) == 0
++                if (pOther && pOther->dwAnimMode == 0 && ITEMS_GetInvPage(pOther) == nPage
                      && pOther->dwClassId == nClass && IBLIS_AdvCanStore(pOther))
                  {
 -                    IBLIS_StashRemove(pGame, pPlayer, pClient, pOther);
@@ -981,7 +1087,25 @@
                  }
              }
          }
-@@ -3744,10 +3808,20 @@
+@@ -3732,11 +3808,16 @@
+     return 1;
+ }
+ 
++// nRequest: the slot, 0x10000 for all of it, 0x20000 into the cube
++extern "C" int IBLIS_StashAdvCube(D2GameStrc* pGame, D2UnitStrc* pPlayer);
+ extern "C" int IBLIS_StashAdvWithdraw(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nRequest)
+ {
++    const int bCube = (nRequest & 0x20000) != 0;
++    if (bCube && !IBLIS_StashAdvCube(pGame, pPlayer))
++        return 0;
+     IblisStashPlayer* pEntry = IBLIS_AdvPlayer(pGame, pPlayer);
+     const int nSlot = nRequest & 0xFFFF;
+-    if (!pEntry || (unsigned int)nRequest >= 0x20000 || nSlot >= IBLIS_AdvSlots()
++    if (!pEntry || (unsigned int)nRequest >= 0x40000 || nSlot >= IBLIS_AdvSlots()
+         || !pPlayer->pInventory || INVENTORY_GetCursorItem(pPlayer->pInventory))
+         return 0;
+     IblisAdvStash* pStash = IBLIS_AdvStash(pEntry->bHardcore);
+@@ -3744,10 +3825,22 @@
      int nTab, aRect[4];
      if (!IBLIS_ModAdvStashSlot(nSlot, szCode, &nTab, aRect) || nTab != pEntry->nTab - IBLIS_StashPages(pGame) - 1)
          return 0;
@@ -996,15 +1120,17 @@
 -        --pStash->aCount[nSlot];
 +        const int nTake = pStash->aCount[nSlot] < nStack ? pStash->aCount[nSlot] : nStack;
 +        gnIblisGiveQuantity = nTake;
++        gnIblisGivePage = bCube ? 3 : 0;
 +        const int bGiven = IBLIS_GiveItemFlat(pGame, pPlayer, szCode, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0);
 +        gnIblisGiveQuantity = 0;
++        gnIblisGivePage = 0;
 +        if (!bGiven)
 +            break;
 +        pStash->aCount[nSlot] = (unsigned short)(pStash->aCount[nSlot] - nTake);
          ++nMoved;
          if (!(nRequest & 0x10000))
              break;
-@@ -3794,3 +3868,38 @@
+@@ -3794,3 +3887,69 @@
  {
      IBLIS_SendStashEvent(pPlayer, 113, IBLIS_StashAdvCube(pGame, pPlayer) ? 1 : 0);
  }
@@ -1014,17 +1140,37 @@
 +extern "C" int IBLIS_BagPage(D2UnitStrc* pUnit, D2UnitStrc* pItem);   // ITEMS/ItemMode.cpp (0448)
 +int __fastcall ITEMMODE_RemoveStoredItem(D2GameStrc* ptGame, D2UnitStrc* pUnit, int nItemGUID, int* pItemStatus, int nUpdateMode, int bSetQuantityFlag, D2InventoryStrc* pInventoryArg, int bAllowOccupiedCursor); // 0x00560420
 +
-+extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId)
++static D2UnitStrc* IBLIS_StashStoredItem(D2UnitStrc* pPlayer, unsigned int nId)
 +{
-+    const int nPages = IBLIS_StashPages(pGame);
-+    if (!nPages || !pPlayer->pInventory || INVENTORY_GetCursorItem(pPlayer->pInventory) || IBLIS_StashSharedTab(pGame, pPlayer) > nPages)
-+        return;
++    if (!pPlayer->pInventory || INVENTORY_GetCursorItem(pPlayer->pInventory))
++        return 0;
 +    D2UnitStrc* pItem = 0;
 +    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pPlayer->pInventory); pNode && !pItem; pNode = INVENTORY_GetNextItem(pNode))
 +        if (D2UnitStrc* pOwn = INVENTORY_UnitIsItem(pNode))
 +            if (pOwn->dwUnitId == nId)
 +                pItem = pOwn;
-+    if (!pItem || pItem->dwAnimMode != 0)
++    return pItem && pItem->dwAnimMode == 0 ? pItem : 0;
++}
++
++static void IBLIS_StashMoveTo(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pItem, int nTo)
++{
++    int nX, nY, nStatus;
++    if (!INVENTORY_GetFreePosition(pPlayer->pInventory, pItem, UNITS_GetInventoryRecordId(pPlayer, nTo, pGame->bExpansion), &nX, &nY, (unsigned char)nTo))
++    {
++        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
++        return;
++    }
++    if (!ITEMMODE_RemoveStoredItem(pGame, pPlayer, pItem->dwUnitId, &nStatus, 1, 0, 0, 0))
++        return;
++    ITEMS_SetInvPage(pItem, nTo);
++    D2GAME_PlaceItem(__FILE__, __LINE__, pGame, pPlayer, pItem->dwUnitId, nX, nY, 0, 1, 0);
++}
++
++extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId)
++{
++    const int nPages = IBLIS_StashPages(pGame);
++    D2UnitStrc* pItem = nPages && IBLIS_StashSharedTab(pGame, pPlayer) <= nPages ? IBLIS_StashStoredItem(pPlayer, nId) : 0;
++    if (!pItem)
 +        return;
 +    const int nFrom = ITEMS_GetInvPage(pItem);
 +    if (nFrom != 0 && nFrom != 5 && nFrom != INVPAGE_STASH)
@@ -1032,44 +1178,66 @@
 +    const int nTo = nFrom == INVPAGE_STASH ? IBLIS_BagPage(pPlayer, pItem) : INVPAGE_STASH;
 +    if (nTo == INVPAGE_STASH && IBLIS_StashRefuses(pGame, pPlayer, pItem, 0))
 +        return;
-+    int nX, nY, nStatus;
-+    if (!INVENTORY_GetFreePosition(pPlayer->pInventory, pItem, UNITS_GetInventoryRecordId(pPlayer, nTo, pGame->bExpansion), &nX, &nY, (unsigned char)nTo))
++    IBLIS_StashMoveTo(pGame, pPlayer, pItem, nTo);
++}
++
++// Iblis Engine (0451): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open: from the backpack or the
++// stash page shown into the Horadric Cube, or from the cube to the backpack.
++extern "C" void IBLIS_StashCubeMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId, int bCubeOpen)
++{
++    D2UnitStrc* pItem = IBLIS_StashPages(pGame) ? IBLIS_StashStoredItem(pPlayer, nId) : 0;
++    if (!pItem)
++        return;
++    const int nFrom = ITEMS_GetInvPage(pItem);
++    const D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
++    if ((nFrom != 0 && nFrom != 3 && nFrom != 5 && (nFrom != INVPAGE_STASH || bCubeOpen)) || !pTxt || pTxt->dwCode == IBLIS_CUBE_CODE)
++        return;
++    const IblisStashPlayer* pEntry = IBLIS_StashFind(pGame, pPlayer, 0);
++    if (!bCubeOpen && !IBLIS_AdvHasCube(pPlayer, 0) && !IBLIS_AdvHasCube(pPlayer, INVPAGE_STASH) && !(pEntry && pEntry->nTab && pEntry->bPersonalCube))
 +    {
 +        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
 +        return;
 +    }
-+    if (!ITEMMODE_RemoveStoredItem(pGame, pPlayer, nId, &nStatus, 1, 0, 0, 0))
-+        return;
-+    ITEMS_SetInvPage(pItem, nTo);
-+    D2GAME_PlaceItem(__FILE__, __LINE__, pGame, pPlayer, nId, nX, nY, 0, 1, 0);
++    IBLIS_StashMoveTo(pGame, pPlayer, pItem, nFrom == 3 ? IBLIS_BagPage(pPlayer, pItem) : 3);
 +}
 --- a/Source/D2Game/PLAYER/PlrTrade.cpp
 +++ b/Source/D2Game/PLAYER/PlrTrade.cpp
-@@ -314,6 +314,8 @@
+@@ -314,6 +314,10 @@
  #define IBLIS_STASH_ADV_STACK 0x67
  #define IBLIS_STASH_ADV_WITHDRAW 0x63   // Iblis Engine: one of a slot's items out, nGold the slot (0210)
  #define IBLIS_STASH_ADV_TRANSMUTE 0x64  // Iblis Engine: the cube's Transmute on an advanced tab (0211)
 +#define IBLIS_STASH_QUICK_MOVE 0x68     // Iblis Engine: Ctrl-click, nGold the item (0451)
++#define IBLIS_STASH_CUBE_MOVE 0x69     // Iblis Engine: into or out of the cube, nGold the item (0451)
++extern "C" void IBLIS_StashCubeMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId, int bCubeOpen);   // PLAYER/PlrSave.cpp (0451)
 +extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId);   // PLAYER/PlrSave.cpp (0451)
  extern "C" int IBLIS_StashAdvCube(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // PLAYER/PlrSave.cpp (0211)
  extern "C" int IBLIS_StashSelectTab(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nTab);   // PLAYER/PlrSave.cpp
  extern "C" int IBLIS_StashAdvDeposit(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nMode, unsigned int nId);   // PLAYER/PlrSave.cpp (0210)
-@@ -353,6 +355,9 @@
+@@ -353,6 +357,12 @@
      case IBLIS_STASH_ADV_STACK:
          IBLIS_StashAdvDeposit(pGame, pPlayer, nButton - IBLIS_STASH_ADV_DEPOSIT, nGold);
          break;
 +    case IBLIS_STASH_QUICK_MOVE:
 +        IBLIS_StashQuickMove(pGame, pPlayer, nGold);
 +        break;
++    case IBLIS_STASH_CUBE_MOVE:
++        IBLIS_StashCubeMove(pGame, pPlayer, nGold, 0);
++        break;
      case IBLIS_STASH_ADV_WITHDRAW:
          IBLIS_StashAdvWithdraw(pGame, pPlayer, nGold);   // Iblis Engine: nGold the slot (0210)
          break;
-@@ -2405,7 +2410,7 @@
+@@ -2405,7 +2415,13 @@
      int nUnitGUID;
      if (SUNIT_GetInteractInfo(pPlayer, &nUnitType, &nUnitGUID))
      {
 -        if ((nButton >= 0x12 && nButton <= 0x14) || nButton == IBLIS_STASH_TAB_BUTTON || (nButton >= IBLIS_STASH_ADV_DEPOSIT && nButton <= IBLIS_STASH_ADV_STACK) || nButton == IBLIS_STASH_ADV_WITHDRAW
-+        if ((nButton >= 0x12 && nButton <= 0x14) || nButton == IBLIS_STASH_TAB_BUTTON || (nButton >= IBLIS_STASH_ADV_DEPOSIT && nButton <= IBLIS_STASH_QUICK_MOVE) || nButton == IBLIS_STASH_ADV_WITHDRAW
++        if (nButton == IBLIS_STASH_CUBE_MOVE && nUnitType == UNIT_ITEM)
++        {
++            IBLIS_StashCubeMove(pGame, pPlayer, nGold, 1);   // the cube itself is open
++            return 0;
++        }
++
++        if ((nButton >= 0x12 && nButton <= 0x14) || nButton == IBLIS_STASH_TAB_BUTTON || (nButton >= IBLIS_STASH_ADV_DEPOSIT && nButton <= IBLIS_STASH_CUBE_MOVE) || nButton == IBLIS_STASH_ADV_WITHDRAW
              || nButton == IBLIS_STASH_ADV_TRANSMUTE)   // Iblis Engine: the stash's tabs (0113), slots (0210) and cube (0211)
          {
              if (nUnitType != 2)

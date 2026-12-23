@@ -1,0 +1,29 @@
+Notice for the graphics screen: effects, shaders and fonts
+
+D2GL (https://github.com/bayaraa/d2gl), Copyright (C) 2023 Bayaraa, GNU General Public License version 3 or later.
+The idea of the Ctrl+O screen and its set of effects, and the FXAA and sharpening passes in
+engine/platform/Effects.cpp, follow D2GL's. FXAA is Timothy Lottes' (NVIDIA); the sharpening is LumaSharpen by
+Christian Cann Schuldt Jensen (CeeJay.dk). D2GL's fonts and art are not included.
+
+The Shaders folder holds presets copied unchanged from RetroArch's slang shaders
+(https://github.com/libretro/slang-shaders). Each file names its author and licence where the author gave one:
+  crt-easymode           EasyMode, GPL
+  crt-geom               cgwg, Themaister, DOLLS, GPL version 2 or later
+  crt-lottes             Timothy Lottes, public domain
+  fsr                    Advanced Micro Devices, MIT
+  hq4x                   Maxim Stepin, Cameron Zemek, Jules Blok, LGPL version 2.1 or later
+  omniscale              Lior Halphon, MIT
+  sabr                   Joshua Street, GPL version 2 or later
+  scalefx                Sp00kyFox, MIT
+  super-xbr, xbr-lv2     Hyllian, MIT; guest(r), GPL version 2 or later (deblur-fast)
+  xbrz-freescale         Hyllian, MIT; Zenju, GPL version 3
+  bicubic, lanczos3-fast Team XBMC, GPL version 2 or later; Hyllian, MIT
+  jinc2-sharper          Hyllian, GPL version 2 or later
+  pixel_aa               fishku, CC0
+  sharp-bilinear         Themaister, public domain
+
+Fonts\heading.ttf is Cinzel Bold (https://github.com/NDISCOVER/Cinzel) and Fonts\text.ttf is MedievalSharp by wmk69,
+both under the SIL Open Font License 1.1: Fonts\heading-OFL.txt and Fonts\text-OFL.txt.
+
+engine/platform/stb_truetype.h is Sean Barrett's (https://github.com/nothings/stb), MIT or public domain, as it says
+at its end.

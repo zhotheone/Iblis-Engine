@@ -152,7 +152,7 @@
      D2RectStrc tRect;
 --- a/Source/D2Client/UI/inv.cpp
 +++ b/Source/D2Client/UI/inv.cpp
-@@ -11879,3 +11879,142 @@
+@@ -11928,3 +11928,142 @@
      }
      return nCount;
  }
@@ -1108,97 +1108,6 @@
              return;
          }
      }
---- a/Source/D2Client/Unknown_004A6460.cpp
-+++ b/Source/D2Client/Unknown_004A6460.cpp
-@@ -5097,3 +5097,88 @@
-         SMsgBreakHandlerChain(pMsg);
-     }
- }
-+
-+// Iblis Engine: the character for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452), the values as
-+// TEXT_DrawCharStats works them out
-+extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
-+extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
-+
-+static int IBLIS_TouchResist(D2UnitStrc* pUnit, int nStat, int nMaxStat, int* pMax)
-+{
-+    int nValue = STATLIST_UnitGetStatValue(pUnit, nStat, 0);
-+    if (!IBLIS_ResistPenaltyFor(pUnit))
-+        ;
-+    else if (GAME_IsExpansion())
-+        nValue += DATATBLS_GetDifficultyLevelsTxtRecord(GAME_GetDifficulty())->dwResistPenalty;
-+    else if (GAME_GetDifficulty())
-+        nValue -= GAME_GetDifficulty() == 1 ? 20 : 50;
-+    *pMax = D2_MIN(STATLIST_UnitGetStatValue(pUnit, nMaxStat, 0) + 75, 95);
-+    return D2_MIN(D2_MAX(nValue, -100), *pMax);
-+}
-+
-+extern "C" void __cdecl TEXT_IblisTouchStats()
-+{
-+    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
-+    if (!pPlayer)
-+        return;
-+    const int nClass = pPlayer->dwClassId;
-+    const int nLevel = STATLIST_GetUnitBaseStat(pPlayer, STAT_LEVEL, 0);
-+    IBLIS_TouchUiInt("char.class", 0, nClass);
-+    IBLIS_TouchUiInt("char.level", 0, nLevel);
-+    IBLIS_TouchUiInt("char.difficulty", 0, GAME_GetDifficulty());
-+    if (D2CharStatsTxt* pTxt = sub_CharStatsTxtRecord(nClass))
-+        IBLIS_TouchUiText("char.classname", 0, pTxt->wszClassName);
-+    Unicode wszName[64];
-+    win2Unicode(wszName, ROSTER_GetUnitName(pPlayer), 63);
-+    IBLIS_TouchUiText("char.name", 0, wszName);
-+    IBLIS_TouchUiInt("char.life", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_HITPOINTS, 0) >> 8);
-+    IBLIS_TouchUiInt("char.life", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXHP, 0) >> 8);
-+    static const int kStats[4] = { 0, 2, 3, 1 }, kResists[4][2] = { { 39, 40 }, { 43, 44 }, { 41, 42 }, { 45, 46 } };
-+    D2UnitStrc* pShown = GAME_GetUIVarState(0x24) ? INV_GetMercUnit() : pPlayer;
-+    if (pShown && pShown != pPlayer)
-+    {
-+        IBLIS_TouchUiInt("merc.level", 0, STATLIST_UnitGetStatValue(pShown, STAT_LEVEL, 0));
-+        IBLIS_TouchUiInt("merc.life", 0, STATLIST_GetMaxLifeFromUnit(pShown) >> 8);
-+        IBLIS_TouchUiInt("merc.defense", 0, UNITS_GetDefense(pShown));
-+    }
-+    if (pShown && (GAME_GetUIVarState(1) || GAME_GetUIVarState(2) || GAME_GetUIVarState(0x24)))
-+        for (int i = 0; i < 4; ++i)
-+        {
-+            IBLIS_TouchUiInt("char.stat", i, STATLIST_UnitGetStatValue(pShown, kStats[i], 0));
-+            IBLIS_TouchUiInt("char.base", i, STATLIST_GetUnitBaseStat(pShown, kStats[i], 0));
-+            int nMax;
-+            IBLIS_TouchUiInt("char.resist", i, IBLIS_TouchResist(pShown, kResists[i][0], kResists[i][1], &nMax));
-+            IBLIS_TouchUiInt("char.resistmax", i, nMax);
-+        }
-+    IBLIS_TouchUiInt("char.exp", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_EXPERIENCE, 0));
-+    if (nLevel < DATATBLS_GetMaxLevel(nClass))
-+        IBLIS_TouchUiInt("char.exp", 1, DATATBLS_GetLevelThreshold(nClass, nLevel));
-+    IBLIS_TouchUiInt("char.exp", 2, nLevel > 1 ? DATATBLS_GetLevelThreshold(nClass, nLevel - 1) : 0);
-+    if (!GAME_GetUIVarState(2))
-+        return;
-+    IBLIS_TouchUiInt("char.points", 0, STATLIST_GetUnitBaseStat(pPlayer, STAT_STATPTS, 0));
-+    for (int i = 0; i < 4; ++i)
-+        for (int j = 0; j < 4; ++j)
-+            if (gaStatButtons[j].wCode == kStats[i])
-+            {
-+                IBLIS_TouchUiInt("char.plusx", i, gaStatButtons[j].nX + gnPanelOffsetX + 20);
-+                IBLIS_TouchUiInt("char.plusy", i, gaStatButtons[j].nY + gnPanelOffsetY + gnScreenHeight - 0x1E0 - 11);
-+            }
-+    SKILLDESC_RefreshSkills(pPlayer);
-+    for (int bLeft = 0; bLeft < 2; ++bLeft)
-+    {
-+        const int nRating = SKILLDESC_CallSkillDescFunc(pPlayer, bLeft);
-+        IBLIS_TouchUiInt("char.rating", bLeft, nRating);
-+        IBLIS_TouchUiInt("char.hit", bLeft, nRating ? TEXT_GetChanceToHit(nRating) : 0);
-+    }
-+    IBLIS_TouchUiInt("char.defense", 0, UNITS_GetDefense(pPlayer));
-+    IBLIS_TouchUiInt("char.behit", 0, MONSTER_GetPlayerDefensePercent());
-+    IBLIS_TouchUiInt("char.mana", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0) >> 8);
-+    IBLIS_TouchUiInt("char.mana", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXMANA, 0) >> 8);
-+    IBLIS_TouchUiInt("char.stamina", 0, STATLIST_UnitGetStatValue(pPlayer, STAT_STAMINA, 0) >> 8);
-+    IBLIS_TouchUiInt("char.stamina", 1, STATLIST_UnitGetStatValue(pPlayer, STAT_MAXSTAMINA, 0) >> 8);
-+    // hit recovery, run/walk, attack speed, cast rate, block rate, magic find, gold find, life and mana stolen
-+    static const int kMore[9] = { 99, 96, 93, 105, 102, 80, 79, 60, 62 };
-+    for (int i = 0; i < 9; ++i)
-+        IBLIS_TouchUiInt("char.more", i, STATLIST_UnitGetStatValue(pPlayer, kMore[i], 0));
-+}
 --- a/Source/D2Client/Unknown_004AA9C0.cpp
 +++ b/Source/D2Client/Unknown_004AA9C0.cpp
 @@ -1366,3 +1366,70 @@
@@ -1315,7 +1224,7 @@
                  i = 1;
 --- a/Source/D2Gfx/SRC/Window.cpp
 +++ b/Source/D2Gfx/SRC/Window.cpp
-@@ -2057,7 +2057,9 @@
+@@ -2060,7 +2060,9 @@
      va_list va;
  
      va_start(va, szFormat);

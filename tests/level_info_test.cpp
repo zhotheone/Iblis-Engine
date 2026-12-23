@@ -1,4 +1,4 @@
-// Link instead of entry.o. Run from a clean fixture with Profiles/Grail.txt listing holy-grail.
+// Link instead of entry.o. Run from a clean fixture with Profiles/Grail.txt listing d2resurrected.
 #include <cassert>
 #include <string>
 

@@ -1,5 +1,5 @@
 // Link with the Linux game objects instead of entry.o and run beside these fixtures:
-// Mods/holy-grail, Profiles/Valid.txt (holy-grail), Profiles/Broken.txt (holy-grail then missing).
+// Mods/d2resurrected, Profiles/Valid.txt (d2resurrected), Profiles/Broken.txt (d2resurrected then missing).
 // Run once each with the argument Absent, Broken and Valid. State loads once per process.
 #include <cassert>
 #include <string>
