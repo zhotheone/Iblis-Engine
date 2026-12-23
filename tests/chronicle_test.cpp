@@ -35,6 +35,7 @@ int IBLIS_ModAdvStashSlotCount();
 int IBLIS_ModMapCount();
 int IBLIS_ModMapOfItem(unsigned int);
 int IBLIS_ModMapLevel(int, int);
+int IBLIS_ModMapNoImmune(int nLevel);
 const char* IBLIS_ModMapBoss(int);
 const char* IBLIS_ModMapTreasure(int, int*);
 unsigned int IBLIS_ModMapAtlas(unsigned int, int);
@@ -112,6 +113,10 @@ static void Check()
     IBLIS_LootEdSelect(-1);
 
     f.DATATBLS_LoadAllTxts(0, 1, 0);
+    // Restless Crypt: magic (37); Forsaken Moor: cold (43), in every run; the Throne of Ash and a level of no map: none
+    assert(IBLIS_ModMapNoImmune(IBLIS_ModMapLevel(0, 0)) == 37 && IBLIS_ModMapNoImmune(IBLIS_ModMapLevel(7, 0)) == 43
+        && IBLIS_ModMapNoImmune(IBLIS_ModMapLevel(7, 3)) == 43 && !IBLIS_ModMapNoImmune(IBLIS_ModMapLevel(6, 0))
+        && !IBLIS_ModMapNoImmune(1) && !IBLIS_ModMapNoImmune(0));
     auto game = Level4Game(f, 0, 1, 4);
     assert(game);
     auto client = f.ClientAddToGame(game, 1, 0, "Replay", "", 0, 0, 0, 0);

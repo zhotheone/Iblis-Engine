@@ -387,13 +387,13 @@
      return 0;
  }
  
-+extern "C" int IBLIS_MapOpenOn(int nLevel);   // Iblis Engine: D2Game MONSTER/MonsterUnique.cpp (0454)
++extern "C" int IBLIS_ModMapNoImmune(int nLevel);   // Iblis Engine: engine/platform/Mods.cpp (0454)
 +
  // 0x004526C0
  static void UI_BuildImmunityText(D2UnitStrc* pUnit)
  {
 +    D2ActiveRoomStrc* pRoom = pUnit ? UNITS_GetRoom(pUnit) : 0;
-+    const int bMap = pRoom && IBLIS_MapOpenOn(DUNGEON_GetLevelIdFromRoom(pRoom));   // nothing in an open map is immune
++    const int nNoImmune = pRoom ? IBLIS_ModMapNoImmune(DUNGEON_GetLevelIdFromRoom(pRoom)) : 0;   // the server caps it
      if (pUnit && pUnit->dwClassId >= 0x2C0 && pUnit->dwClassId <= 0x2C5)
      {
          return;
@@ -402,7 +402,7 @@
      for (int n = 0; n < 6; n++)
      {
 -        if (STATLIST_UnitGetStatValue(pUnit, gaImmunityTexts[n].nStat, 0) >= 100)
-+        if (!bMap && STATLIST_UnitGetStatValue(pUnit, gaImmunityTexts[n].nStat, 0) >= 100)
++        if (gaImmunityTexts[n].nStat != nNoImmune && STATLIST_UnitGetStatValue(pUnit, gaImmunityTexts[n].nStat, 0) >= 100)
          {
              unsigned short wszItem[0x100];
              for (int i = 0; i < 0x100; i++)
@@ -650,7 +650,7 @@
      }
  }
  
-@@ -4301,3 +4305,300 @@
+@@ -4301,3 +4305,296 @@
      }
      return MONSTERUNIQUE_IblisSpawnHerald(pGame, pRoom, nX, nY, nClassId, MONSTERUNIQUE_IblisHeraldTier(pGame));
  }
@@ -723,11 +723,6 @@
 +    return gnIblisMapRuns;
 +}
 +
-+extern "C" int IBLIS_MapOpenOn(int nLevel)   // D2Client UI/ui.cpp
-+{
-+    return gnIblisMapRuns && MONSTERUNIQUE_IblisMapRun(0, nLevel);
-+}
-+
 +// What a level's open map takes off its players' resistances, 0 elsewhere (UNIT/SUnitDmg.cpp, and the client's sheets).
 +// shortcut: the client reads the host's own runs, so a player who joined over TCP/IP sees his sheet without it; send it
 +// with an event if maps are to be played that way.
@@ -744,20 +739,21 @@
 +    return pRun ? pRun->aStat[IBLIS_MAP_RARITY] + (pUnit->dwUnitType == UNIT_PLAYER ? IBLIS_ModMapAtlasBonus(pUnit->dwUnitId) : 0) : 0;
 +}
 +
-+// Nothing in an open map is immune: no monster there has a resistance over 75 of its own, whatever its kind or its unique
-+// mods give (called after each). The client leaves the immunities out of its name (D2Client UI/ui.cpp).
-+static void MONSTERUNIQUE_IblisMapCapResists(D2UnitStrc* pUnit)
++extern "C" int IBLIS_ModMapNoImmune(int nLevel);   // engine/platform/Mods.cpp
++
++// The element a map has no immunity to ("noImmune"): no monster there has over 75 of it, whatever its kind or its unique
++// mods give (called after each). The client leaves that immunity out of its name (D2Client UI/ui.cpp).
++static void MONSTERUNIQUE_IblisMapCapResist(D2UnitStrc* pUnit, const IblisMapRun* pRun)
 +{
-+    static const int aResists[6] = { 36, 37, 39, 41, 43, 45 };   // physical, magic, fire, lightning, cold, poison
-+    for (int i = 0; i < 6; ++i)
-+        if (STATLIST_GetUnitBaseStat(pUnit, aResists[i], 0) > 75)
-+            STATLIST_SetUnitStat(pUnit, aResists[i], 75, 0);
++    const int nStat = pRun ? IBLIS_ModMapNoImmune(pRun->nLevel) : 0;   // a new monster isn't in its room yet
++    if (nStat && STATLIST_GetUnitBaseStat(pUnit, nStat, 0) > 75)
++        STATLIST_SetUnitStat(pUnit, nStat, 75, 0);
 +}
 +
 +static void MONSTERUNIQUE_IblisMapUModDone(D2UnitStrc* pUnit)
 +{
-+    if (gnIblisMapRuns && pUnit && pUnit->dwUnitType == UNIT_MONSTER && MONSTERUNIQUE_IblisMapRunOf(pUnit->pGame, pUnit))
-+        MONSTERUNIQUE_IblisMapCapResists(pUnit);
++    if (gnIblisMapRuns && pUnit && pUnit->dwUnitType == UNIT_MONSTER)
++        MONSTERUNIQUE_IblisMapCapResist(pUnit, MONSTERUNIQUE_IblisMapRunOf(pUnit->pGame, pUnit));
 +}
 +
 +static int MONSTERUNIQUE_IblisMapUModFits(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUMod)
@@ -792,7 +788,7 @@
 +        if (pRun->abUMod[nUMod] && MONSTERUNIQUE_IblisMapUModFits(pGame, pMonster, nUMod))
 +            D2GAME_BOSSES_AssignUMod(pGame, pMonster, nUMod, 0);
 +    gbIblisMapAssigning = 0;
-+    MONSTERUNIQUE_IblisMapCapResists(pMonster);
++    MONSTERUNIQUE_IblisMapCapResist(pMonster, pRun);
 +}
 +
 +// A room about to be filled (Unknown_0054DAC0.cpp, D2GAME_PopulateRoom): the map's boss comes in its own, or, when it

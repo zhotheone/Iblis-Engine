@@ -306,7 +306,7 @@ struct Mod
     struct AdvStashSlot { char szCode[5]; int nTab, nX, nY, nWidth, nHeight; };
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
-    struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; };
+    struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; int nNoImmune; };
     std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0454)
     std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
     int aMapChance[4] = {};             // a unique's or minion's, a superunique's
@@ -1205,7 +1205,8 @@ void ReadManifest(Mod& tMod)
     if (const Json* pMaps = tManifest.Get("maps"))   // 0454
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"maps\" in manifest.json is {\"list\": [{\"item\": item code, "
-            "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name}, ...], \"treasureClass\": name, "
+            "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name, \"noImmune\": physical, magic, fire, lightning, cold or poison}, ...], "
+            "\"treasureClass\": name, "
             "\"chance\": [4 numbers, 0 to 10000], \"atlasBonus\": 0 to 100}, at most 32 maps.";
         const Json* pList = pMaps->eType == Json::Object ? pMaps->Get("list") : 0;
         if (!pList || pList->eType != Json::Array || pList->aItems.empty() || pList->aItems.size() > 32)
@@ -1221,6 +1222,15 @@ void ReadManifest(Mod& tMod)
             Mod::Map tMap = {};
             memcpy(tMap.szCode, pCode->sValue.c_str(), pCode->sValue.size());
             tMap.sBoss = pBoss->sValue;
+            if (const Json* pNoImmune = tItem.Get("noImmune"))
+            {
+                static const std::map<std::string, int> aResists = {{"physical", 36}, {"magic", 37}, {"fire", 39},
+                    {"lightning", 41}, {"cold", 43}, {"poison", 45}};   // the itemstatcost.txt stat
+                const auto it = aResists.find(pNoImmune->sValue);
+                if (pNoImmune->eType != Json::String || it == aResists.end())
+                    Fail(sBad);
+                tMap.nNoImmune = it->second;
+            }
             for (const Json& tLevel : pLevels->aItems)
             {
                 if (tLevel.eType != Json::String)
@@ -3645,6 +3655,17 @@ extern "C" int IBLIS_ModMapLevel(int nMap, int nRun)
     if (nLevel <= 0)
         Fail("The mod \"" + MapsMod()->sId + "\": \"maps\" names the level \"" + sLevel + "\", which levels.txt has no row for.");
     return nLevel;
+}
+
+// The resistance no monster on nLevel is immune by ("noImmune" of the map it belongs to), 0 without one.
+extern "C" int IBLIS_ModMapNoImmune(int nLevel)
+{
+    if (const Mod* pMod = nLevel > 0 ? MapsMod() : 0)
+        for (const Mod::Map& tMap : pMod->aMaps)
+            for (const std::string& sLevel : tMap.aLevels)
+                if (LevelIdByName(sLevel) == nLevel)
+                    return tMap.nNoImmune;
+    return 0;
 }
 
 extern "C" const char* IBLIS_ModMapBoss(int nMap)

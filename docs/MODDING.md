@@ -1385,7 +1385,8 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
 
 ```json
 "maps": { "treasureClass": "Maps 1", "chance": [15, 100, 60, 800], "atlasBonus": 5,
-          "list": [ { "item": "ma1", "levels": ["Map Restless Crypt 1", "Map Restless Crypt 2"], "boss": "Gravewarden Morvane" } ] }
+          "list": [ { "item": "ma1", "levels": ["Map Restless Crypt 1", "Map Restless Crypt 2"], "boss": "Gravewarden Morvane",
+                      "noImmune": "magic" } ] }
 ```
 
 - **The item** (`item`) is a misc.txt row with `pSpell` 16. Right-clicked in Hell, in its levels' act, it opens a red
@@ -1398,8 +1399,9 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
 - **Outdoor levels** (`DrlgType` 3, no row in `lvlmaze.txt` or `lvlprest.txt`) are laid out as one of 1.14d's own by
   `LevelType`: 2 as the Moo Moo Farm, 16 as the Canyon of the Magi, 27 as the Outer Steppes. Take the size and the
   `Sub...` columns from that level (39, 134, 104). Other level types have no outdoor layout for a mod's level.
-- **Resistances**: no monster in an open map has a resistance over 75 of its own, so none is immune, whatever its kind,
-  its unique mods or the map's rolls give it.
+- **An element without immunes** (a map's `"noImmune"`, optional): `physical`, `magic`, `fire`, `lightning`, `cold` or
+  `poison`. No monster in its levels has over 75 of that resistance, whatever its kind, its unique mods or the map's
+  rolls give it. The other resistances are as ever. Say it in the item's text: the engine doesn't.
 - **The boss** (`boss`) is a superuniques.txt row. It comes in the room farthest from the portal, or in another when
   that one has no place for it. The rooms made with the portal, where the players arrive, stay without monsters.
 - **What an item can roll**, by the itemstatcost.txt stats the mod adds: `map_density`, `map_life`, `map_damage` (percent
