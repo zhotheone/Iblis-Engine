@@ -311,6 +311,8 @@ struct Mod
     std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
     int aMapChance[4] = {};             // a unique's or minion's, a superunique's
     int nMapAtlas = 0;                  // its "atlasBonus": percent for each map whose boss the character has killed
+    std::string sMapEndless, sMapEndlessTreasure;   // its "endless": the "item" that goes on a depth at each boss, its boss's
+    int aMapPerDepth[4] = {};           // "treasureClass" from depth 1, and what a depth adds: "life", "damage", "resist", "drop"
     bool bShowLevelInfo = false;
     bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
@@ -1257,6 +1259,27 @@ void ReadManifest(Mod& tMod)
             if (pAtlas->eType != Json::Number || pAtlas->fValue < 0 || pAtlas->fValue > 100)
                 Fail(sBad);
             tMod.nMapAtlas = (int)pAtlas->fValue;
+        }
+        if (const Json* pEndless = pMaps->Get("endless"))
+        {
+            const std::string sBadEndless = "The mod \"" + tMod.sId + "\": \"maps\" \"endless\" in manifest.json is {\"item\": an item code of "
+                "its \"list\", \"treasureClass\": name, \"life\", \"damage\", \"resist\", \"drop\": 0 to 100 a depth}.";
+            const bool bObject = pEndless->eType == Json::Object;
+            const Json* pItem = bObject ? pEndless->Get("item") : 0;
+            const Json* pTreasure = bObject ? pEndless->Get("treasureClass") : 0;
+            if (!pItem || pItem->eType != Json::String || !pTreasure || pTreasure->eType != Json::String
+                || std::none_of(tMod.aMaps.begin(), tMod.aMaps.end(), [&](const Mod::Map& tMap) { return pItem->sValue == tMap.szCode; }))
+                Fail(sBadEndless);
+            tMod.sMapEndless = pItem->sValue;
+            tMod.sMapEndlessTreasure = pTreasure->sValue;
+            static const char* const aKeys[4] = {"life", "damage", "resist", "drop"};
+            for (int i = 0; i < 4; ++i)
+                if (const Json* pAdd = pEndless->Get(aKeys[i]))
+                {
+                    if (pAdd->eType != Json::Number || pAdd->fValue < 0 || pAdd->fValue > 100)
+                        Fail(sBadEndless);
+                    tMod.aMapPerDepth[i] = (int)pAdd->fValue;
+                }
         }
     }
     for (const char* szKey : {"showItemLevel", "showMaxSockets"})
@@ -3720,6 +3743,30 @@ extern "C" int IBLIS_ModMapAtlasBonus(unsigned int nPlayerId)
         for (unsigned int nBits = IBLIS_ModMapAtlas(nPlayerId, -1); nBits; nBits &= nBits - 1)
             n += pMod->nMapAtlas;
     return n;
+}
+
+// When nMap is the "endless" one: its boss's treasure class from depth 1, and in pnPerDepth[4] what each depth adds: the
+// monsters' life and damage percent, points off the players' resistances, percent of a further drop. 0 for other maps.
+extern "C" const char* IBLIS_ModMapEndless(int nMap, int* pnPerDepth)
+{
+    const Mod* pMod = MapsMod();
+    if (!pMod || nMap < 0 || nMap >= (int)pMod->aMaps.size() || pMod->sMapEndless != pMod->aMaps[nMap].szCode)
+        return 0;
+    memcpy(pnPerDepth, pMod->aMapPerDepth, sizeof(pMod->aMapPerDepth));
+    return pMod->sMapEndlessTreasure.c_str();
+}
+
+// The deepest depth whose boss the character has killed, nDepth kept as it when that is deeper (his state file's
+// Nightmare block, which maps, being Hell's, don't otherwise use).
+extern "C" int IBLIS_ModMapDeepest(unsigned int nPlayerId, int nDepth)
+{
+    const Mod* pMod = MapsMod();
+    int nDeepest = 0;
+    if (!pMod || IBLIS_StateRead(pMod->sId.c_str(), nPlayerId, 1, &nDeepest, sizeof(nDeepest)) != sizeof(nDeepest) || nDeepest < 0)
+        nDeepest = 0;
+    if (pMod && nDepth > nDeepest && IBLIS_StateWrite(pMod->sId.c_str(), nPlayerId, 1, &nDepth, sizeof(nDepth)))
+        nDeepest = nDepth;
+    return nDeepest;
 }
 
 // D2R's gem, material and rune stash tabs (engine/patches/0210): the first mod in the profile with a manifest

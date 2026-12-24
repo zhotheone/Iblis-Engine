@@ -7,22 +7,35 @@ Map Next 1			1						ma1	4	ma2	4	ma8	4	ma9	4	ma0	4	ma3	15	ma4	15
 Map Next 2			1						ma3	2	ma4	2	ma5	3	ma6	3												
 Map Next 3			1						ma5	5	ma6	5	ma7	1														
 Map Special ma1			1					32	Homunculus	3	Boneflame	3	Deaths's Web	3	Trang-Oul's Guise	3	Trang-Oul's Scales	3	Trang-Oul's Wing	3	Trang-Oul's Claws	3	Trang-Oul's Girth	3				
-Map Boss ma1			-6	800	800	972	1024	0	Map Special ma1	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 1	1												
+Map Keys ma1			1					7	pk1	1	tes	2																
+Map Boss ma1			-7	800	800	972	1024	0	Map Special ma1	1	Map Next 1	1	Map Keys ma1	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma2			1					32	The Oculus	3	Skin of the Vipermagi	3	Dracul's Grasp	3	Tal Rasha's Fire-Spun Cloth	3	Tal Rasha's Adjudication	3	Tal Rasha's Lidless Eye	3	Tal Rasha's Howling Wind	3	Tal Rasha's Horadric Crest	3				
-Map Boss ma2			-6	800	800	972	1024	0	Map Special ma2	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 1	1												
+Map Keys ma2			1					7	pk2	1	tes	2																
+Map Boss ma2			-7	800	800	972	1024	0	Map Special ma2	1	Map Next 1	1	Map Keys ma2	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma3			1					24	Harlequin Crest	3	Herald of Zakarum	3	Arachnid Mesh	3	Que-Hegan's Wisdon	3	Griswold's Valor	3	Griswold's Heart	3	Griswolds's Redemption	3	Griswold's Honor	3				
-Map Boss ma3			-6	800	800	972	1024	0	Map Special ma3	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 2	1												
+Map Keys ma3			1					10	pk2	3	ceh	5																
+Map Boss ma3			-7	800	800	972	1024	0	Map Special ma3	1	Map Next 2	1	Map Keys ma3	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma4			1					27	Stormshield	3	Hellslayer	3	Steelrend	3	Immortal King's Will	3	Immortal King's Soul Cage 	3	Immortal King's Detail	3	Immortal King's Forge	3	Immortal King's Pillar	3	Immortal King's Stone Crusher	3		
-Map Boss ma4			-6	800	800	972	1024	0	Map Special ma4	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 2	1												
+Map Keys ma4			1					10	pk1	3	bet	5																
+Map Boss ma4			-7	800	800	972	1024	0	Map Special ma4	1	Map Next 2	1	Map Keys ma4	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma5			1					20	Windforce	3	Fathom	3	Raven Frost	3	Nightwing's Veil	3	M'avina's True Sight	3	M'avina's Embrace	3	M'avina's Icy Clutch	3	M'avina's Tenet	3	M'avina's Caster	3		
-Map Boss ma5			-6	800	800	972	1024	0	Map Special ma5	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 3	1												
+Map Keys ma5			1					2	pk3	1	fed	1																
+Map Boss ma5			-7	800	800	972	1024	0	Map Special ma5	1	Map Next 3	1	Map Keys ma5	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma6			1					18	Mara's Kaleidoscope	3	Highlord's Wrath	3	Arreat's Face	3	Crown of Ages	3	Griffon's Eye	3	Verdugo's Hearty Cord	3	Sandstorm Trek	3	The Grandfather	3				
-Map Boss ma6			-6	800	800	972	1024	0	Map Special ma6	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 3	1												
+Map Keys ma6			1					2	pk3	1	fed	1																
+Map Boss ma6			-7	800	800	972	1024	0	Map Special ma6	1	Map Next 3	1	Map Keys ma6	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma7			1					0	Tyrael's Might	3	Crown of Ages	3	Griffon's Eye	3	Mang Song's Lesson	3	Templar's Might	3	Fathom	3	Arachnid Mesh	3	Deaths's Web	3	Andariel's Visage	3	Azurewrath	3
-Map Boss ma7			-9	800	800	972	1024	0	Map Special ma7	2	Act 5 (H) Uitem C	4	Act 5 (H) Good	3														
+Map Keys ma7			1					10	pk1	2	pk2	2	pk3	2	tes	1	ceh	1	bet	1	fed	1						
+Map Boss ma7			-10	800	800	972	1024	0	Map Special ma7	2	Map Keys ma7	1	Act 5 (H) Uitem C	4	Act 5 (H) Good	3												
+Map Depth Special			1					120	Tyrael's Might	3	Crown of Ages	3	Griffon's Eye	3	Mang Song's Lesson	3	Templar's Might	3	Fathom	3	Arachnid Mesh	3	Deaths's Web	3	Andariel's Visage	3	Azurewrath	3
+Map Depths			-5	800	800	972	1024	0	Map Depth Special	1	Map Keys ma7	1	Act 5 (H) Uitem C	2	Act 5 (H) Good	1												
+Map Next Depth			1					0	ma7	1																		
 Map Special ma8			1					32	Jalal's Mane	3	Ravenlore	3	Cerebus	3	Spiritkeeper	3	Aldur's Stony Gaze	3	Aldur's Deception	3	Aldur's Gauntlet	3	Aldur's Advance	3				
-Map Boss ma8			-6	800	800	972	1024	0	Map Special ma8	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 1	1												
+Map Keys ma8			1					7	pk1	1	tes	2																
+Map Boss ma8			-7	800	800	972	1024	0	Map Special ma8	1	Map Next 1	1	Map Keys ma8	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma9			1					32	Titan's Revenge	3	Thunderstroke	3	Shadowdancer	3	Bul Katho's Wedding Band	3	Natalya's Totem	3	Natalya's Mark	3	Natalya's Shadow	3	Natalya's Soul	3				
-Map Boss ma9			-6	800	800	972	1024	0	Map Special ma9	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 1	1												
+Map Keys ma9			1					7	pk2	1	tes	2																
+Map Boss ma9			-7	800	800	972	1024	0	Map Special ma9	1	Map Next 1	1	Map Keys ma9	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										
 Map Special ma0			1					32	Leviathan	3	Ormus' Robes	3	Nosferatu's Coil	3	Souldrain	3	Steelpillar	3	Stormlash	3	Naj's Light Plate	3	Naj's Puzzler	3				
-Map Boss ma0			-6	800	800	972	1024	0	Map Special ma0	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1	Map Next 1	1												
+Map Keys ma0			1					7	pk1	1	bet	2																
+Map Boss ma0			-7	800	800	972	1024	0	Map Special ma0	1	Map Next 1	1	Map Keys ma0	1	Act 5 (H) Uitem C	3	Act 5 (H) Good	1										

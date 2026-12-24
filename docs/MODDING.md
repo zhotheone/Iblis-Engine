@@ -1386,7 +1386,8 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
 ```json
 "maps": { "treasureClass": "Maps 1", "chance": [15, 100, 60, 800], "atlasBonus": 5,
           "list": [ { "item": "ma1", "levels": ["Map Restless Crypt 1", "Map Restless Crypt 2"], "boss": "Gravewarden Morvane",
-                      "noImmune": "magic" } ] }
+                      "noImmune": "magic" } ],
+          "endless": { "item": "ma7", "treasureClass": "Map Depths", "life": 15, "damage": 8, "resist": 2, "drop": 10 } }
 ```
 
 - **The item** (`item`) is a misc.txt row with `pSpell` 16. Right-clicked in Hell, in its levels' act, it opens a red
@@ -1412,6 +1413,18 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
   thousandths: normal, champion, unique and minion, superunique.
 - **The atlas**: the first time a character kills a map's boss, it is marked for good, and each mark adds `atlasBonus`
   percent to the chance of a map and to magic find in maps. It is kept in the mod's state file beside the save.
+- **An endless map** (`endless`, optional): one of the list's items goes on. Its boss always leaves the same map one
+  depth on, or at half the player's deepest when that is more, up to depth 1000.
+  - The depth is the item's stat `map_depth` (itemstatcost.txt, 10 save bits), given by the property `map-depth`
+    (properties.txt). The item itself comes from the treasure class `Map Next Depth`. The mod names all three.
+  - Each depth adds `life` and `damage` percent to the monsters, takes `resist` points more off the players'
+    resistances (100 at most with the item's own) and adds `drop` percent to `map_quantity` (500 at most). Over 100,
+    that is a further drop for each full hundred.
+  - The boss has one more unique mod every 5 depths, 3 at most, and no resistance over 75. Life stops growing at about
+    two million.
+  - From depth 1 the boss drops from `treasureClass` in place of its own.
+  - The deepest depth whose boss the character has killed is in the mod's state file, and the item's text says it
+    (strings `MapDeepestDepth`, and `MapDeepest` over the player's head). A `usetype` cube output keeps the depth.
 - **The Maps tab**: with `sharedStashPages` too, the stash has one more shared page, for maps alone, as its last tab
   (string `maps`, `MapsStashOnlyMaps`). It is the shared file's page after the others, so an older file's pages stay
   as they are.

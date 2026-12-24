@@ -20,3 +20,4 @@ map-umod25	1	1	map_umod25
 map-umod27	1	1	map_umod27
 map-umod28	1	1	map_umod28
 corrupted	1	1	item_corrupted
+map-depth	1	1	map_depth

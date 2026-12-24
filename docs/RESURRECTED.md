@@ -49,6 +49,21 @@ the mod points at code that isn't there.
 | R5 | Conveniences: the gem/rune/material tab, the advanced stats screen, item level and socket display, the loot filter, the Chronicle | engine code; done: the shared stash, auto gold, item level and socket display (0209), the gem, material and rune tabs (0210, 0211), the Advanced Stats page (0212, 0213), the loot filter and its screen (0214, 0217), the Chronicle's record and screen (0215, 0216) |
 | R6 | Strings and art for all of the above (D2R's legacy-mode item art and its text) | built on the owner's PC (below): every item, missile and overlay picture the tables name, the sounds (the Worldstone Shard's extracted), the strings (2026-12-10) |
 
+## Heralds, Terror Zone treasure and shard drops
+
+They are part of `d2resurrected`, but their rows are Blizzard's, so the copy in this repo (`Mods/d2resurrected`, written
+by hand) doesn't have them. `tools/d2r_endgame.py` builds the full `d2resurrected` outside the repo: that copy joined
+with the rows out of what `resurrected_tables.py` makes (its usage is at its top). Install the built one, and build it
+again after a change to `Mods/d2resurrected`: copying the repo's over it takes these systems away.
+
+- **Heralds:** in Hell, by D2R's chances, with their own treasure and the Sunder Charms.
+- **Terror Zone treasure:** each monster's, champion's, unique's and superunique's, where D2R gives one.
+- **Shards:** in Hell, outside the terrorized area, in a game whose quest record has Eve of Destruction done.
+- **Sunder Charms:** d2resurrected's six take D2R's numbers, and the cube upgrades each to its crafted form.
+- **Left out:** D2R's other changed treasure rows, the Colossal statues, the Herald spawner's D2R effect and sound, and
+  Bone Break's physical pierce on its crafted form: the engine reads that from stat 366, which is d2resurrected's
+  `item_corrupted`.
+
 ## D2R's gaps (docs/D2R_GAPS.md, 2026-12-10)
 
 The owner asked for everything in docs/D2R_GAPS.md to be ported, in its order (2026-12-10). Each step's state is kept
@@ -707,6 +722,17 @@ The owner asked for a longer endgame with Diablo II's own items for loot. The en
 | Shattered Keep | V | 3 | 91 | Keeper of the Last Seal | cold |
 | Throne of Ash | V | last | 95 | Izual Reborn | none named; the boss alone |
 
+- **Keys and essences** (2.2): each map's boss can drop a Pandemonium key and an act boss's essence, one or the other.
+  Key and essence in a hundred kills, alone in the game: tier 1, 10 and 20; tier 2, 17 and 28; tier 3, 25 and 25; the
+  Throne of Ash, 30 and 20. Act I maps give the Key of Terror and the Twisted Essence, act II the Key of Hate and the
+  Twisted, the Durance of Spite the Key of Hate and the Charged, act IV the Key of Terror and the Burning, act V the Key
+  of Destruction and the Festering; the Throne any of them. A kill drops six items at most, so when everything comes the
+  plain item is the one left out.
+- **Endless depths** (2.2): the Throne of Ash's boss always leaves the same map, one depth on, or at half the character's
+  deepest when that is more. A depth is 15% more life, 8% more damage, 2 off your resistances and 10% of a further drop;
+  every fifth, to the fifteenth, gives the boss another unique mod. The first Throne (4 tier 3 maps) keeps its two sure
+  uniques; from depth 1 one of the same uniques comes in about one roll in five (`Map Depths`). A Throne lost is used up. Four
+  open in a game.
 - Tier 3 and the Throne of Ash let no town portal open. Each boss has a treasure class of its own (`Map Boss ...`) with
   some of the game's uniques and set items likelier.
 - **Cube**: a magic map and Io, or a rare map and 3 perfect gems, a new rare map; 3 maps of a tier, one of the next;
@@ -728,3 +754,5 @@ The owner asked for a longer endgame with Diablo II's own items for loot. The en
   River of Cinders 1. With 1,197 life and 8 more levels in her cold skills: Durance 5, River 4, Frozen Abyss 13, Shattered Keep 1,
   Throne of Ash 6. One run each, so a few deaths either way mean nothing. All this was before `noImmune` and the
   three open maps.
+  With 2.2's depths, one run each and 1,197 life: she beat the first Throne with one death, and at depths 5, 10 and 20
+  she lost (the boss's cold resistance could then reach 80; it stops at 75 since).

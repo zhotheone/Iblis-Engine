@@ -16,3 +16,4 @@ map_umod18	1	1	1024	1	0	66	3	0	ModMapUMod18	ModMapUMod18
 map_umod25	1	1	1024	1	0	65	3	0	ModMapUMod25	ModMapUMod25
 map_umod27	1	1	1024	1	0	64	3	0	ModMapUMod27	ModMapUMod27
 map_umod28	1	1	1024	1	0	63	3	0	ModMapUMod28	ModMapUMod28
+map_depth	1	10	1024	10	0	81	3	2	ModMapDepth	ModMapDepth

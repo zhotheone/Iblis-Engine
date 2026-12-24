@@ -1,7 +1,7 @@
 {
   "id": "d2resurrected",
   "name": "D2:R (Resurrection)",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "engine": ">=0.1 <0.2",
   "kind": "gameplay",
   "author": "Iblis Engine",
@@ -21,6 +21,7 @@
     "treasureClass": "Maps 1",
     "chance": [15, 100, 60, 800],
     "atlasBonus": 5,
+    "endless": { "item": "ma7", "treasureClass": "Map Depths", "life": 15, "damage": 8, "resist": 2, "drop": 10 },
     "list": [
       {"item": "ma1", "levels": ["Map Restless Crypt 1", "Map Restless Crypt 2", "Map Restless Crypt 3", "Map Restless Crypt 4"], "boss": "Gravewarden Morvane", "noImmune": "magic"},
       {"item": "ma2", "levels": ["Map Drowned Tomb 1", "Map Drowned Tomb 2", "Map Drowned Tomb 3", "Map Drowned Tomb 4"], "boss": "Nahkaret the Blood Vizier", "noImmune": "poison"},
@@ -28,7 +29,7 @@
       {"item": "ma4", "levels": ["Map River of Cinders 1", "Map River of Cinders 2", "Map River of Cinders 3", "Map River of Cinders 4"], "boss": "Brazen Tyrant", "noImmune": "physical"},
       {"item": "ma5", "levels": ["Map Frozen Abyss 1", "Map Frozen Abyss 2", "Map Frozen Abyss 3", "Map Frozen Abyss 4"], "boss": "Glacierheart", "noImmune": "fire"},
       {"item": "ma6", "levels": ["Map Shattered Keep 1", "Map Shattered Keep 2", "Map Shattered Keep 3", "Map Shattered Keep 4"], "boss": "Keeper of the Last Seal", "noImmune": "cold"},
-      {"item": "ma7", "levels": ["Map Throne of Ash 1", "Map Throne of Ash 2"], "boss": "Izual Reborn"},
+      {"item": "ma7", "levels": ["Map Throne of Ash 1", "Map Throne of Ash 2", "Map Throne of Ash 3", "Map Throne of Ash 4"], "boss": "Izual Reborn"},
       {"item": "ma8", "levels": ["Map Forsaken Moor 1", "Map Forsaken Moor 2", "Map Forsaken Moor 3", "Map Forsaken Moor 4"], "boss": "Gorehoof the Untamed", "noImmune": "cold"},
       {"item": "ma9", "levels": ["Map Sunscorched Canyon 1", "Map Sunscorched Canyon 2", "Map Sunscorched Canyon 3", "Map Sunscorched Canyon 4"], "boss": "Sekhara the Dune Queen", "noImmune": "fire"},
       {"item": "ma0", "levels": ["Map Desolate Steppes 1", "Map Desolate Steppes 2", "Map Desolate Steppes 3", "Map Desolate Steppes 4"], "boss": "Varoth the Forsworn", "noImmune": "lightning"}

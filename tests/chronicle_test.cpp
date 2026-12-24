@@ -40,6 +40,8 @@ const char* IBLIS_ModMapBoss(int);
 const char* IBLIS_ModMapTreasure(int, int*);
 unsigned int IBLIS_ModMapAtlas(unsigned int, int);
 int IBLIS_ModMapAtlasBonus(unsigned int);
+const char* IBLIS_ModMapEndless(int, int*);
+int IBLIS_ModMapDeepest(unsigned int, int);
 void IBLIS_ModStartCharacterState(unsigned int);
 int IBLIS_ModShowItemInfo(int);
 int IBLIS_ModEvent(const char*);
@@ -74,6 +76,12 @@ static void Check()
     IBLIS_ModStartCharacterState(1);
     assert(!IBLIS_ModMapAtlasBonus(1) && IBLIS_ModMapAtlas(1, 2) == 4 && IBLIS_ModMapAtlas(1, 2) == 4);
     assert(IBLIS_ModMapAtlas(1, 6) == 68 && IBLIS_ModMapAtlasBonus(1) == 10);
+    // the endless map, and the deepest of its depths: only a deeper one is kept, and the atlas stays as it was
+    int perDepth[4] = {};
+    assert(!IBLIS_ModMapEndless(5, perDepth) && !IBLIS_ModMapEndless(10, perDepth) && !strcmp(IBLIS_ModMapEndless(6, perDepth), "Map Depths"));
+    assert(perDepth[0] == 15 && perDepth[1] == 8 && perDepth[2] == 2 && perDepth[3] == 10);
+    assert(!IBLIS_ModMapDeepest(1, 0) && IBLIS_ModMapDeepest(1, 12) == 12 && IBLIS_ModMapDeepest(1, 5) == 12 && IBLIS_ModMapDeepest(1, 0) == 12);
+    assert(IBLIS_ModMapAtlas(1, -1) == 68);
     assert(IBLIS_LootEdProfileCount() == 2);
     IblisLootStyle style;
     IblisLootItem axe = {' xah', ' exa', 2};
