@@ -303,7 +303,8 @@ and equips it with a copy of a sword of the caster's: the first in his inventory
 wield himself, identified, not worn out and not flying already.
 
 - **The sword stays in the inventory.** The copy is the pet's and goes with it, so nothing can lose the sword or make two
-  of it. What is in its sockets is not copied.
+  of it. What is in its sockets, and its runeword, count only with
+  the stat `item_runebound` (below).
 - **It comes home** (the pet is unsummoned) when the sword is taken up, equipped, dropped or stored, or is worn out: each
   second hit of the pet's takes one of the sword's durability, and at none the sword is broken until it is repaired. A sword
   with no durability never wears. With `petmax` out already, a cast brings home the one that has flown longest and sends
@@ -327,6 +328,22 @@ For the swords of do 179 above (engine/patches/0460-steered-swords.patch; Iblis:
   fights on. With none flying, the row's own `summon` is called as do 179 calls it, where he points, for one cut, and then goes.
 
 A sword steered like this stands in no one's way.
+
+### Sockets and runewords on a flying sword, and lightning between them
+
+For the swords of do 179 above (engine/patches/0461-runebound-spark.patch; Iblis: Scions' Runebound Blades and Spark Chain):
+
+- **Sockets and runewords.** Without the itemstatcost.txt stat `item_runebound` on their owner, a sword flies without the bonuses of
+  its runeword and of what is in its sockets. With it, each of those bonuses counts at that percent (100 at most) and is never
+  scaled to nothing, but an aura or a charged skill never counts. It is read as the sword is sent. The sword in the inventory
+  is not changed. A sword with more in its sockets than its kind can hold flies without them.
+- **Lightning between them.** Server do function 181, as the `srvactivefunc` of a skill whose do function gives its caster an
+  `aurastate` (do 124): every `Param4` frames (25 without one) an arc from each flying sword to each other one, no longer than
+  40 sub-tiles; with one sword out, between it and him; with none, from him to the nearest enemy within `aurarangecalc`. An
+  arc does the skill's elemental damage to each enemy within about 2 sub-tiles of it, 48 at most, and never misses. `srvmissilea` is its picture.
+- **The picture.** Missile client do function 80, for a missile of no picture that is sent from one place to another: at
+  once it lays `CltSubMissile1` all the way between them, one every `CltParam1` pixels of screen (16 without one), and
+  `CltSubMissile2` at each end. Up and down the screen, where the pieces overlap, they lie further apart.
 
 ### A blow that rallies his pets
 

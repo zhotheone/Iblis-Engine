@@ -1,0 +1,270 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 20:25:14.207836845 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 21:01:22.727888546 -0800
+@@ -8774,3 +8774,55 @@
+     MISSILE_CltDoCommon(pMissile);
+ }
+ static const int gbIblisCltDo79 = ((gpfnCltDoFuncs[79] = &MISSILE_CltDo79_Storm), 1);
++
++// Iblis Engine: an arc of lightning, missile client do 80 (engine/patches/0461; Iblis: Scions' Spark Chain): in its first frame
++// it lays its CltSubMissile1 all the way from where it is to where it is sent, a piece every CltParam1 pixels of screen
++// (16 without one; further apart up and down, where the pieces overlap), and its CltSubMissile2 at each end
++static void __fastcall MISSILE_CltDo80_Arc(D2UnitStrc* pMissile)
++{
++    D2MissilesTxt* pTxt = pMissile ? IBLIS_WaveTxt(pMissile->dwClassId) : 0;
++    D2UnitStrc* pOwner = pMissile ? CUNIT_GetOwnerUnit(pMissile) : 0;
++    if (pTxt && pOwner && pMissile->pDynamicPath && !(IBLIS_WaveGet(pMissile) & 1))
++    {
++        IBLIS_WaveSet(pMissile, IBLIS_WaveGet(pMissile) | 1);
++        const int nX = GetUnitXPosition_Inline(pMissile), nY = GetUnitYPosition_Inline(pMissile);
++        const int nToX = D2COMMON_10175_PathGetFirstPointX(pMissile->pDynamicPath), nToY = D2COMMON_10176_PathGetFirstPointY(pMissile->pDynamicPath);
++        const int nDX = nToX - nX, nDY = nToY - nY, nWide = (nDX > nDY ? nDX - nDY : nDY - nDX) * 16, nHigh = (nDX + nDY < 0 ? -nDX - nDY : nDX + nDY) * 4;
++        const int nLong = (nWide > nHigh ? nWide : nHigh) / (pTxt->dwCltParam[0] > 0 ? pTxt->dwCltParam[0] : 16);
++        if (nToX && nToY && nLong <= 100)
++        {
++            D2MissileStrc tParams;
++            for (int n = 0; n <= nLong; ++n)
++            {
++                memset(&tParams, 0, sizeof(tParams));
++                tParams.dwFlags = 0x40000021;
++                tParams.pOwner = pOwner;
++                tParams.pOrigin = pMissile;
++                tParams.nMissile = pTxt->wCltSubMissile[0];
++                tParams.nX = nX + (nLong ? nDX * n / nLong : 0);
++                tParams.nY = nY + (nLong ? (2 * nDY * n + (nDY < 0 ? -nLong : nLong)) / (2 * nLong) : 0);   // rounded, not cut: between two sub-tiles only one of the two steps
++                tParams.nTargetX = tParams.nX + nDX;
++                tParams.nTargetY = tParams.nY + nDY;
++                tParams.nSkillLevel = 1;
++                if (tParams.nMissile >= 0 && nLong)
++                    MISSILE_CreateClientMissile(&tParams);
++            }
++            for (int n = 0; n < 2 && pTxt->wCltSubMissile[1] >= 0; ++n)
++            {
++                memset(&tParams, 0, sizeof(tParams));
++                tParams.dwFlags = 0x40000021;
++                tParams.pOwner = pOwner;
++                tParams.pOrigin = pMissile;
++                tParams.nMissile = pTxt->wCltSubMissile[1];
++                tParams.nX = n ? nToX : nX;
++                tParams.nY = n ? nToY : nY;
++                tParams.nTargetX = tParams.nX;
++                tParams.nTargetY = tParams.nY;
++                tParams.nSkillLevel = 1;
++                MISSILE_CreateClientMissile(&tParams);
++            }
++        }
++    }
++    MISSILE_CltDoCommon(pMissile);
++}
++static const int gbIblisCltDo80 = ((gpfnCltDoFuncs[80] = &MISSILE_CltDo80_Arc), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 20:25:14.204468755 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 21:01:22.715888546 -0800
+@@ -1700,6 +1700,59 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0461): what is in a flying sword's sockets, and its runeword, work only for an owner with a
++// mod's itemstatcost.txt stat `item_runebound` (Iblis: Scions' Runebound Blades), at that percent. Auras never do, nor do
++// charges; lengths and counts, which aren't strengths, stay whole. The copy's lists are changed before it is equipped.
++static void IBLIS_BladeScaleList(D2StatListStrc* pList, int nPercent)
++{
++    D2StatStrc aStat[64];
++    int nStats = 0;
++    for (int i = 0; i < pList->Stats.nStatCount && nStats < 64; ++i)
++        aStat[nStats++] = pList->Stats.pStat[i];
++    for (int i = 0; i < nStats; ++i)
++    {
++        int nValue = aStat[i].nValue;
++        switch (aStat[i].nStat)
++        {
++        case 56: case 59: case 66: case 101: case 315: case 326:   // cold, poison, stun and burning lengths, poison counts
++            continue;
++        case 151: case 204:   // item_aura, item_charged_skill
++            nValue = 0;
++            break;
++        default:
++            nValue = (int)((__int64)nValue * nPercent / 100);
++            if (!nValue && aStat[i].nValue)
++                nValue = aStat[i].nValue > 0 ? 1 : -1;
++        }
++        if (nValue != aStat[i].nValue)
++            STATLIST_SetStatValue(pList, aStat[i].nStat, nValue, aStat[i].nLayer);
++    }
++}
++
++static void IBLIS_BladeRunebound(D2GameStrc* pGame, D2UnitStrc* pCopy, int nPercent)
++{
++    if (nPercent <= 0)
++    {
++        ITEMS_DestroyRunewordStatList(pGame, pCopy);
++        return;
++    }
++    if (ITEMS_GetItemFlags(pCopy) & 0x4000000)   // a runeword
++        if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitStateOrFlag(pCopy, STATE_RUNEWORD, 0x40))
++            if (pList->dwStateNo == STATE_RUNEWORD)
++                IBLIS_BladeScaleList(pList, nPercent);
++    if (!pCopy->pInventory)
++        return;
++    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pCopy->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
++    {
++        D2UnitStrc* pFiller = INVENTORY_UnitIsItem(pNode);
++        if (!pFiller || !pFiller->pStatListEx)
++            continue;
++        for (D2StatListStrc* pList = pFiller->pStatListEx->pMyLastList; pList; pList = pList->pPrevLink)
++            if ((pList->dwFlags & 0x40) && !(pList->dwFlags & 0x80000000))
++                IBLIS_BladeScaleList(pList, nPercent);
++    }
++}
++
+ int __fastcall SKILLS_IblisSrvDo179_FlyingSword(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -1740,14 +1793,21 @@
+     D2GAME_SKILLS_SetSummonBaseStats(pGame, pUnit, pPet, 0, nSkillLevel);
+     D2GAME_SetSummonPassiveStats(pGame, pUnit, pPet, nSkillId, nSkillLevel, SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel));
+     const int nPercent = 100 + STATLIST_UnitGetStatValue(pPet, STAT_DAMAGEPERCENT, 0);   // the skill's, before the copy's own
+-    // the copy, without what is in its sockets; ITEMS_Duplicate marks its original as one to be thrown away, which it isn't
++    static int nRuneboundStat = -2;
++    if (nRuneboundStat == -2)
++        nRuneboundStat = IBLIS_StatIdByName("item_runebound");
++    const int nRunebound = nRuneboundStat >= 0 ? STATLIST_UnitGetStatValue(pUnit, nRuneboundStat, 0) : 0;   // (0461)
++    // more in its sockets than its kind holds (a mod's or an editor's sword) can't be copied: ITEMS_Duplicate ends the game
++    const int bSockets = nRunebound > 0 && pSword->pInventory && INVENTORY_GetItemCount(pSword->pInventory) <= (unsigned int)ITEMS_GetMaxSockets(pSword);
++    // the copy, without what is in its sockets unless he has that stat; ITEMS_Duplicate marks its original as one to be thrown away, which it isn't
+     const int nMark = ITEMS_GetItemFlags(pSword) & 0x8000000;
+-    D2UnitStrc* pCopy = pPet->pInventory ? ITEMS_Duplicate(pGame, pSword, pPet, 0) : 0;
++    D2UnitStrc* pCopy = pPet->pInventory ? ITEMS_Duplicate(pGame, pSword, pPet, bSockets) : 0;
+     if (!nMark)
+         ITEMS_SetItemFlag(pSword, 0x8000000, 0);
+     if (pCopy)
+     {
+         UNITS_ChangeAnimMode(pCopy, 4);
++        IBLIS_BladeRunebound(pGame, pCopy, nRunebound);
+         if (!ITEMMODE_EquipCursorItem(pGame, pPet, pCopy->dwUnitId, 4, 1, 0))   // its right hand
+             SUNIT_RemoveUnit(pGame, pCopy);
+     }
+@@ -2019,3 +2079,123 @@
+         }
+     }
+ }
++
++// Iblis Engine (engine/patches/0461): lightning between his flying swords, server do 181 (Iblis: Scions' Spark Chain). The
++// run of a state that server do 124 gives (its states.txt srvactivefunc): every Param4 frames an arc strikes between each
++// two of the caster's flying swords; with one, between it and him; with none, between him and the nearest enemy
++// within the skill's aurarangecalc. Each arc does the skill's elemental damage once to each enemy within 2 sub-tiles of it.
++// Its picture is the skill's srvmissilea, sent to the clients from the one end to the other (client do 80).
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++static void IBLIS_SparkArc(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt, int nSkillId, int nSkillLevel, int nX1, int nY1, int nX2, int nY2)
++{
++    const int nDX = nX2 - nX1, nDY = nY2 - nY1;
++    const int nLong2 = nDX * nDX + nDY * nDY;
++    if (nLong2 > 40 * 40)
++        return;   // out of each other's sight
++    int nReach = 3;
++    while ((nReach - 3) * (nReach - 3) * 4 < nLong2)
++        ++nReach;   // half its length and a bit, from its middle
++    int anType[48], anHit[48];
++    int nHit = 0, nPrev = -1;
++    for (int i = 0; i < 128 && nHit < 48; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, (nX1 + nX2) / 2, (nY1 + nY2) / 2, nReach, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)   // round again
++            break;
++        nPrev = pTarget->dwUnitId;
++        const int nPX = CLIENTS_GetUnitX(pTarget) - nX1, nPY = CLIENTS_GetUnitY(pTarget) - nY1;
++        int nAlong = nPX * nDX + nPY * nDY;
++        nAlong = nAlong < 0 ? 0 : nAlong > nLong2 ? nLong2 : nAlong;
++        const int nQX = nPX - (nLong2 ? nDX * nAlong / nLong2 : 0), nQY = nPY - (nLong2 ? nDY * nAlong / nLong2 : 0);
++        if (nQX * nQX + nQY * nQY > 5)
++            continue;
++        anType[nHit] = pTarget->dwUnitType;
++        anHit[nHit++] = nPrev;
++    }
++    for (int i = 0; i < nHit; ++i)
++    {
++        D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, anType[i], anHit[i]);
++        if (!pTarget || SUNIT_IsDead(pTarget))
++            continue;
++        D2DamageStrc tDamage = {};
++        D2GAME_RollElementalDamage(pUnit, &tDamage, nSkillId, nSkillLevel);
++        tDamage.wResultFlags = 1 | 4 | pTxt->wResultFlags;
++        tDamage.dwHitFlags = pTxt->dwHitFlags;
++        SUNITDMG_ExecuteEvents(pGame, pUnit, pTarget, 1, &tDamage);
++        SUNITDMG_ExecuteMissileDamage(pGame, pUnit, pTarget, &tDamage);
++    }
++    if (pTxt->wSrvMissileA < 0)
++        return;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pUnit;
++    tParams.pOrigin = pUnit;
++    tParams.nX = nX1;
++    tParams.nY = nY1;
++    tParams.nTargetX = nX2;
++    tParams.nTargetY = nY2;
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    if (D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams))
++        IBLIS_MissileSendToClients(pGame, pMissile);
++}
++
++int __fastcall SKILLS_IblisSrvDo181_SparkChain(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    D2GAME_EVENTS_Delete(pGame, pUnit, EVENTTYPE_ACTIVESTATE, nSkillId);
++    if (!pUnit || !pTxt || nSkillLevel <= 0 || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount || !STATES_CheckState(pUnit, pTxt->nAuraState))
++        return 0;
++    EVENT_SetEvent(pGame, pUnit, EVENTTYPE_ACTIVESTATE, pGame->dwGameFrame + (pTxt->dwParam[3] > 0 ? pTxt->dwParam[3] : 25), nSkillId, nSkillLevel);
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    if (!pRoom || DUNGEON_IsRoomInTown(pRoom) || SUNIT_IsDead(pUnit))
++        return 1;
++    int anX[17], anY[17];
++    int nEnds = 0;
++    for (int i = 0; i < gnIblisBlades && nEnds < 16; ++i)
++    {
++        const IblisBlade& t = gIblisBlades[i];
++        if (t.pGame != pGame || t.nOwnerGUID != (int)pUnit->dwUnitId)
++            continue;
++        D2UnitStrc* pPet = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPetGUID);
++        if (!pPet || (int)pPet->dwClassId != t.nPetClass || SUNIT_IsDead(pPet))
++            continue;
++        anX[nEnds] = CLIENTS_GetUnitX(pPet);
++        anY[nEnds++] = CLIENTS_GetUnitY(pPet);
++    }
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit);
++    if (nEnds < 2)
++    {
++        if (!nEnds)
++        {
++            const int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++            int nPrev = -1, nBest = 0;
++            for (int i = 0; i < 128; ++i)
++            {
++                D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, nX, nY, nRange > 0 ? nRange : 10, 3, nPrev, 0);
++                if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++                    break;
++                nPrev = pTarget->dwUnitId;
++                const int nTX = CLIENTS_GetUnitX(pTarget), nTY = CLIENTS_GetUnitY(pTarget);
++                const int nFar = (nTX - nX) * (nTX - nX) + (nTY - nY) * (nTY - nY);
++                if (!nEnds || nFar < nBest)
++                {
++                    nBest = nFar;
++                    anX[0] = nTX;
++                    anY[0] = nTY;
++                    nEnds = 1;
++                }
++            }
++            if (!nEnds)
++                return 1;
++        }
++        anX[nEnds] = nX;
++        anY[nEnds++] = nY;
++    }
++    for (int i = 0; i < nEnds; ++i)
++        for (int j = i + 1; j < nEnds; ++j)
++            IBLIS_SparkArc(pGame, pUnit, pTxt, nSkillId, nSkillLevel, anX[i], anY[i], anX[j], anY[j]);
++    return 1;
++}
++static const int gbIblisSrvDo181 = (SKILLS_RegisterSrvDoFunction(181, &SKILLS_IblisSrvDo181_SparkChain), 1);
