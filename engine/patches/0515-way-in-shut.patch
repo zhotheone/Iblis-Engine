@@ -1,0 +1,109 @@
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-23 16:54:23.119487373 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-23 16:54:21.731586727 -0800
+@@ -1411,6 +1411,10 @@
+ void __stdcall UNITS_SetObjectPortalFlags(D2UnitStrc* pUnit, unsigned char nPortalFlag); // 0x00622300
+ extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnNear, int* pnX, int* pnY);   // Iblis Engine (0509)
+ extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nNear, int nX, int nY, int* pnX, int* pnY);   // Unknown_0054DAC0.cpp
++extern "C" const char* IBLIS_ModWayInShut(int nPlace);   // Iblis Engine (0515)
++extern "C" D2UnitStrc* IBLIS_ObjectUnitInRoom(void* pG, void* pR, int nX, int nY, const char* szObject);   // Unknown_0054DAC0.cpp (0515)
++int __stdcall UNITS_ChangeAnimMode(D2UnitStrc* pUnit, int nMode); // 0x00624690
++void __stdcall DUNGEON_ToggleHasPortalFlag(D2ActiveRoomStrc* pRoom, int bSet); // 0x0061AED0
+ static void CLIENTS_OpenModWaysIn(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nLevelId)
+ {
+     if (!IBLIS_ModWayIn(nLevelId, 0))
+@@ -1420,8 +1424,25 @@
+         const int nPlace = IBLIS_ModWayIn(nLevelId, nIndex);
+         if (nPlace <= 0)
+             return;
+-        if (!IBLIS_ModWayInOpenIn(pGame, pGame->nGameId, nPlace))   // shut until a quest opens it (0118)
++        const int nWay = IBLIS_ModWayInOpenIn(pGame, pGame->nGameId, nPlace);
++        const char* szShut = IBLIS_ModWayInShut(nPlace);   // Iblis Engine (0515): 2, shut but showing: its "wayInShut" object
++        if (!nWay || (nWay == 2 && !szShut))   // shut until a quest opens it (0118)
+             continue;
++        // the shut ways this process put up (0515), as the opened ones below
++        static struct { D2GameStrc* pGame; int nGameId, nLevelId, nPlace, nObjectId; } aShut[64];
++        static int nNextShut;
++        D2UnitStrc* pShut = 0;
++        int nShut = -1;
++        for (int i = 0; i < 64 && szShut && !pShut; ++i)
++        {
++            if (aShut[i].pGame == pGame && aShut[i].nGameId == pGame->nGameId && aShut[i].nLevelId == nLevelId && aShut[i].nPlace == nPlace)
++            {
++                pShut = SUNIT_GetServerUnit(pGame, UNIT_OBJECT, aShut[i].nObjectId);
++                nShut = i;
++            }
++        }
++        if (pShut && (nWay == 2 || pShut->dwAnimMode == 1))
++            continue;   // it stands there, or is still opening
+         // the ways this process opened: per game (its address and id), level and place, the portal's id
+         static struct { D2GameStrc* pGame; int nGameId, nLevelId, nPlace, nPortalId; } aOpened[64];
+         static int nNextOpened;
+@@ -1467,12 +1488,42 @@
+             if (D2ActiveRoomStrc* pActive = IBLIS_PieceSpot(pGame, pFromLevel, pnPieces, nPieces, nNear, nSpotX, nSpotY, &nAtX, &nAtY))
+                 pRoom = pActive;
+         }
++        if (nWay == 2)
++        {
++            D2UnitStrc* pObject = IBLIS_ObjectUnitInRoom(pGame, pRoom, nAtX, nAtY, szShut);
++            if (pObject)
++            {
++                DUNGEON_ToggleHasPortalFlag(pRoom, 0);   // its room stays in play, as a portal's does
++                aShut[nNextShut].pGame = pGame;
++                aShut[nNextShut].nGameId = pGame->nGameId;
++                aShut[nNextShut].nLevelId = nLevelId;
++                aShut[nNextShut].nPlace = nPlace;
++                aShut[nNextShut].nObjectId = pObject->dwUnitId;
++                nNextShut = (nNextShut + 1) % 64;
++            }
++            wsprintfA(szLine, "place %d: its shut way in %s in level %d at %d,%d", nPlace, pObject ? "stands" : "could not stand", nLevelId, nAtX, nAtY);
++            IBLIS_ModLogLine(szLine);
++            continue;
++        }
++        int bOpened = 0;   // the shut way has played its opening: the portal stands open at once
++        if (pShut)
++        {
++            bOpened = pShut->dwAnimMode == 2;
++            nAtX = CLIENTS_GetUnitX(pShut);
++            nAtY = CLIENTS_GetUnitY(pShut);
++            if (UNITS_GetRoom(pShut))
++                pRoom = UNITS_GetRoom(pShut);
++            SUNIT_RemoveUnit(pGame, pShut);
++            aShut[nShut].pGame = 0;
++        }
+         if (DRLG_GetActNoFromLevelId(nPlace) != DRLG_GetActNoFromLevelId(nLevelId))
+             wsprintfA(szLine, "place %d: its act is not level %d's, so no way in opens there", nPlace, nLevelId);
+         else if (!D2GAME_CreatePortalObject(pGame, 0, pRoom, nAtX, nAtY, nPlace, &pPortal, 60 /* the permanent portal */, 0) || !pPortal)
+             wsprintfA(szLine, "place %d: the way in from level %d did not open", nPlace, nLevelId);
+         else
+         {
++            if (bOpened)
++                UNITS_ChangeAnimMode(pPortal, 2);
+             pPortal->pObjectData->InteractType = nPlace;   // the permanent portal's own init points a town's at the cow level
+             // Iblis Engine (0433): a place's "wayInArt": this portal, the one in "from", drawn with that row's art (flag 0x80);
+             // its partner in the place is left as it is
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-23 16:54:23.120207975 -0800
++++ b/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-23 16:54:21.732050858 -0800
+@@ -830,7 +830,7 @@
+ 
+ // Iblis Engine: a quest's object on a sub-tile of a room in play (0348; Diablo's ObjChangeMap adding the opened part's
+ // doors and lights, AddL1Objs): an objects.txt Name made as a planned object is, and told to the room's clients
+-extern "C" int IBLIS_ObjectInRoom(void* pG, void* pR, int nX, int nY, const char* szObject)
++extern "C" D2UnitStrc* IBLIS_ObjectUnitInRoom(void* pG, void* pR, int nX, int nY, const char* szObject)
+ {
+     D2GameStrc* pGame = (D2GameStrc*)pG;
+     D2ActiveRoomStrc* pRoom = (D2ActiveRoomStrc*)pR;
+@@ -841,7 +841,11 @@
+     if (!pObject)
+         return 0;
+     UNITROOM_RefreshUnit(pObject);
+-    return 1;
++    return pObject;
++}
++extern "C" int IBLIS_ObjectInRoom(void* pG, void* pR, int nX, int nY, const char* szObject)
++{
++    return IBLIS_ObjectUnitInRoom(pG, pR, nX, nY, szObject) ? 1 : 0;
+ }
+ 
+ extern "C" const char* IBLIS_ModMonsterSwapIn(const void* pGame, int nGameId, int nLevelId, const char* szMonster);   // 0140

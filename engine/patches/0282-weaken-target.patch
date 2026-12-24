@@ -1,0 +1,57 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-22 17:57:55.833316178 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-22 17:57:55.864050126 -0800
+@@ -1527,6 +1527,35 @@
+ }
+ static const int gbIblisSrvDo175 = (SKILLS_RegisterSrvDoFunction(175, &SKILLS_IblisSrvDo175_RallyPets), 1);
+ 
++// Iblis Engine (engine/patches/0282): server do 176, a blow that weakens what it hits. It lands the blow as Bash's do 2
++// does (the hit its `srvstfunc` 32 rolled), and when that hit, the target gets the `aurastate` and `aurastat1`-
++// `aurastat6` of the skill its `sumskill1` names, for that skill's `auralencalc` frames, as its warcry (do 68) would
++// give them, at the level `sumsk1calc` gives (this skill's where it gives none above 0). A row of its own, as do 175's,
++// because 1.14d gives one row's aurastats to both its `aurastate` (the attacker) and its `auratargetstate` (the
++// target): this skill's own stay the attacker's for the attack. For Iblis: Scions' Breaker. Nothing else names do 176.
++D2DamageStrc* __fastcall SUNITDMG_GetDamageFromUnits(D2UnitStrc* pAttacker, D2UnitStrc* pDefender); // SUnitDmg.cpp
++int __fastcall SKILLS_IblisSrvDo176_WeakenTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pSkillsTxtRecord = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pGame || !pUnit || !pSkillsTxtRecord)
++        return 0;
++    D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++    D2DamageStrc* pDamage = pTarget ? SUNITDMG_GetDamageFromUnits(pUnit, pTarget) : 0;
++    const int bHit = pDamage && (pDamage->wResultFlags & 1);
++    const int nDone = gpfnSkillSrvDoFunctions[2] ? gpfnSkillSrvDoFunctions[2](pGame, pUnit, nSkillId, nSkillLevel) : 0;
++    if (!bHit || SUNIT_IsDead(pTarget))
++        return nDone;
++    const int nDebuff = pSkillsTxtRecord->wSumSkill[0];
++    if (nDebuff < 0 || nDebuff == nSkillId || !SKILLS_GetSkillsTxtRecord(nDebuff))
++        return nDone;
++    int nLevel = (int)pSkillsTxtRecord->dwSumSkCalc[0] >= 0 ? SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwSumSkCalc[0], nSkillId, nSkillLevel) : 0;
++    if (nLevel <= 0)
++        nLevel = nSkillLevel;
++    SKILLS_ApplyWarcryStats(pGame, pTarget, pUnit, nDebuff, nLevel);
++    return nDone;
++}
++static const int gbIblisSrvDo176 = (SKILLS_RegisterSrvDoFunction(176, &SKILLS_IblisSrvDo176_WeakenTarget), 1);
++
+ // Iblis Engine (engine/patches/0197): a passive at low life. A passive skill whose `aurastate` names a state and whose
+ // `auralencalc` gives a life percent keeps that state on its owner while his life is above the percent, and off at or
+ // below it; 1.14d's passive refresh (D2Common SKILLS_RefreshSkill) already drops a passive's stats while its aurastate
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-22 17:57:55.831849060 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-22 17:57:55.863763583 -0800
+@@ -3789,9 +3789,13 @@
+         }
+     }
+ 
++    // Iblis Engine (0282): a skill a mod's skills.txt marks noblock can't be blocked; its to-hit roll and dodges stay
++    static const int nNoBlock = IBLIS_ModColumnId("skills", "noblock");
++    const int bNoBlock = pUsedSkill && IBLIS_ModColumnInt(nNoBlock, SKILLS_GetSkillIdFromSkill(pUsedSkill, __FILE__, __LINE__), 0) > 0;
++
+     if ((nFlags & 1) && !bAlwaysHit)
+     {
+-        const int nBlock = SUNITDMG_ApplyBlockOrDodge(pGame, pAttacker, pDefender, 0, 1);
++        const int nBlock = SUNITDMG_ApplyBlockOrDodge(pGame, pAttacker, pDefender, 0, bNoBlock ? 0 : 1);
+         if (nBlock & 2)
+         {
+             nFlags |= 0x100;

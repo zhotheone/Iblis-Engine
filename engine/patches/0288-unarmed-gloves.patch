@@ -1,0 +1,175 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc.cpp b/Source/D2Client/UI/SkillDesc.cpp
+--- a/Source/D2Client/UI/SkillDesc.cpp	2026-12-23 00:34:28.644508111 -0800
++++ b/Source/D2Client/UI/SkillDesc.cpp	2026-12-23 00:34:28.689458062 -0800
+@@ -1950,6 +1950,8 @@
+     return pFlags[nBit >> 3] & gdwBitMasks[nBit & 7];
+ }
+ 
++extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax);   // Iblis Engine (0288): D2Common/SKILLS/Skills.cpp
++
+ // 0x004E86F0
+ static int __stdcall SKILLDESC_GetWeaponDamage(int* pMinDamage, int* pMaxDamage, int* pColor, int nAdd, D2SkillStrc* pSkill, int nSrcDam, D2UnitStrc* pItem, int bStatBonus, D2UnitStrc* pUnit, int nBonus)
+ {
+@@ -1969,6 +1971,7 @@
+ 
+     int nMin;
+     int nMax;
++    D2UnitStrc* pGloves = 0;
+     if (pItem)
+     {
+         DATATBLS_GetItemsTxtRecord(!pItem ? -1 : pItem->dwClassId);
+@@ -1992,6 +1995,13 @@
+     {
+         nMin = STATLIST_UnitGetStatValue(pUnit, STAT_MINDAMAGE, 0) + 1;
+         nMax = STATLIST_UnitGetStatValue(pUnit, STAT_MAXDAMAGE, 0) + 2;
++        int nGlovesMin, nGlovesMax;
++        pGloves = IBLIS_UnarmedGloves(pUnit, &nGlovesMin, &nGlovesMax);   // 0288
++        if (pGloves)
++        {
++            nMin += nGlovesMin;
++            nMax += nGlovesMax;
++        }
+     }
+ 
+     if (!nSrcDam)
+@@ -2038,6 +2048,11 @@
+             nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_DEXTERITY, 0) * nFactor / 100;
+         nDamage = STATLIST_UnitGetItemStatOrSkillStatValue(pItem, STAT_ITEM_NORMALDAMAGE, 0);
+     }
++    else if (pGloves)
++    {
++        nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_STRENGTH, 0) * ITEMS_GetStrengthBonus(pGloves) / 100;
++        nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_DEXTERITY, 0) * ITEMS_GetDexBonus(pGloves) / 100;
++    }
+     else
+     {
+         nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_STRENGTH, 0);
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-23 00:34:28.644390450 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-23 00:34:28.689921268 -0800
+@@ -798,6 +798,8 @@
+     return 0;
+ }
+ 
++extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax);   // Iblis Engine (0288): D2Common/SKILLS/Skills.cpp
++
+ static int __stdcall SKILLDESC_GetWeaponDamage(int* pMinDamage, int* pMaxDamage, int* pColor, int nAdd, D2SkillStrc* pSkill, int nSrcDam, D2UnitStrc* pItem, int bStatBonus, D2UnitStrc* pUnit, int nBonus)
+ {
+     if (!pSkill)
+@@ -816,6 +818,7 @@
+ 
+     int nMin;
+     int nMax;
++    D2UnitStrc* pGloves = 0;
+     if (pItem)
+     {
+         DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
+@@ -839,6 +842,13 @@
+     {
+         nMin = STATLIST_UnitGetStatValue(pUnit, STAT_MINDAMAGE, 0) + 1;
+         nMax = STATLIST_UnitGetStatValue(pUnit, STAT_MAXDAMAGE, 0) + 2;
++        int nGlovesMin, nGlovesMax;
++        pGloves = IBLIS_UnarmedGloves(pUnit, &nGlovesMin, &nGlovesMax);   // 0288
++        if (pGloves)
++        {
++            nMin += nGlovesMin;
++            nMax += nGlovesMax;
++        }
+     }
+ 
+     if (!nSrcDam)
+@@ -885,6 +895,11 @@
+             nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_DEXTERITY, 0) * nFactor / 100;
+         nDamage = STATLIST_UnitGetItemStatOrSkillStatValue(pItem, STAT_ITEM_NORMALDAMAGE, 0);
+     }
++    else if (pGloves)
++    {
++        nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_STRENGTH, 0) * ITEMS_GetStrengthBonus(pGloves) / 100;
++        nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_DEXTERITY, 0) * ITEMS_GetDexBonus(pGloves) / 100;
++    }
+     else
+     {
+         nBonus += STATLIST_UnitGetStatValue(pUnit, STAT_STRENGTH, 0);
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-23 00:34:28.644135302 -0800
++++ b/Source/D2Client/UI/inv.cpp	2026-12-23 00:34:34.930106262 -0800
+@@ -3306,6 +3306,15 @@
+             nMax += SKILLS_GetMaxPhysDamage(pUnit, SKILL_HOLYSHIELD, nLevel, 1) >> 8;
+         }
+     }
++    else if (ITEMSIsA(pItem, 0x10))   // Iblis Engine (0288): gloves with a damage, under the mod's own text for it
++    {
++        const wchar_t* pUnarmed = 0;
++        if (!nMax || !IBLIS_ModStringByKey("IblisUnarmedDamage", &pUnarmed) || !pUnarmed)
++        {
++            return;
++        }
++        nStringId = IBLIS_ModStringByKey("IblisUnarmedDamage", &pUnarmed);
++    }
+     else
+     {
+         if (!ITEMSIsA(pItem, 0xF))
+@@ -8917,6 +8926,10 @@
+                 {
+                     INV_AppendThrowDamage(gpHoverItem, pItemsTxt, wszThrowDamage);
+                 }
++                else if (ITEMSIsA(gpHoverItem, 0x10) && pItemsTxt->nMaxDam)   // Iblis Engine (0288)
++                {
++                    INV_AppendThrowDamage(gpHoverItem, pItemsTxt, wszThrowDamage);
++                }
+                 if (ITEMSIsA(gpHoverItem, 0x32) && STATLIST_GetDefenseFromUnit(gpHoverItem) > 0)
+                 {
+                     INV_AppendDefense(pPlayer, gpHoverItem, wszDefense);
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-23 00:34:28.636704810 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-23 00:34:28.687840882 -0800
+@@ -4603,6 +4603,23 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0288): the gloves a player strikes with when he has no weapon, their damage in *pnMin and
++// *pnMax: gloves whose armor.txt row has mindam and maxdam, as boots' rows have for a kick. None of 1.14d's gloves has.
++extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax)
++{
++    if (!pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pUnit->pInventory)
++        return 0;
++    D2UnitStrc* pGloves = INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, 10);
++    if (!pGloves || pGloves->dwUnitType != UNIT_ITEM || !ITEMS_CanBeEquipped(pGloves) || !STATLIST_GetOwner(pGloves, 0))
++        return 0;   // none, broken, or with requirements he doesn't meet
++    D2ItemsTxt* pRow = DATATBLS_GetItemsTxtRecord(pGloves->dwClassId);
++    if (!pRow || !pRow->nMaxDam)
++        return 0;
++    *pnMin = pRow->nMinDam;
++    *pnMax = pRow->nMaxDam;
++    return pGloves;
++}
++
+ // 0x00646280
+ void __stdcall SKILLS_CalculateKickDamage(D2UnitStrc* pUnit, int* pMinDamage, int* pMaxDamage, int* pDamagePercent)
+ {
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 00:34:28.641622449 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 00:34:28.688370388 -0800
+@@ -977,6 +977,8 @@
+     EVENT_SetEvent(pGame, pDefender, EVENTTYPE_AITHINK, pGame->dwGameFrame + nFreezeLength + 1, 0, 0);
+ }
+ 
++extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax);   // Iblis Engine (0288): D2Common/SKILLS/Skills.cpp
++
+ // 0x0057B420
+ int __fastcall SUNITDMG_ApplyDamageBonuses(D2UnitStrc* pUnit, int bGetStats, D2UnitStrc* pItem, int nMinDmg, int nMaxDmg, int nDamagePercent, int nDamage, unsigned char nSrcDam)
+ {
+@@ -1002,6 +1004,13 @@
+             if (nMinDmg <= 0) nMinDmg = 1;
+             nMaxDmg = STATLIST_UnitGetStatValue(pUnit, STAT_MAXDAMAGE, 0);
+             if (nMaxDmg <= 1) nMaxDmg = 2;
++            int nGlovesMin, nGlovesMax;
++            pItem = IBLIS_UnarmedGloves(pUnit, &nGlovesMin, &nGlovesMax);   // 0288: their Strength and Dexterity bonus below
++            if (pItem)
++            {
++                nMinDmg += nGlovesMin;
++                nMaxDmg += nGlovesMax;
++            }
+         }
+         nMinDmg <<= 8;
+         nMaxDmg <<= 8;

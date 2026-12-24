@@ -1,4 +1,4 @@
-// The picture's effects, chosen on the Ctrl+O screen (docs/ENGINE_EFFECTS.md; engine/patches/0446): an upscaler made of
+// The picture's effects, chosen on the Ctrl+O screen (docs/ENGINE_EFFECTS.md; engine/patches/0646): an upscaler made of
 // RetroArch's slang shader presets (.slangp, in the Shaders folder beside the game), FXAA and a sharpening pass. They
 // are OpenGL passes run between SDL's own drawing, on SDL's context, so they need its opengl or opengles2 renderer.
 //
@@ -66,7 +66,7 @@ void Save(const char* szKey, DWORD nType, const void* pData, DWORD nSize)
     RegCloseKey(hKey);
 }
 
-// A value as Storm reads one (0453): portable play's file, else the registry, which the file then takes it over from
+// A value as Storm reads one (0653): portable play's file, else the registry, which the file then takes it over from
 bool Fetch(const char* szKey, DWORD nType, void* pData, DWORD nSize)
 {
     DWORD nFound = 0, nLength = nSize;

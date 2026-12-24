@@ -719,7 +719,7 @@ bool IsButtonHeld(const TouchState& t, ButtonKind k, int idx)
     return false;
 }
 
-// The player's own icon beside the pets' (whose row the game starts further right for it, 0452), the quest in hand
+// The player's own icon beside the pets' (whose row the game starts further right for it, 0652), the quest in hand
 // under the buttons, and the gold carried
 void DrawStatus(const TouchState& t)
 {
@@ -821,7 +821,7 @@ bool DrawBarPart(SDL_Renderer* pR, const TouchState& t, const RectBtn& b, bool b
     return b.eKind == ButtonKind::Bar;
 }
 
-// Where a placed skill will land (PLAYER_IblisTouchSkill, 0452), and the way there
+// Where a placed skill will land (PLAYER_IblisTouchSkill, 0652), and the way there
 void DrawAim(SDL_Renderer* pR)
 {
     using namespace touchui;
@@ -952,7 +952,7 @@ extern "C" void IBLIS_TouchSyncGameState(IblisTouchSync* pSync)
     pSync->bStandStillOut = t.bStandStill ? 1 : 0;
 }
 
-// The skill button in use, for PLAYER_IblisTouchSkill (0452): IBLIS_TOUCH_SKILL_*, the slot and the drag, -1..1 each way
+// The skill button in use, for PLAYER_IblisTouchSkill (0652): IBLIS_TOUCH_SKILL_*, the slot and the drag, -1..1 each way
 extern "C" int IBLIS_TouchSkill(int* pnSlot, float* pfX, float* pfY)
 {
     TouchState& t = State();

@@ -1,0 +1,242 @@
+diff -ruN a/Source/D2CMP/SRC/FastCmp.cpp b/Source/D2CMP/SRC/FastCmp.cpp
+--- a/Source/D2CMP/SRC/FastCmp.cpp
++++ b/Source/D2CMP/SRC/FastCmp.cpp
+@@ -1960,9 +1960,23 @@
+     return gnGenericRle = (gnGenericRle == 0);
+ }
+ 
++extern "C" int IBLIS_ModTints();   // engine/platform/Mods.cpp (0509)
++
+ // 0x00608540
+ void __fastcall CelDrawRle(D2CelStrc* pCel, unsigned char* pDest, int nX, int nLeft, int nRight, int nPitch, int nSkipRows, int nRows, const unsigned char* pMapA, const unsigned char* pBlend, const unsigned char* pMapB)
+ {
++    // Iblis Engine (0509): a picture that is lit, blended and shifted: the 2005 code has no such case and drops the shift,
++    // so a tinted ghost would show its colour only at full light. With a mod that tints a fixture, the shift goes first.
++    unsigned char aLitShift[256];
++    if (pMapA && pBlend && pMapB && IBLIS_ModTints())
++    {
++        for (int i = 0; i < 256; ++i)
++        {
++            aLitShift[i] = pMapA[pMapB[i]];
++        }
++        pMapA = aLitShift;
++    }
++
+     const int nStartX = nX;
+     const int nWidth = pCel->nWidth;
+     if ((unsigned int)nPitch < (unsigned int)nWidth)
+diff -ruN a/Source/D2Common/DRLG/DrlgWarp.cpp b/Source/D2Common/DRLG/DrlgWarp.cpp
+--- a/Source/D2Common/DRLG/DrlgWarp.cpp
++++ b/Source/D2Common/DRLG/DrlgWarp.cpp
+@@ -571,6 +571,35 @@
+ 
+ extern "C" int IBLIS_ModLevelTownPortalAt(int nLevelId, int* pnX, int* pnY);   // Iblis Engine: engine/platform/Mods.cpp (0369)
+ 
++// Iblis Engine (engine/patches/0509): the level's room farthest from the middle of all its rooms, where a mod's level with
++// no entrance is entered, and which a mod's "farthest" fixtures are measured from (D2Game/Unknown_0054DAC0.cpp)
++D2DrlgRoomStrc* IBLIS_LevelEndRoom(D2DrlgLevelStrc* pLevel)
++{
++    int nLeft = 0x7FFFFFFF, nTop = 0x7FFFFFFF, nRight = -0x7FFFFFFF, nBottom = -0x7FFFFFFF;
++    D2DrlgRoomStrc* pRoom;
++    for (pRoom = pLevel->ptRoomFirst; pRoom; pRoom = pRoom->pDrlgRoomNext)
++    {
++        const int nX = 2 * pRoom->nTileXPos + pRoom->nTileWidth, nY = 2 * pRoom->nTileYPos + pRoom->nTileHeight;
++        nLeft = nX < nLeft ? nX : nLeft;
++        nRight = nX > nRight ? nX : nRight;
++        nTop = nY < nTop ? nY : nTop;
++        nBottom = nY > nBottom ? nY : nBottom;
++    }
++    D2DrlgRoomStrc* pEnd = 0;
++    int nMost = -1;
++    for (pRoom = pLevel->ptRoomFirst; pRoom; pRoom = pRoom->pDrlgRoomNext)
++    {
++        const int nDx = 2 * pRoom->nTileXPos + pRoom->nTileWidth - (nLeft + nRight) / 2;
++        const int nDy = 2 * pRoom->nTileYPos + pRoom->nTileHeight - (nTop + nBottom) / 2;
++        if (nDx * nDx + nDy * nDy > nMost)
++        {
++            nMost = nDx * nDx + nDy * nDy;
++            pEnd = pRoom;
++        }
++    }
++    return pEnd;
++}
++
+ // 0x0066B2B0
+ D2ActiveRoomStrc* __fastcall DRLGWARP_GetLevelEntryRoom(D2DrlgStrc* pDrlg, int nLevelId, int nTileIndex, int* pX, int* pY)
+ {
+@@ -626,7 +655,8 @@
+             pDrlgRoom = DRLG_GetRoomExFromLevelAndCoordinates(pLevel, nX, nY);
+             if (!pDrlgRoom)
+             {
+-                pDrlgRoom = DRLGWARP_GetRandomRoom(pLevel);
++                // Iblis Engine (0509): a mod's level with no entrance of its own is always entered at the same end of it
++                pDrlgRoom = nLevelId > 136 ? IBLIS_LevelEndRoom(pLevel) : DRLGWARP_GetRandomRoom(pLevel);
+             }
+         }
+     }
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp
++++ b/Source/D2Game/GAME/Clients.cpp
+@@ -1359,6 +1359,8 @@
+ void __fastcall GAME_ActivateRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom); // 0x0052D0F0
+ unsigned char __stdcall UNITS_GetObjectPortalFlags(D2UnitStrc* pUnit); // 0x006222C0
+ void __stdcall UNITS_SetObjectPortalFlags(D2UnitStrc* pUnit, unsigned char nPortalFlag); // 0x00622300
++extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnX, int* pnY);   // Iblis Engine (0509)
++extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nX, int nY, int* pnX, int* pnY);   // Unknown_0054DAC0.cpp
+ static void CLIENTS_OpenModWaysIn(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nLevelId)
+ {
+     if (!IBLIS_ModWayIn(nLevelId, 0))
+@@ -1406,6 +1408,14 @@
+                 pRoom = pActive;
+             }
+         }
++        // Iblis Engine (0509): or in one of the map pieces its "wayInPieces" names, wherever this game's map has it
++        const int* pnPieces;
++        const int nPieces = IBLIS_ModWayInPieces(nPlace, &pnPieces, &nSpotX, &nSpotY);
++        if (nPieces)
++        {
++            if (D2ActiveRoomStrc* pActive = IBLIS_PieceSpot(pGame, pFromLevel, pnPieces, nPieces, nSpotX, nSpotY, &nAtX, &nAtY))
++                pRoom = pActive;
++        }
+         if (DRLG_GetActNoFromLevelId(nPlace) != DRLG_GetActNoFromLevelId(nLevelId))
+             wsprintfA(szLine, "place %d: its act is not level %d's, so no way in opens there", nPlace, nLevelId);
+         else if (!D2GAME_CreatePortalObject(pGame, 0, pRoom, nAtX, nAtY, nPlace, &pPortal, 60 /* the permanent portal */, 0) || !pPortal)
+diff -ruN a/Source/D2Game/UNIT/SUnitInactive.cpp b/Source/D2Game/UNIT/SUnitInactive.cpp
+--- a/Source/D2Game/UNIT/SUnitInactive.cpp
++++ b/Source/D2Game/UNIT/SUnitInactive.cpp
+@@ -847,6 +847,25 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0509): a mod's fixture's monster keeps its state (its tint) when it is made again after nobody was near
++extern "C" int IBLIS_ModFixtureState(int nLevelId, int nFixture, const char** pszMonster, const char** pszState);
++static void IBLIS_RestoreFixtureState(D2UnitStrc* pUnit, int nLevelId)
++{
++    const char* szMonster = 0;
++    const char* szState = 0;
++    for (int nFixture = 0, nIs; (nIs = IBLIS_ModFixtureState(nLevelId, nFixture, &szMonster, &szState)) >= 0; ++nFixture)
++    {
++        if (nIs && FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, szMonster, 0) == pUnit->dwClassId)
++        {
++            const int nState = FOG_GetLinkIndex(sgptDataTables->pStatesLinker, szState, 0);
++            if (nState >= 0)
++            {
++                STATES_ToggleState(pUnit, nState, 1);
++            }
++        }
++    }
++}
++
+ // 0x005424F0
+ static void __stdcall SUNITINACTIVE_RestoreInactiveMonsters(D2GameStrc* pGame,D2ActiveRoomStrc* pRoom)
+ {
+@@ -954,6 +973,7 @@
+                 SUNIT_SetAlignment(unit,alignment,1);
+                 if (node->nUnitFlagsEx & 0x200) unit->dwFlagEx |= 0x200;
+                 unit->dwFlags |= (node->nUnitFlags & 0x20000) | 0x3000000;
++                IBLIS_RestoreFixtureState(unit, DUNGEON_GetLevelIdFromRoom(pRoom));   // 0509
+             }
+             else AIGENERAL_FreeAllMinionLists(pGame,node->pMinionList);
+             const int levelId = node->nLevelId;
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp
++++ b/Source/D2Game/Unknown_0054DAC0.cpp
+@@ -968,12 +968,16 @@
+     const char* szGuard;
+     const char* szGuardSuper;
+     int nGuards, nPacks;
++    const char* szState;   // 0509: a state its monster has
++    int bFarthest;         // 0509: the piece farthest from the level's middle, not the nth
+ };
+ unsigned short __stdcall COLLISION_CheckMask(D2ActiveRoomStrc* pRoom, int nX, int nY, unsigned short nMask); // 0x0064CB30
+ extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut);
+ extern "C" int IBLIS_ModFixtureFirst(const void* pGame, int nGameId, int nFixture);
+ extern "C" int IBLIS_ModFixtureTake(const void* pGame, int nGameId, int nLevelId, int nFixture, int nDifficulty, unsigned int nGameSeed);
+ 
++D2DrlgRoomStrc* IBLIS_LevelEndRoom(D2DrlgLevelStrc* pLevel);   // D2Common (0509)
++
+ // The nth of the level's map pieces among those a fixture names, in the order the level keeps its rooms (the same on
+ // every machine for a seed); a number past the last starts again from the first. 0 when the level has none.
+ static D2DrlgMapStrc* D2GAME_FixturePiece(D2DrlgLevelStrc* pLevel, const IblisFixtureSide* pFixture)
+@@ -992,6 +996,22 @@
+         if (bNamed && !bKnown)
+             apPieces[nPieces++] = pRoom->pMaze->pMap;
+     }
++    if (nPieces && pFixture->bFarthest)   // 0509
++    {
++        const D2DrlgRoomStrc* pEnd = IBLIS_LevelEndRoom(pLevel);
++        int nBest = 0, nMost = -1;
++        for (int i = 0; i < nPieces; ++i)
++        {
++            const int nDx = 2 * (apPieces[i]->tCoords.nPosX - pEnd->pDrlgCoord.nPosX) + apPieces[i]->tCoords.nWidth - pEnd->pDrlgCoord.nWidth;
++            const int nDy = 2 * (apPieces[i]->tCoords.nPosY - pEnd->pDrlgCoord.nPosY) + apPieces[i]->tCoords.nHeight - pEnd->pDrlgCoord.nHeight;
++            if (nDx * nDx + nDy * nDy > nMost)
++            {
++                nMost = nDx * nDx + nDy * nDy;
++                nBest = i;
++            }
++        }
++        return apPieces[nBest];
++    }
+     return nPieces ? apPieces[pFixture->nNth % nPieces] : 0;
+ }
+ 
+@@ -1050,6 +1070,32 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0509): the open spot nearest (nX, nY) sub-tiles into the first of these map pieces the level has
++// (-1: its middle), its room brought into play: that room, or 0
++D2ActiveRoomStrc* __stdcall DUNGEON_StreamRoomAtCoords(D2DrlgActStrc* pAct, int nX, int nY);
++extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nX, int nY, int* pnX, int* pnY)
++{
++    IblisFixtureSide tFixture = {};
++    tFixture.pnPieces = pnPieces;
++    tFixture.nPieces = nPieces;
++    const D2DrlgMapStrc* pPiece = pLevel ? D2GAME_FixturePiece(pLevel, &tFixture) : 0;
++    if (!pPiece)
++        return 0;
++    nX = 5 * pPiece->tCoords.nPosX + (nX >= 0 ? nX : 5 * pPiece->tCoords.nWidth / 2);
++    nY = 5 * pPiece->tCoords.nPosY + (nY >= 0 ? nY : 5 * pPiece->tCoords.nHeight / 2);
++    D2ActiveRoomStrc* pRoom = DUNGEON_StreamRoomAtCoords(pGame->pAct[pLevel->pDrlg->nAct], nX / 5, nY / 5);
++    if (!pRoom)
++        return 0;
++    D2DrlgCoordsStrc tRoom;
++    DUNGEON_GetRoomCoordinates(pRoom, &tRoom);
++    D2CoordStrc tSpot;
++    if (!D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot))
++        return 0;
++    *pnX = tSpot.nX;
++    *pnY = tSpot.nY;
++    return pRoom;
++}
++
+ static void D2GAME_PlaceFixtures(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom)
+ {
+     D2DrlgLevelStrc* pLevel = pRoom->pDrlgRoom ? pRoom->pDrlgRoom->ptDrlgLevel : 0;
+@@ -1105,10 +1151,24 @@
+         if (tFixture.szMonster)
+         {
+             const int nMonsterId = FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, tFixture.szMonster, 0);
+-            bMonster = nMonsterId >= 0 && IBLIS_SpawnPlannedMonster(pGame, pRoom, nX, nY, nMonsterId) ? 1 : 0;
++            if (tFixture.nPieces)   // 0509: a map piece's middle may be lava or rock
++            {
++                D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot);
++            }
++            D2UnitStrc* pMonster = nMonsterId >= 0 ? IBLIS_SpawnPlannedMonster(pGame, pRoom, tSpot.nX, tSpot.nY, nMonsterId) : 0;
++            bMonster = pMonster != 0;
++            const int nState = pMonster && tFixture.szState ? FOG_GetLinkIndex(sgptDataTables->pStatesLinker, tFixture.szState, 0) : -1;   // 0509
++            if (nState >= 0)
++            {
++                STATES_ToggleState(pMonster, nState, 1);
++            }
+         }
+         if (tFixture.szGuardSuper && nPacks)
+         {
++            if (tFixture.nPieces && !tFixture.szObject && !tFixture.szMonster)   // 0509
++            {
++                D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot);
++            }
+             const int nSuper = FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, tFixture.szGuardSuper, 0);
+             nGuards = nSuper >= 0 && D2GAME_SpawnSuperUnique(pGame, pRoom, tSpot.nX, tSpot.nY, nSuper) ? 1 : 0;
+         }

@@ -1,0 +1,38 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 14:35:35.553441786 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 15:14:28.864971456 -0800
+@@ -3764,6 +3764,25 @@
+     *ppLast = pPending;
+ }
+ 
++// Iblis Engine (engine/patches/0457): a mod's itemstatcost.txt stat `item_missilemiss_moving` (Iblis: Scions' Heat Haze): the
++// chance that a missile misses the player while he walks or runs, rolled after Evade and with its result; an overlay.txt row
++// of the same name plays on him when it does. Without such a stat, nothing.
++static int IBLIS_MissileMissesMoving(D2UnitStrc* pDefender)
++{
++    static int nStat = -2, nOverlay = -1;
++    if (nStat == -2)
++    {
++        nStat = IBLIS_StatIdByName("item_missilemiss_moving");
++        nOverlay = nStat >= 0 ? FOG_GetLinkIndex(sgptDataTables->pOverlayLinker, "item_missilemiss_moving", 0) : -1;
++    }
++    const int nChance = nStat >= 0 ? STATLIST_UnitGetStatValue(pDefender, nStat, 0) : 0;
++    if (nChance <= 0 || (int)SEED_RollLimitedRandomNumber(&pDefender->pSeed, 100) >= nChance)
++        return 0;
++    if (nOverlay >= 0)
++        UNITS_SetOverlay(pDefender, nOverlay, 0);
++    return 1;
++}
++
+ // 0x0057DD60
+ static int __stdcall SUNITDMG_ApplyDodge(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bAvoid)
+ {
+@@ -3782,6 +3801,8 @@
+                     nResult = 8;
+                 }
+             }
++            if (!nResult && bAvoid && IBLIS_MissileMissesMoving(pDefender))   // Iblis Engine (0457)
++                nResult = 8;
+             return nResult;
+         }
+ 

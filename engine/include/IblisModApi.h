@@ -44,7 +44,8 @@ typedef struct IblisPlaceEvent
 typedef void (*IblisPlaceEnterFn)(const IblisPlaceEvent* pEvent);
 
 /* The kinds: "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move",
- * "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit". */
+ * "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit",
+ * "level.fixture", "cube.transmute", "worn.effect", "worn.item". */
 
 /* "level.generate": the layout of a Diablo I place (manifest "places", "d1": { "generate": the behaviour's name,
  * "param": any text for it }), made when the place is first needed in a game, on the server and on each client
@@ -320,6 +321,30 @@ typedef struct IblisFoundUnit
     int nX, nY;                 /* in sub-tiles */
 } IblisFoundUnit;
 typedef void (*IblisMissileMoveFn)(const IblisMissile* pMissile);
+/* A missile.stop behaviour (engine/patches/0298), registered as a missile.move one and called the same way, runs once on the server as
+ * the missile ends by itself: on what it hit (after its missile.hit), at a wall, or at the end of its range; not when MissileEnd ended it. */
+
+/* A missile.hit behaviour, registered under a missiles.txt row's name, runs on the server when such a missile hits a unit (it
+ * landed: not one missed or blocked), after its damage is done (engine/patches/0296). The Skill commands act for the missile's
+ * owner, with its skill and level. */
+typedef struct IblisMissileHit
+{
+    int nSize;                  /* sizeof(IblisMissileHit) as the engine fills it */
+    const char* szMissile;
+    int nX, nY;                 /* the missile, in sub-tiles */
+    int nOwnerType;
+    unsigned int nOwnerId;
+    int nOwnerLevel, nSkillLevel;
+    int nTargetType;            /* IBLIS_UNIT_PLAYER or IBLIS_UNIT_MONSTER */
+    unsigned int nTargetId;
+    int nTargetX, nTargetY;
+    int nDamage;                /* the life it cost, in whole points */
+    int bKilled;                /* it died of it */
+    /* since engine/patches/0298 (check nSize covers it): the missile's pMemory as its missile.move behaviour left it, NULL when
+     * it has none or hasn't run yet */
+    int* pMemory;
+} IblisMissileHit;
+typedef void (*IblisMissileHitFn)(const IblisMissileHit* pHit);
 
 /* An item.use behaviour, registered under an item's code (items.txt's code, case-blind), runs on the server when a
  * player uses such an item (a right click in the inventory), before the game's own use. It returns 0 to leave the
@@ -401,6 +426,7 @@ typedef struct IblisUserItem
  * are the tables' own: a base's code ("dsw"), a magicprefix.txt or magicsuffix.txt Name, a uniqueitems.txt index. */
 #define IBLIS_QUALITY_NORMAL 2
 #define IBLIS_QUALITY_MAGIC 4
+#define IBLIS_QUALITY_RARE 6      /* engine/patches/0286: szPrefix and szSuffix each name up to three, a tab between them */
 #define IBLIS_QUALITY_UNIQUE 7
 typedef struct IblisMonsterDrop
 {
@@ -451,6 +477,8 @@ typedef int (*IblisMonsterDropFn)(IblisMonsterDrop* pDrop);
                                    the time to send him his quest log (QuestLogSet) */
 #define IBLIS_QUEST_MENU 9      /* the player chose in Diablo's store box (QuestMenuShow, 0154): nUnitId the menu's id,
                                    nExit the row chosen, -1 for Esc */
+#define IBLIS_QUEST_TRADE 10    /* the player bought an item of the stock the mod gave him at a trader (TradeAdd,
+                                   engine/patches/0290): nUnitId the trader, nExit the item's tag */
 typedef struct IblisQuestEvent
 {
     int nSize;
@@ -536,6 +564,107 @@ typedef struct IblisAutomap
     const int* pViewers;
 } IblisAutomap;
 typedef void (*IblisAutomapFn)(const IblisAutomap* pMap);
+
+/* "level.fixture": asked when a fixture (manifest "fixtures", its "ask": the behaviour's name; docs/MODDING.md,
+ * "Fixtures"; engine/patches/0500) is about to be put in a game, once, as its room fills on the server: nPacks comes in
+ * as the manifest's packs of guards and may be changed (0 to 16). It returns 1, or 0 to leave the whole fixture out of
+ * this game. Which players are in the game is the mod's to know (its quest.event joins). */
+typedef struct IblisFixtureAsk
+{
+    int nSize;                  /* sizeof(IblisFixtureAsk) as the engine has it */
+    const char* szFixture;      /* the fixture's "id" */
+    int nLevelId, nDifficulty;
+    unsigned int nGameSeed;     /* IblisQuestEvent's */
+    int nPacks;
+} IblisFixtureAsk;
+typedef int (*IblisLevelFixtureFn)(IblisFixtureAsk* pAsk);
+
+/* "cube.transmute" (engine/patches/0504): a player pressed Transmute in the Horadric Cube. Every one the mods registered
+ * is asked on the server, by name, before Diablo II's own recipes are looked at. It gets the cube's items; CubeItemIsA
+ * tells their types; CubeTemper makes the result and uses the cube's items up. It returns 1 when it has dealt with the
+ * press (made something, or refused), 0 to leave it to the next and to Diablo II's recipes. */
+#define IBLIS_QUALITY_RARE 6
+#define IBLIS_QUALITY_CRAFTED 8
+#define IBLIS_QUALITY_TEMPERED 9
+typedef struct IblisCubeItem
+{
+    unsigned int nItemId;
+    char szCode[5];             /* its base code, trailing spaces taken off */
+    int nQuality;
+    int nItemLevel;
+    int bIdentified;
+    int nSocketed;              /* the items in its sockets */
+} IblisCubeItem;
+typedef struct IblisCubeUse
+{
+    int nSize;                  /* sizeof(IblisCubeUse) as the engine fills it */
+    unsigned int nPlayerId;     /* StateRead's id */
+    int nPlayerLevel;
+    int nDifficulty;
+    unsigned int nGameSeed;     /* IblisQuestEvent's */
+    unsigned int nSeed;         /* a draw of the player's own, for the behaviour's rolls */
+    int nItems;
+    const IblisCubeItem* aItems;
+} IblisCubeUse;
+typedef int (*IblisCubeTransmuteFn)(const IblisCubeUse* pUse);
+
+/* What CubeTemper makes of a rare item in the cube: a copy of it (its base, defense, durability, etherealness, sockets
+ * and what is in them, name and class skills) of another quality, keeping nAffixes of its affixes picked at random and
+ * rolled again, each value's lowest raised by nFloorPercent of its range, and with szProperties added. */
+typedef struct IblisTemper
+{
+    int nSize;                  /* sizeof(IblisTemper) */
+    unsigned int nItemId;
+    int nQuality;               /* IBLIS_QUALITY_TEMPERED */
+    int nAffixes;               /* at most this many of its affixes are kept */
+    int nFloorPercent;          /* 0 to 100 */
+    int nItemLevel;             /* the new item's level, 0 to keep it */
+    /* properties.txt codes with the values they take: "addxp=10;mag%=-10;gethit-skill:Poison Nova=25,20" (after a colon
+     * the property's parameter, a skill's name or a number; after "=" its min, and its max after a comma) */
+    const char* szProperties;
+} IblisTemper;
+
+/* "worn.effect" (engine/patches/0505): registered as "worn:<an itemstatcost.txt Stat>", it is asked on the server when
+ * something happens to a player whose worn items give him that stat: his blows, the blows he takes, his blocks, kills and
+ * potions, and his death. nEffect is the stat's value, so one behaviour can tell a mod's effects apart. */
+#define IBLIS_WORN_HIT 1        /* he damages a unit, by a blow, a missile or a skill: nPercent scales the damage */
+#define IBLIS_WORN_STRUCK 2     /* a unit damages him: nPercent scales it */
+#define IBLIS_WORN_BLOCK 3      /* he blocks a unit's blow or missile */
+#define IBLIS_WORN_KILL 4       /* he, or his minion, kills a monster */
+#define IBLIS_WORN_POTION 5     /* he drinks a potion: nPercent scales the life it gives, bKeep 1 leaves the potion */
+#define IBLIS_WORN_DEATH 6      /* he dies, his items still on him */
+#define IBLIS_WORN_BLOCKCHANCE 7    /* his chance to block a blow or missile is about to be rolled: nPercent is the chance
+                                     * itself, in and out (Diablo II's items can't keep a negative block bonus) */
+typedef struct IblisWornEffect
+{
+    int nSize;                  /* sizeof(IblisWornEffect) as the engine fills it */
+    int nEvent;                 /* IBLIS_WORN_... */
+    int nEffect;                /* the stat's value */
+    unsigned int nPlayerId;
+    unsigned int nFrame;        /* the game's frame, 25 a second */
+    unsigned int nSeed;         /* a draw for the behaviour's rolls, for IBLIS_WORN_POTION only, 0 otherwise */
+    int nLife, nMaxLife, nMana, nMaxMana;   /* the player's, in 256ths */
+    int nTargetType;            /* the other unit (IBLIS_UNIT_...), -1 for none */
+    unsigned int nTargetId;
+    int nTargetLife, nTargetMaxLife;        /* its, in 256ths */
+    int bTargetFleeing;         /* it runs in terror (Howl, Terror, an item that makes monsters flee) */
+    int bTargetCursed;
+    int bTargetGreat;           /* a champion, a unique, a superunique or a boss */
+    int bMissile;               /* HIT and STRUCK: not a melee blow */
+    int nDamage;                /* HIT and STRUCK: the whole damage about to be dealt, in 256ths */
+    int nPercent;               /* in: 100 (BLOCKCHANCE: the chance); out */
+    int bKeep;                  /* POTION: out */
+    int* pMemory;               /* eight ints kept for this player and stat while the game runs, 0 at first */
+    /* since engine/patches/0292 (check nSize covers them) */
+    int bTargetUndead, bTargetDemon;        /* what kind of monster the other unit is */
+} IblisWornEffect;
+typedef void (*IblisWornEffectFn)(IblisWornEffect* pEffect);
+/* "worn.item" (engine/patches/0292): as worn.effect, and named alike, but asked once for each different value of the stat
+ * among the items he wears, nEffect being that value (worn.effect's is their sum): one stat can then hold a different effect in
+ * each worn item. Each value has its own pMemory. An item that is broken gives none. */
+
+struct IblisGiveItem;          /* defined after IblisEngine: named here for C, where a parameter list would keep them to itself */
+struct IblisUserItemInfo;
 
 typedef struct IblisEngine
 {
@@ -691,7 +820,10 @@ typedef struct IblisEngine
      * exit leading back), or is closed (0), or is as the manifest says again (-1); it opens within a second, or at once
      * if a player is in either place. Closing applies to an exit not yet opened in the game: an open pair stays.
      * WayInSet: a place's way in ("from") opens (1), stays shut (0), or is as the manifest says ("fromOpen", -1); it
-     * opens beside the next player who is in its level. Each returns 1 when done, 0 when called outside such a
+     * opens beside the next player who is in its level. Since engine/patches/0515, 2 keeps it shut but showing: the
+     * place's "wayInShut" object stands where the way in will, and opening it (1) puts the way in there in its place,
+     * once the object has played its operating frames when it is playing them. An open way in stays open when
+     * asked for 2. Each returns 1 when done, 0 when called outside such a
      * behaviour or for a level that isn't such a place. */
     int (*ExitSet)(int nLevelId, int nExit, int nTargetLevelId);
     int (*WayInSet)(int nPlaceLevelId, int nOpen);
@@ -940,7 +1072,87 @@ typedef struct IblisEngine
      * "needs" names isn't found), -1 no such mod or setting. Read where it matters, each time: a change the Mods
      * screen applies holds at once. In a game with several players the server's reading is the game's. */
     int (*ModSetting)(const char* szKey);
+    /* engine/patches/0504, from a cube.transmute behaviour: whether an item in the cube is of an itemtypes.txt Code
+     * ("armo", "weap", "belt"), as the table nests them; and the tempering of one. CubeTemper returns 1 when the new
+     * item is in the cube and everything that was in it is gone, 0 (nothing changed) when it couldn't be made: the item
+     * isn't a rare in the cube with an affix, or szProperties names a property or skill the tables don't have. */
+    int (*CubeItemIsA)(unsigned int nItemId, const char* szTypeCode);
+    int (*CubeTemper)(const IblisTemper* pTemper);
+    /* engine/patches/0505, from a worn.effect behaviour: life and mana (256ths) added to the player, up to his most;
+     * the other unit stunned for nFrames (as Diablo II's own stun: not a boss, nor one that can't be); the worn item
+     * that gives the stat destroyed. Each returns 1 when done. */
+    int (*WornHeal)(int nLife, int nMana);
+    int (*WornStun)(int nFrames);
+    int (*WornDestroy)(void);
+    /* engine/patches/0510, from a quest.event behaviour: in level nLevelId of the event's game, every character of
+     * monstats Id szMonster whose AI is NpcStationary leaves as 1.14d's Izual's spirit does: after nFrames (25 a second; time
+     * for a QuestText, which isn't a talk of the game's own), once nobody is talking with him, he plays his death mode (his art's own fading), killable or not, and the level's players hear szSound (a
+     * sounds.txt row, or null). Nothing drops and no kill is counted. Only those there now. Returns how many. */
+    int (*QuestMonsterLeave)(int nLevelId, const char* szMonster, const char* szSound, int nFrames);
+    /* engine/patches/0511, from a quest.event behaviour: the mod's quest szQuest (its "id" in the manifest's "questLog")
+     * on the event's player's quest log, Diablo II's own: its state (IBLIS_PANEL_...), what the page says of it
+     * (szTextKey, a string key, at most 299 characters; null for nothing, or when done for the game's own line), what the page's last message button shows
+     * again and the speech it plays (szLastKey a string key, szLastSound a sounds.txt row; null for none), and, with
+     * bTell, the quest log button by the player's portrait, as when one of the game's own quests moves on. Send every
+     * quest at IBLIS_QUEST_JOIN; the client keeps them for the game. Returns 1 when sent. */
+    int (*QuestPanelSet)(const char* szQuest, int nState, const char* szTextKey, const char* szLastKey, const char* szLastSound, int bTell);
+    /* engine/patches/0290, from a quest.event behaviour: a mod's townsperson sells in Diablo II's own trade window. The
+     * stock is the event's player's own and is there while the window is: TradeBegin empties it for the person nNpcId (a
+     * monster of the mod's that can be talked to; 0 for Diablo II's own traders, or while he trades already); TradeAdd
+     * puts an item in it (1 when it was made and fits), as a monster.drop behaviour writes one (nGold isn't used), the
+     * same item from the same nSeed, so the stock can be given again each time; TradeOpen opens the window. Diablo II's
+     * own code sells it at its own price (an npc.txt row for the monster, or Charsi's without), buys the player's items
+     * and repairs them. An item bought leaves the stock (not with IBLIS_TRADE_ALWAYS) and comes back as an
+     * IBLIS_QUEST_TRADE event with its nTag, during which TradeAdd may put another in its place. */
+    int (*TradeBegin)(unsigned int nNpcId);
+    int (*TradeAdd)(const struct IblisMonsterDrop* pItem, unsigned int nSeed, int nTag, int nFlags);
+    int (*TradeOpen)(int nFlags);
+    /* engine/patches/0292, from a worn.effect or worn.item behaviour: 0 to nRange - 1 from the player's seed; a stat (an
+     * itemstatcost.txt row's name) of his, or with bTarget of the other unit's, as the game keeps it; a skill cast as Diablo
+     * II casts an item's own, for nothing, at the other unit or (bAtTarget 0) round the player; mana (256ths) taken, 0 and none
+     * taken when he has less; from a worn.item behaviour only, charges given back to the item's charged skills, returning how
+     * many; and as he kills a monster that isn't a champion or a unique, the monster raised to fight for him for a minute, as
+     * Diablo II's "Reanimate As" does it, or dropping once more by its place's monster.drop. */
+    int (*WornRandom)(int nRange);
+    int (*WornStat)(const char* szStat, int bTarget);
+    int (*WornCast)(const char* szSkill, int nLevel, int bAtTarget);
+    int (*WornSpendMana)(int nMana);
+    int (*WornRecharge)(int nCharges);
+    int (*WornRaise)(void);
+    int (*WornDropAgain)(void);
+    /* the same: life (256ths) taken, never his last point; 1 with a weapon in hand plus 2 while the skill he uses is a weapon's
+     * (Attack, or one whose skills.txt row asks for a kind of item; at rest, the skill under his left button); and from a worn.item behaviour, nAdd (or less) on the worn
+     * weapon's enhanced damage, up to nMost, the weapon destroyed at nBreak or below: what it has now */
+    int (*WornLoseLife)(int nLife);
+    int (*WornWeapon)(void);
+    int (*WornEnhance)(int nAdd, int nMost, int nBreak);
+    /* engine/patches/0292: whether the caster of a skill.cast behaviour (on the server), or the owner of a missile.move
+     * behaviour's missile (on either side), wears an item whose stat szStat is nValue */
+    int (*SkillWears)(const char* szStat, int nValue);
+    int (*MissileOwnerWears)(const char* szStat, int nValue);
+    /* engine/patches/0293, from a missile.move behaviour: the nearest missile of missiles.txt row szMissile within nRadius
+     * sub-tiles of this one, of the same owner, on its side; 1 when there is one, with the point it is headed for */
+    int (*MissileFindMissile)(const char* szMissile, int nRadius, int* pnTargetX, int* pnTargetY);
+    /* engine/patches/0294, from a skill.cast behaviour, or a missile.move one on the server: charges the caster (the missile's
+     * owner) holds and shows as the Assassin's charge-up skills do, counted by the stat that the states.txt row szState names.
+     * nAdd is added, at most nMost held, all lasting nFrames from the last one gained; below 0 it spends them; 0 only asks.
+     * The count then; -1 when there is no such state, or the unit hasn't the skill szSkill (null: not asked) */
+    int (*SkillCharges)(const char* szState, const char* szSkill, int nAdd, int nMost, int nFrames);
+    /* engine/patches/0517, from a quest.event behaviour: whether a state of one of Diablo II's own quests is set for the
+     * event's player in the game's difficulty. nQuest is the quest's number in his save (27 Hell's Forge), nState 0 to 15
+     * (0 the reward taken, 1 the reward waiting, 13 its goal reached: IBLIS_QUESTSTATE_...). */
+    int (*QuestStateRead)(int nQuest, int nState);
 } IblisEngine;
+#define IBLIS_QUESTSTATE_DONE 0
+#define IBLIS_QUESTSTATE_REWARD 1
+#define IBLIS_QUESTSTATE_GOAL 13
+#define IBLIS_PANEL_NOTYET 0    /* not begun: the picture dark, nothing said */
+#define IBLIS_PANEL_ACTIVE 1
+#define IBLIS_PANEL_FINISHING 2 /* done just now: the picture burns to stone when the player next looks, then it is DONE */
+#define IBLIS_PANEL_DONE 3
+#define IBLIS_TRADE_ALWAYS 1       /* TradeAdd: never runs out, as Diablo II's potions */
+#define IBLIS_TRADE_GAMBLE 2       /* TradeAdd, TradeOpen: unidentified, at Diablo II's gambling price */
+#define IBLIS_TRADE_REPAIR 1       /* TradeOpen: he repairs too */
 #define IBLIS_MONSTER_UNIQUE 1     /* SkillUnitMonster (0393): a superunique or a unique */
 #define IBLIS_MONSTER_CHAMPION 2
 #define IBLIS_MONSTER_MINION 4

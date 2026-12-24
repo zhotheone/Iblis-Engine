@@ -1,0 +1,214 @@
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp
++++ b/Source/D2Game/GAME/Game.cpp
+@@ -1813,6 +1813,7 @@
+ static int gnIblisTestObjects[8];
+ int __fastcall PLRTRADE_IblisCreateRedPortal(D2GameStrc* pGame, D2UnitStrc* pUnit, int nLevelId);   // PlrTrade.cpp
+ static int gnIblisTestOperate[8];     // -testoperate: the object to operate, and when
++D2ActiveRoomStrc* __stdcall DUNGEON_StreamRoomAtCoords(D2DrlgActStrc* ptAct, int nX, int nY); // 0x0061A140
+ static int gnIblisTestSquare[8];      // -testsquare: done (0107)
+ int __fastcall SUNIT_TeleportUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ActiveRoomStrc* pRoom, int nX, int nY, int bSkipCollisionSearch, int bSyncOtherPlayersOnly); // 0x00554EA0
+ static int gnIblisTestOperateAt[8];
+@@ -1995,7 +1996,11 @@
+         if (pAt && pAt->pDrlgRoom && pAt->pDrlgRoom->ptDrlgLevel)
+         {
+             D2DrlgLevelStrc* pLevel = pAt->pDrlgRoom->ptDrlgLevel;
+-            SUNIT_TeleportUnit(pGame, pPlayer, pAt, 5 * pLevel->nPosX + 2 * anSquare[0] + 1, 5 * pLevel->nPosY + 2 * anSquare[1] + 1, 0, 0);
++            // Iblis Engine (0500): a square far from him too, its room brought into play first
++            const int nToX = 5 * pLevel->nPosX + 2 * anSquare[0] + 1, nToY = 5 * pLevel->nPosY + 2 * anSquare[1] + 1;
++            if (D2ActiveRoomStrc* pTo = DUNGEON_StreamRoomAtCoords(pAt->pAct, nToX / 5, nToY / 5))
++                pAt = pTo;
++            SUNIT_TeleportUnit(pGame, pPlayer, pAt, nToX, nToY, 0, 0);
+             return;
+         }
+     }
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp
++++ b/Source/D2Game/Unknown_0054DAC0.cpp
+@@ -17,6 +17,7 @@
+ #include <cstring>
+ #include "D2Drlg.h"
+ #include "D2DrlgMaps.h"
++#include "D2DrlgPresets.h"
+ #include "D2LanguageNames.h"
+ #include "D2CommonApi.h"
+ struct D2ActiveRoomStrc;
+@@ -954,8 +955,178 @@
+     return 1;
+ }
+ 
++// Iblis Engine: fixtures (engine/patches/0500; docs/MODDING.md, "Fixtures"): an object, a townsperson or guards a mod puts
++// in one of Diablo II's own levels, once a game, as the room it stands in fills: in the middle (or on a spot) of one of the level's map
++// pieces (lvlprest.txt), wherever this game's map has it, or on a spot of a level that is always the same.
++struct IblisFixtureSide   // the same as the struct in engine/platform/Mods.cpp
++{
++    const char* szId;
++    const int* pnPieces;
++    int nPieces, nNth, nX, nY;
++    const char* szObject;
++    const char* szMonster;
++    const char* szGuard;
++    const char* szGuardSuper;
++    int nGuards, nPacks;
++};
++unsigned short __stdcall COLLISION_CheckMask(D2ActiveRoomStrc* pRoom, int nX, int nY, unsigned short nMask); // 0x0064CB30
++extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut);
++extern "C" int IBLIS_ModFixtureFirst(const void* pGame, int nGameId, int nFixture);
++extern "C" int IBLIS_ModFixtureTake(const void* pGame, int nGameId, int nLevelId, int nFixture, int nDifficulty, unsigned int nGameSeed);
++
++// The nth of the level's map pieces among those a fixture names, in the order the level keeps its rooms (the same on
++// every machine for a seed); a number past the last starts again from the first. 0 when the level has none.
++static D2DrlgMapStrc* D2GAME_FixturePiece(D2DrlgLevelStrc* pLevel, const IblisFixtureSide* pFixture)
++{
++    D2DrlgMapStrc* apPieces[32];
++    int nPieces = 0;
++    for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom && nPieces < 32; pRoom = pRoom->pDrlgRoomNext)
++    {
++        if (pRoom->nType != 2 || !pRoom->pMaze || !pRoom->pMaze->pMap)
++            continue;
++        int bNamed = 0, bKnown = 0;
++        for (int i = 0; i < pFixture->nPieces; ++i)
++            bNamed |= pRoom->pMaze->nLevelPrest == pFixture->pnPieces[i];
++        for (int i = 0; i < nPieces; ++i)
++            bKnown |= apPieces[i] == pRoom->pMaze->pMap;
++        if (bNamed && !bKnown)
++            apPieces[nPieces++] = pRoom->pMaze->pMap;
++    }
++    return nPieces ? apPieces[pFixture->nNth % nPieces] : 0;
++}
++
++// The free spot nearest (nX, nY) in the room, with a sub-tile clear all round it, that a player can walk to: one joined to
++// at least 150 sub-tiles of open ground in the room, so not a ledge or a gap among rocks. 1 and the spot, or 0.
++static int D2GAME_FixtureSpot(D2ActiveRoomStrc* pRoom, const D2DrlgCoordsStrc* pCoords, int nX, int nY, D2CoordStrc* pSpot)
++{
++    enum { SIDE = 96, OPEN = 150 };
++    static __declspec(thread) unsigned char aOpen[SIDE][SIDE];   // 0 blocked, 1 open, 2 joined to the spot being tried, 3 to one turned down
++    static __declspec(thread) unsigned short aQueue[SIDE * SIDE];
++    const int nWidth = (pCoords->nSubtileWidth < SIDE ? pCoords->nSubtileWidth : SIDE), nHeight = (pCoords->nSubtileHeight < SIDE ? pCoords->nSubtileHeight : SIDE);
++    for (int y = 0; y < nHeight; ++y)
++        for (int x = 0; x < nWidth; ++x)
++            aOpen[y][x] = COLLISION_CheckMask(pRoom, pCoords->nSubtileX + x, pCoords->nSubtileY + y, 0x1C09) ? 0 : 1;
++    const int nMidX = nX - pCoords->nSubtileX, nMidY = nY - pCoords->nSubtileY;
++    for (int nRing = 0; nRing < SIDE; ++nRing)
++    {
++        for (int y = nMidY - nRing; y <= nMidY + nRing; ++y)
++        {
++            for (int x = nMidX - nRing; x <= nMidX + nRing; x += (y == nMidY - nRing || y == nMidY + nRing || !nRing) ? 1 : 2 * nRing)
++            {
++                if (x < 1 || y < 1 || x >= nWidth - 1 || y >= nHeight - 1)
++                    continue;
++                int bClear = 1;
++                for (int i = 0; i < 9; ++i)
++                    bClear &= aOpen[y + i / 3 - 1][x + i % 3 - 1] == 1;
++                if (!bClear)
++                    continue;
++                int nHead = 0, nTail = 0;
++                aQueue[nTail++] = (unsigned short)(y * SIDE + x);
++                aOpen[y][x] = 2;
++                while (nHead < nTail && nTail < OPEN)
++                {
++                    const int nAt = aQueue[nHead++];
++                    static const int anStep[4] = { 1, -1, SIDE, -SIDE };
++                    for (int i = 0; i < 4; ++i)
++                    {
++                        const int nTo = nAt + anStep[i], nToX = nTo % SIDE, nToY = nTo / SIDE;
++                        if (nTo < 0 || nToX >= nWidth || nToY >= nHeight || (i < 2 && nToY != nAt / SIDE) || aOpen[nToY][nToX] != 1)
++                            continue;
++                        aOpen[nToY][nToX] = 2;
++                        aQueue[nTail++] = (unsigned short)nTo;
++                    }
++                }
++                if (nTail >= OPEN)
++                {
++                    pSpot->nX = pCoords->nSubtileX + x;
++                    pSpot->nY = pCoords->nSubtileY + y;
++                    return 1;
++                }
++                for (int i = 0; i < nTail; ++i)
++                    aOpen[aQueue[i] / SIDE][aQueue[i] % SIDE] = 3;
++            }
++        }
++    }
++    return 0;
++}
++
++static void D2GAME_PlaceFixtures(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom)
++{
++    D2DrlgLevelStrc* pLevel = pRoom->pDrlgRoom ? pRoom->pDrlgRoom->ptDrlgLevel : 0;
++    if (!pLevel || !pLevel->pDrlg)
++        return;
++    D2DrlgCoordsStrc tRoom;
++    DUNGEON_GetRoomCoordinates(pRoom, &tRoom);
++    IblisFixtureSide tFixture;
++    for (int nFixture = 0; ; ++nFixture)
++    {
++        const int nIs = IBLIS_ModFixture(pGame, pGame->nGameId, pLevel->eLevelId, nFixture, &tFixture);
++        if (nIs < 0)
++            return;
++        if (!nIs)
++            continue;
++        int nX = 5 * pLevel->nPosX + tFixture.nX, nY = 5 * pLevel->nPosY + tFixture.nY;
++        if (tFixture.nPieces)
++        {
++            const D2DrlgMapStrc* pPiece = D2GAME_FixturePiece(pLevel, &tFixture);
++            if (!pPiece)
++                continue;
++            nX = 5 * pPiece->tCoords.nPosX + (tFixture.nX >= 0 ? tFixture.nX : 5 * pPiece->tCoords.nWidth / 2);
++            nY = 5 * pPiece->tCoords.nPosY + (tFixture.nY >= 0 ? tFixture.nY : 5 * pPiece->tCoords.nHeight / 2);
++        }
++        char szLine[240];
++        if (IBLIS_ModFixtureFirst(pGame, pGame->nGameId, nFixture))
++        {
++            wsprintfA(szLine, "fixture %s: level %d, will stand by sub-tile %d,%d (square %d,%d)", tFixture.szId, pLevel->eLevelId, nX, nY,
++                      (nX - 5 * pLevel->nPosX) / 2, (nY - 5 * pLevel->nPosY) / 2);
++            IBLIS_ModLogLine(szLine);
++        }
++        if (nX < tRoom.nSubtileX || nY < tRoom.nSubtileY || nX >= tRoom.nSubtileX + tRoom.nSubtileWidth || nY >= tRoom.nSubtileY + tRoom.nSubtileHeight)
++            continue;
++        const int nPacks = IBLIS_ModFixtureTake(pGame, pGame->nGameId, pLevel->eLevelId, nFixture, pGame->nDifficulty, pLevel->pDrlg->dwGameLowSeed);
++        if (nPacks < 0)
++            continue;
++        D2CoordStrc tSpot;
++        tSpot.nX = nX;
++        tSpot.nY = nY;
++        int bObject = 0, bMonster = 0, nGuards = 0;
++        if (tFixture.szObject)
++        {
++            const int nObject = D2GAME_ObjectRowByName(tFixture.szObject);
++            if (nObject >= 0 && D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot))
++            {
++                if (D2UnitStrc* pObject = SUNIT_CreatePresetUnit(pGame, pRoom, UNIT_OBJECT, nObject, tSpot.nX, tSpot.nY, 0, 0))
++                {
++                    UNITROOM_RefreshUnit(pObject);
++                    bObject = 1;
++                }
++            }
++        }
++        if (tFixture.szMonster)
++        {
++            const int nMonsterId = FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, tFixture.szMonster, 0);
++            bMonster = nMonsterId >= 0 && IBLIS_SpawnPlannedMonster(pGame, pRoom, nX, nY, nMonsterId) ? 1 : 0;
++        }
++        if (tFixture.szGuardSuper && nPacks)
++        {
++            const int nSuper = FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, tFixture.szGuardSuper, 0);
++            nGuards = nSuper >= 0 && D2GAME_SpawnSuperUnique(pGame, pRoom, tSpot.nX, tSpot.nY, nSuper) ? 1 : 0;
++        }
++        else if (tFixture.szGuard)
++        {
++            const int nMonsterId = FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, tFixture.szGuard, 0);
++            for (int i = 0; nMonsterId >= 0 && i < nPacks * tFixture.nGuards; ++i)
++                nGuards += D2GAME_SpawnMonster(pGame, pRoom, tSpot.nX, tSpot.nY, nMonsterId, 1, 12, 0) ? 1 : 0;
++        }
++        wsprintfA(szLine, "fixture %s: level %d, a room at %d,%d, spot %d,%d: object %d, townsperson %d, guards %d (%d packs)", tFixture.szId,
++                  pLevel->eLevelId, tRoom.nSubtileX, tRoom.nSubtileY, tSpot.nX, tSpot.nY, bObject, bMonster, nGuards, nPacks);
++        IBLIS_ModLogLine(szLine);
++    }
++}
++
+ void __fastcall D2GAME_PopulateRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom)
+ {
++    D2GAME_PlaceFixtures(pGame, pRoom);   // Iblis Engine (0500)
+     if (D2GAME_PopulateModRoom(pGame, pRoom))
+     {
+         return;

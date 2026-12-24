@@ -1,0 +1,105 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-22 18:50:15.423312862 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-22 18:50:15.443221098 -0800
+@@ -819,6 +819,17 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0283): D2R's skill_missile_damage_scale by name, not by D2R's row number (360): another mod's first
++// added rows take the same numbers (Iblis: Scions' item_echo_lowlife is row 360 without Iblis: Resurrected). -1: none
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++static int IBLIS_MissileScaleStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_missile_damage_scale");
++    return nStat;
++}
++
+ // 0x005A89A0
+ void __fastcall MISSMODE_FillDamageParams(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pMissile, D2UnitStrc* pTarget, D2DamageStrc* pDamage)
+ {
+@@ -908,9 +919,9 @@
+ 
+     // Iblis Engine (engine/patches/0196): the missile's skill_missile_damage_scale (stat 360, given it from its owner
+     // when it was made): its physical and elemental damage times stat/100, as D2R's 0x140465420 does (0x140449E50)
+-    if (360 < sgptDataTables->nItemStatCostTxtRecordCount)
++    if (IBLIS_MissileScaleStat() >= 0)
+     {
+-        const int nScale = STATLIST_UnitGetStatValue(pMissile, 360, 0);
++        const int nScale = STATLIST_UnitGetStatValue(pMissile, IBLIS_MissileScaleStat(), 0);
+         if (nScale)
+         {
+             const float fScale = (float)nScale / 100.0f;
+diff -ruN a/Source/D2Game/MISSILES/Missiles.cpp b/Source/D2Game/MISSILES/Missiles.cpp
+--- a/Source/D2Game/MISSILES/Missiles.cpp	2026-12-22 18:50:15.423280975 -0800
++++ b/Source/D2Game/MISSILES/Missiles.cpp	2026-12-22 18:50:15.442409341 -0800
+@@ -178,6 +178,17 @@
+     STATLIST_SetUnitStat(pMissile, STAT_PIERCE_IDX, nPierceIndex, 0);
+ }
+ 
++// Iblis Engine (0283): D2R's skill_missile_damage_scale by name, not by D2R's row number (360): another mod's first
++// added rows take the same numbers (Iblis: Scions' item_echo_lowlife is row 360 without Iblis: Resurrected). -1: none
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++static int IBLIS_MissileScaleStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_missile_damage_scale");
++    return nStat;
++}
++
+ // 0x0059FA30
+ D2UnitStrc* __fastcall MISSILES_CreateMissileFromParams(D2GameStrc* pGame, D2MissileStrc* pMissileParams)
+ {
+@@ -448,12 +459,12 @@
+     // Iblis Engine (engine/patches/0196): the owner's skill_missile_damage_scale (stat 360, D2R's, from a mod's
+     // itemstatcost.txt) goes onto the missile, as D2R's 0x1405371A0 does; MISSMODE_FillDamageParams scales by it.
+     // 1.14d has no stat 360, so nothing changes without such a mod.
+-    if (pMissileParams->pOwner && 360 < sgptDataTables->nItemStatCostTxtRecordCount)
++    if (pMissileParams->pOwner && IBLIS_MissileScaleStat() >= 0)
+     {
+-        const int nScale = STATLIST_UnitGetStatValue(pMissileParams->pOwner, 360, 0);
++        const int nScale = STATLIST_UnitGetStatValue(pMissileParams->pOwner, IBLIS_MissileScaleStat(), 0);
+         if (nScale)
+         {
+-            STATLIST_SetUnitStat(pMissile, 360, nScale, 0);
++            STATLIST_SetUnitStat(pMissile, IBLIS_MissileScaleStat(), nScale, 0);
+         }
+     }
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-22 18:50:15.425044262 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-22 18:50:15.444435388 -0800
+@@ -4644,6 +4644,17 @@
+ D2UnitStrc* __fastcall SKILLS_CreateMissileFromOrigin(D2GameStrc* pGame, int nMissileId, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nX, int nY, int nTargetX, int nTargetY, int bSkipCheck); // 0x0056EE90
+ extern "C" int IBLIS_SkillExtraParam(int nSkillId, int nParam);
+ 
++// Iblis Engine (0283): D2R's skill_missile_damage_scale by name, not by D2R's row number (360): another mod's first
++// added rows take the same numbers (Iblis: Scions' item_echo_lowlife is row 360 without Iblis: Resurrected). -1: none
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++static int IBLIS_MissileScaleStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_missile_damage_scale");
++    return nStat;
++}
++
+ int __fastcall SKILLS_SrvDo166_EchoingStrike(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pSkillsTxtRecord = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -4711,10 +4722,10 @@
+                 STATLIST_SetUnitStat(pMissile, STAT_DAMAGEPERCENT, STATLIST_UnitGetStatValue(pMissile, STAT_DAMAGEPERCENT, 0) + nBladeBonus, 0);
+             // calc6 as the blade's skill_missile_damage_scale (stat 360, read by MISSMODE_FillDamageParams since 0196):
+             // the scale it took from its owner times calc6/100, or calc6; all blades but the first when Param11 is set
+-            if (nPercent != 100 && (i || !bFirstFull) && 360 < sgptDataTables->nItemStatCostTxtRecordCount)
++            if (nPercent != 100 && (i || !bFirstFull) && IBLIS_MissileScaleStat() >= 0)
+             {
+-                const int nScale = STATLIST_UnitGetStatValue(pMissile, 360, 0);
+-                STATLIST_SetUnitStat(pMissile, 360, nScale ? nScale * nPercent / 100 : nPercent, 0);
++                const int nScale = STATLIST_UnitGetStatValue(pMissile, IBLIS_MissileScaleStat(), 0);
++                STATLIST_SetUnitStat(pMissile, IBLIS_MissileScaleStat(), nScale ? nScale * nPercent / 100 : nPercent, 0);
+             }
+         }
+         return 1;

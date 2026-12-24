@@ -1,0 +1,240 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 14:58:15.407817782 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 14:58:15.449003117 -0800
+@@ -2044,6 +2044,37 @@
+     return nFound;
+ }
+ 
++// Iblis Engine (engine/patches/0293): the nearest missile of missiles.txt row nClass within nRadius sub-tiles of this one, of the
++// same owner, in its room and those beside it; 1 when there is one, with where it is headed
++extern "C" int IBLIS_CltMissileFindMissile(void* pUnit, int nClass, int nRadius, int* pnX, int* pnY)
++{
++    D2UnitStrc* pMissile = (D2UnitStrc*)pUnit;
++    D2ActiveRoomStrc* pRoom = pMissile ? UNITS_GetRoom(pMissile) : 0;
++    if (!pRoom || nClass < 0)
++        return 0;
++    D2UnitStrc* pOwner = CUNIT_GetOwnerUnit(pMissile);
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    D2ActiveRoomStrc** ppRooms = 0;
++    int nRooms = 0, nBest = nRadius + 1;
++    DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++    for (int r = 0; r < nRooms; ++r)
++        for (D2UnitStrc* p = ppRooms[r] ? ppRooms[r]->pUnitFirst : 0; p; p = p->ptRoomNext)
++        {
++            if (p->dwUnitType != UNIT_MISSILE || p == pMissile || (int)p->dwClassId != nClass || !p->pDynamicPath || CUNIT_GetOwnerUnit(p) != pOwner)
++                continue;
++            int dx = CLIENTS_GetUnitX(p) - nX, dy = CLIENTS_GetUnitY(p) - nY;
++            dx = dx < 0 ? -dx : dx;
++            dy = dy < 0 ? -dy : dy;
++            const int d = dx > dy ? dx : dy;
++            if (d >= nBest)
++                continue;
++            nBest = d;
++            *pnX = p->pDynamicPath->tTargetCoord.X;
++            *pnY = p->pDynamicPath->tTargetCoord.Y;
++        }
++    return nBest <= nRadius;
++}
++
+ // Iblis Engine (engine/patches/0292): on the client, whether a missile's owner wears an item whose szStat is nValue (the local
+ // player's items, and what is seen of the others')
+ D2UnitStrc* __stdcall INVENTORY_GetItemFromBodyLoc(D2InventoryStrc* pInventory, int nBodyLoc);
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 14:58:15.399664446 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 14:58:15.449473771 -0800
+@@ -821,6 +821,20 @@
+     return nRow >= 0 && nRow < sgtDataTables.nItemStatCostTxtRecordCount ? nRow : -1;
+ }
+ 
++// Iblis Engine (engine/patches/0293): a missiles.txt row's number by its Missile name, -1 when the table has none
++extern "C" int IBLIS_MissileIdByName(const char* szMissile)
++{
++    char szLower[128];
++    int i = 0;
++    for (; szMissile && szMissile[i] && i < 127; ++i)
++        szLower[i] = (szMissile[i] >= 'A' && szMissile[i] <= 'Z') ? (char)(szMissile[i] - 'A' + 'a') : szMissile[i];
++    szLower[i] = 0;
++    if (!i || !sgtDataTables.pMissilesLinker)
++        return -1;
++    const int nRow = FOG_GetLinkIndex(sgtDataTables.pMissilesLinker, szLower, 0);
++    return nRow >= 0 && nRow < sgtDataTables.nMissilesTxtRecordCount ? nRow : -1;
++}
++
+ extern "C" int IBLIS_SkillExtraCalc(int nSkillId, int nCalc)
+ {
+     if (nSkillId < 0 || nSkillId >= gnIblisSkillExtraCalc || nCalc < 5 || nCalc > 10)
+diff -ruN a/Source/D2Common/UNITS/Missile.cpp b/Source/D2Common/UNITS/Missile.cpp
+--- a/Source/D2Common/UNITS/Missile.cpp	2026-12-23 14:58:15.399221916 -0800
++++ b/Source/D2Common/UNITS/Missile.cpp	2026-12-23 14:58:15.446774822 -0800
+@@ -532,10 +532,12 @@
+     return SEED_RollRandomNumber(pSeed) & (nMax - 1);
+ }
+ 
++extern "C" int IBLIS_StillCritical(D2UnitStrc* pUnit);   // Iblis Engine (0293): D2Game UNIT/SUnitDmg.cpp
++
+ // 0x0064A850
+ static int __stdcall MISSILE_CheckCritical(D2UnitStrc* unit, D2UnitStrc* item)
+ {
+-    int chance = STATLIST_UnitGetStatValue(unit, 337, 0);
++    int chance = STATLIST_UnitGetStatValue(unit, 337, 0) + IBLIS_StillCritical(unit);   // Iblis Engine (0293)
+     if ((int)SEED_RollLimitedRandomNumber_Inline(&unit->pSeed, 100) < chance)
+         return 1;
+     chance = STATLIST_UnitGetItemStatOrSkillStatValue(unit, 141, 0);
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-23 14:58:15.405329675 -0800
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-23 14:58:15.446460836 -0800
+@@ -2493,8 +2493,10 @@
+ extern "C" void IBLIS_ThrowRefillPlayer(D2GameStrc* pGame, D2UnitStrc* pUnit);
+ extern "C" void IBLIS_LowLifePassives(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0197)
+ extern "C" void IBLIS_TimedPetsUpdate(D2GameStrc* pGame);   // Iblis Engine (0190)
++extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit);   // Iblis Engine (0293): UNIT/SUnitDmg.cpp
+ static void __fastcall IBLIS_ThrowRefillClient(D2ClientStrc* pClient, void* pContext)
+ {
++    IBLIS_StillUpdatePlayer(CLIENTS_GetPlayerFromClient(pClient, 0));   // Iblis Engine (0293)
+     IBLIS_ThrowRefillPlayer((D2GameStrc*)pContext, CLIENTS_GetPlayerFromClient(pClient, 0));
+     IBLIS_LowLifePassives((D2GameStrc*)pContext, CLIENTS_GetPlayerFromClient(pClient, 0));   // Iblis Engine (0197), SkillAma.cpp
+ }
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 14:58:15.403312032 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 14:58:15.450699267 -0800
+@@ -4061,6 +4061,10 @@
+     }
+ 
+     pDamage->wResultFlags |= 1;
++    {   // Iblis Engine (0293): a mod's passive_close_damage
++        extern int IBLIS_CloseDamage(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nDamage);   // UNIT/SUnitDmg.cpp
++        pDamage->dwPhysDamage += IBLIS_CloseDamage(pOwner, pDefender, pDamage->dwPhysDamage);
++    }
+ 
+     if (!STATES_CheckState(pDefender, STATE_UNINTERRUPTABLE))
+     {
+@@ -4330,6 +4334,37 @@
+     return nFound;
+ }
+ 
++// Iblis Engine (engine/patches/0293): the nearest missile of missiles.txt row nClass within nRadius sub-tiles of this one, of the
++// same owner, in its room and those beside it; 1 when there is one, with where it is headed
++extern "C" int IBLIS_SrvMissileFindMissile(void* pUnit, int nClass, int nRadius, int* pnX, int* pnY)
++{
++    D2UnitStrc* pMissile = (D2UnitStrc*)pUnit;
++    D2ActiveRoomStrc* pRoom = pMissile ? UNITS_GetRoom(pMissile) : 0;
++    if (!pRoom || nClass < 0)
++        return 0;
++    D2UnitStrc* pOwner = SUNIT_GetOwner(gpIblisMissileGame, pMissile);
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    D2ActiveRoomStrc** ppRooms = 0;
++    int nRooms = 0, nBest = nRadius + 1;
++    DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++    for (int r = 0; r < nRooms; ++r)
++        for (D2UnitStrc* p = ppRooms[r] ? ppRooms[r]->pUnitFirst : 0; p; p = p->ptRoomNext)
++        {
++            if (p->dwUnitType != UNIT_MISSILE || p == pMissile || (int)p->dwClassId != nClass || !p->pDynamicPath || SUNIT_GetOwner(gpIblisMissileGame, p) != pOwner)
++                continue;
++            int dx = CLIENTS_GetUnitX(p) - nX, dy = CLIENTS_GetUnitY(p) - nY;
++            dx = dx < 0 ? -dx : dx;
++            dy = dy < 0 ? -dy : dy;
++            const int d = dx > dy ? dx : dy;
++            if (d >= nBest)
++                continue;
++            nBest = d;
++            *pnX = p->pDynamicPath->tTargetCoord.X;
++            *pnY = p->pDynamicPath->tTargetCoord.Y;
++        }
++    return nBest <= nRadius;
++}
++
+ // the behaviour registered under the missile's name, looked up once per class (none without a mod profile); 1 when it
+ // ended the missile
+ static int IBLIS_SrvMissileNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 14:58:15.404516983 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 14:58:15.447201275 -0800
+@@ -1148,6 +1148,79 @@
+     }
+ }
+ 
++// Iblis Engine (engine/patches/0293): two of a mod's itemstatcost.txt stats, by name, which a passive skill gives:
++// `passive_still_critical`, a chance of a critical strike added to passive_critical_strike's for a player who has stood where
++// he is for a second (25 frames); `passive_close_damage`, the percent more physical damage his missiles do to a target within
++// ten sub-tiles of him, less the farther it is, none from twenty. Without such stats nothing is looked at.
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++struct IblisStillPlayer { D2UnitStrc* pUnit; unsigned int nId; int nX, nY, nFrames; };
++static IblisStillPlayer gaIblisStill[64];
++static int IBLIS_StillStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("passive_still_critical");
++    return nStat;
++}
++// each frame, for each player (GAME/Game.cpp): how many frames he has stood still
++extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit)
++{
++    if (IBLIS_StillStat() < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || STATLIST_UnitGetStatValue(pUnit, IBLIS_StillStat(), 0) <= 0)
++        return;
++    IblisStillPlayer* pAt = 0;
++    for (int i = 0; i < 64; ++i)   // his own, or a free one
++    {
++        if (gaIblisStill[i].pUnit == pUnit)
++        {
++            pAt = &gaIblisStill[i];
++            break;
++        }
++        if (!pAt && !gaIblisStill[i].pUnit)
++            pAt = &gaIblisStill[i];
++    }
++    if (!pAt)
++        pAt = &gaIblisStill[pUnit->dwUnitId % 64];
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit);
++    if (pAt->pUnit != pUnit || pAt->nId != pUnit->dwUnitId || pAt->nX != nX || pAt->nY != nY)
++    {
++        pAt->pUnit = pUnit;
++        pAt->nId = pUnit->dwUnitId;
++        pAt->nX = nX;
++        pAt->nY = nY;
++        pAt->nFrames = 0;
++    }
++    else if (pAt->nFrames < 25)
++        ++pAt->nFrames;
++}
++extern "C" int IBLIS_StillCritical(D2UnitStrc* pUnit)
++{
++    if (IBLIS_StillStat() < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    const int nChance = STATLIST_UnitGetStatValue(pUnit, IBLIS_StillStat(), 0);
++    for (int i = 0; nChance > 0 && i < 64; ++i)
++        if (gaIblisStill[i].pUnit == pUnit && gaIblisStill[i].nId == pUnit->dwUnitId)
++            return gaIblisStill[i].nFrames >= 25 ? nChance : 0;
++    return 0;
++}
++int IBLIS_CloseDamage(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nDamage)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("passive_close_damage");
++    if (nStat < 0 || !pAttacker || !pDefender || pAttacker->dwUnitType != UNIT_PLAYER || nDamage <= 0)
++        return 0;
++    const int nPercent = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nPercent <= 0)
++        return 0;
++    int nDx = CLIENTS_GetUnitX(pAttacker) - CLIENTS_GetUnitX(pDefender), nDy = CLIENTS_GetUnitY(pAttacker) - CLIENTS_GetUnitY(pDefender);
++    nDx = nDx < 0 ? -nDx : nDx;
++    nDy = nDy < 0 ? -nDy : nDy;
++    const int nDistance = nDx > nDy ? nDx + nDy / 2 : nDy + nDx / 2;
++    if (nDistance >= 20)
++        return 0;
++    return (int)((long long)nDamage * (nDistance <= 10 ? nPercent : nPercent * (20 - nDistance) / 10) / 100);
++}
++
+ // 0x0057B7D0
+ void __fastcall SUNITDMG_FillDamageValues(D2GameStrc* pGame,D2UnitStrc* pAttacker,D2UnitStrc* pDefender,D2DamageStrc* pDamage,int nWeapon,unsigned char nSrcDam)
+ {
+@@ -1177,7 +1250,7 @@
+             }
+         }
+         {
+-            int nChance=STATLIST_UnitGetStatValue(pAttacker,STAT_PASSIVE_CRITICAL_STRIKE,0);
++            int nChance=STATLIST_UnitGetStatValue(pAttacker,STAT_PASSIVE_CRITICAL_STRIKE,0)+IBLIS_StillCritical(pAttacker);   // Iblis Engine (0293)
+             if(nChance>0 && SEED_RollInRange(&pAttacker->pSeed,0,100)<nChance) goto critical;
+             nChance=STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker,STAT_ITEM_DEADLYSTRIKE,0);
+             if(nChance<=0 || SEED_RollInRange(&pAttacker->pSeed,0,100)>=nChance) goto elemental;

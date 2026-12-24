@@ -1,0 +1,621 @@
+diff -ruN a/Source/D2Common/DRLG/Drlg.cpp b/Source/D2Common/DRLG/Drlg.cpp
+--- a/Source/D2Common/DRLG/Drlg.cpp	2026-12-23 15:06:46.631246727 -0800
++++ b/Source/D2Common/DRLG/Drlg.cpp	2026-12-23 13:56:34.598949108 -0800
+@@ -7,6 +7,7 @@
+ #ifndef D2_IMAGE_LAYOUT_CHECK_FAIL
+ #define D2_IMAGE_LAYOUT_CHECK_FAIL -1
+ #endif
++#include "IblisInset.h"
+ #include "D2LevelIds.h"
+ #include "D2DataTbls.h"
+ #include "D2Txt.h"
+@@ -1125,12 +1126,31 @@
+     return pLevel;
+ }
+ 
++// Iblis Engine (0512): whether a tile inside pLevel's rectangle is another level's: an inner one's holds only its cells, and
++// the one around it the rest
++static int IBLIS_TileIsAnotherLevels(D2DrlgLevelStrc* pLevel, int nX, int nY)
++{
++    const IblisInset* pInset;
++    for (int i = 0; (pInset = IBLIS_ModInset(i)) != 0; ++i)
++    {
++        if (pLevel->eLevelId != pInset->nLevel && pLevel->eLevelId != pInset->nIn)
++            continue;
++        const int bInner = pLevel->eLevelId == pInset->nLevel;
++        const int nTileX = nX - pLevel->nPosX - (bInner ? 0 : 8 * pInset->nX);
++        const int nTileY = nY - pLevel->nPosY - (bInner ? 0 : 8 * pInset->nY);
++        const int bHas = nTileX >= 0 && nTileY >= 0 && IBLIS_InsetHas(pInset, nTileX / 8, nTileY / 8);
++        if (bHas != bInner)
++            return 1;
++    }
++    return 0;
++}
++
+ // 0x006427A0
+ int __fastcall DRLG_GetLevelIdFromCoordinates(D2DrlgStrc* pDrlg, int nX, int nY)
+ {
+     for (D2DrlgLevelStrc* pLevel = pDrlg->pLevel; pLevel; pLevel = pLevel->pNextLevel)
+     {
+-        if (DRLGROOM_AreXYInsideCoordinates(&pLevel->pLevelCoords, nX, nY))
++        if (DRLGROOM_AreXYInsideCoordinates(&pLevel->pLevelCoords, nX, nY) && !IBLIS_TileIsAnotherLevels(pLevel, nX, nY))
+         {
+             return pLevel->eLevelId;
+         }
+diff -ruN a/Source/D2Common/DRLG/Maze.cpp b/Source/D2Common/DRLG/Maze.cpp
+--- a/Source/D2Common/DRLG/Maze.cpp	2026-12-23 15:06:46.263553382 -0800
++++ b/Source/D2Common/DRLG/Maze.cpp	2026-12-23 13:56:34.599183255 -0800
+@@ -1,3 +1,4 @@
++#include "IblisInset.h"
+ #include "D2LevelIds.h"
+ #include "D2Common.h"
+ #include "D2CommonInternal.h"
+@@ -1561,6 +1562,29 @@
+     D2DrlgRoomStrc* pParentRoom = DRLGMAZE_GetFreeLocationForRoomNorth(pLevel);
+     DRLGMAZE_InitRoomFixedPreset(pParentRoom, 3, 852, -1, 1);
+ 
++    if (IBLIS_InsetOf(LEVEL_CHAOSSANCTUM, 1))
++    {
++        // Iblis Engine (0512): the Sanctuary stands inside another level, so the River's bridge to it isn't laid, and the
++        // River lies where the Sanctuary's own row has its south edge
++        DRLGMAZE_ScanReplaceSpecialPreset(pLevel, &gnAct4LavaForgeIds[MAZE_RollSeed(&pLevel->pSeed) & 1], 0);
++        DRLGMAZE_FillBlankMazeSpaces(pLevel, 836, 0);
++        const D2LevelDefBin* pDef = DATATBLS_GetLevelDefRecord(LEVEL_CHAOSSANCTUM);
++        int nMinX = 0, nMinY = 0, nMaxX = 0, nMaxY = 0;
++        DRLG_GetMinAndMaxCoordinatesFromLevel(pLevel, &nMinX, &nMinY, &nMaxX, &nMaxY);
++        const int nToX = pDef->dwOffsetX;
++        const int nToY = pDef->dwOffsetY + pDef->dwSizeY[pLevel->pDrlg->nDifficulty];
++        for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom; pRoom = pRoom->pDrlgRoomNext)
++        {
++            pRoom->pDrlgCoord.nPosX += nToX - nMinX;
++            pRoom->pDrlgCoord.nPosY += nToY - nMinY;
++        }
++        pLevel->nPosX = nToX;
++        pLevel->nPosY = nToY;
++        pLevel->nWidth = nMaxX - nMinX;
++        pLevel->nHeight = nMaxY - nMinY;
++        return;
++    }
++
+     pParentRoom = DRLGMAZE_GetFreeLocationForRoomSouth(pLevel);
+     D2DrlgRoomStrc* pBridgeRoomEx1 = DRLGMAZE_InitRoomFixedPreset(pParentRoom, 1, 855, -1, 1);
+     D2DrlgRoomStrc* pBridgeRoomEx2 = DRLGMAZE_PlaceAdjacentPresetRoom(pBridgeRoomEx1, 1, 0);
+diff -ruN a/Source/D2Common/DRLG/OutPlace.cpp b/Source/D2Common/DRLG/OutPlace.cpp
+--- a/Source/D2Common/DRLG/OutPlace.cpp	2026-12-23 15:06:46.396982345 -0800
++++ b/Source/D2Common/DRLG/OutPlace.cpp	2026-12-23 13:56:34.598739585 -0800
+@@ -1,6 +1,7 @@
+ #ifndef D2_UINTPTR
+ #define D2_UINTPTR unsigned int
+ #endif
++#include "IblisInset.h"
+ #include "D2Common.h"
+ #include "D2CommonInternal.h"
+ 
+@@ -2458,6 +2459,20 @@
+     DRLG_GetLevel(pDrlg, LEVEL_OUTERSTEPPES)->pOutdoors->dwFlags |= gnDrlgLinkFlags;
+ 
+     DRLGOUTPLACE_AddLevelOrths(pDrlg, 0x6A, 0x67);
++
++    // Iblis Engine: a level a mod sets inside another (0512) goes to its place in it, and each sees the other
++    const IblisInset* pInset;
++    for (int i = 0; (pInset = IBLIS_ModInset(i)) != 0; ++i)
++    {
++        D2DrlgLevelStrc* pOuter = DRLG_GetLevel(pDrlg, pInset->nIn);
++        D2DrlgLevelStrc* pInner = DRLG_GetLevel(pDrlg, pInset->nLevel);
++        pInner->nPosX = pOuter->nPosX + 8 * pInset->nX;
++        pInner->nPosY = pOuter->nPosY + 8 * pInset->nY;
++        pInner->nWidth = 8 * pInset->nWide;
++        pInner->nHeight = 8 * pInset->nHigh;
++        DRLG_SetWarpId(DRLG_GetDrlgWarpFromLevelId(pDrlg, pInset->nIn), pInset->nLevel, -1, -1);
++        DRLG_SetWarpId(DRLG_GetDrlgWarpFromLevelId(pDrlg, pInset->nLevel), pInset->nIn, -1, -1);
++    }
+ }
+ 
+ // 0x00678A70
+diff -ruN a/Source/D2Common/DRLG/OutSiege.cpp b/Source/D2Common/DRLG/OutSiege.cpp
+--- a/Source/D2Common/DRLG/OutSiege.cpp	2026-12-23 15:06:46.263737330 -0800
++++ b/Source/D2Common/DRLG/OutSiege.cpp	2026-12-23 13:57:21.011882262 -0800
+@@ -1,3 +1,4 @@
++#include "IblisInset.h"
+ #include "D2LevelIds.h"
+ #include "D2DrlgPresets.h"
+ #include "D2DrlgRooms.h"
+@@ -672,6 +673,122 @@
+     }
+ }
+ 
++// Iblis Engine: levels a mod sets inside others (0512; Include/IblisInset.h)
++int __fastcall DATATBLS_GetVisFlagToLevel(D2DrlgLevelStrc* pLevel, D2DrlgLevelStrc* pOtherLevel); // 0x00673FF0
++
++// Edges the hole for an inner level as the level's outside is edged, blanks it, and marks the cells beside it as seeing it.
++// The edge runs round the inner level's cells without its gate, whose sides are the edge's own.
++static void IBLIS_CutInset(D2DrlgLevelStrc* pLevel, const IblisInset* pInset)
++{
++    enum { MAX_CORNERS = 64 };
++    static const int anStep[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };   // south, and each the last's left hand
++    D2DrlgOutdoorInfoStrc* pInfo = pLevel->pOutdoors;
++    if (pInset->nX + pInset->nWide >= pInfo->nGridWidth || pInset->nY + pInset->nHigh >= pInfo->nGridHeight
++        || pInfo->nGridWidth * pInfo->nGridHeight > 1024)
++    {
++        FOG_DisplayHalt("A mod's inset doesn't fit in its level, or the level is over 1024 cells", FOG_GetReturnAddress(), __LINE__);
++        exit(-1);
++    }
++#define EDGED(x, y) (IBLIS_InsetHas(pInset, (x), (y)) && ((x) != pInset->nGateX || (y) != pInset->nGateY))
++    int nStartX = 0;
++    int nStartY = 0;
++    while (!EDGED(nStartX, nStartY))
++        if (++nStartX == pInset->nWide)
++        {
++            nStartX = 0;
++            if (++nStartY == pInset->nHigh)
++                return;
++        }
++    --nStartX;
++    --nStartY;
++
++    D2DrlgVertexStrc aCorners[MAX_CORNERS] = {};
++    int nCorners = 0;
++    int nX = nStartX;
++    int nY = nStartY;
++    int nDir = 0;
++    do
++    {
++        aCorners[nCorners].nPosX = pInset->nX + nX;
++        aCorners[nCorners].nPosY = pInset->nY + nY;
++        if (++nCorners == MAX_CORNERS)
++            return;
++        for (;;)
++        {
++            nX += anStep[nDir][0];
++            nY += anStep[nDir][1];
++            const int nLeft = (nDir + 1) & 3;
++            if (!EDGED(nX + anStep[nLeft][0], nY + anStep[nLeft][1]))
++            {
++                nDir = nLeft;
++                break;
++            }
++            if (EDGED(nX + anStep[nDir][0], nY + anStep[nDir][1]))
++            {
++                nDir = (nDir + 3) & 3;
++                break;
++            }
++        }
++    }
++    while (nX != nStartX || nY != nStartY);
++#undef EDGED
++    for (int i = 0; i < nCorners; ++i)
++        aCorners[i].pNext = &aCorners[(i + 1) % nCorners];
++
++    D2DrlgVertexStrc* pOutside = pInfo->pVertex;
++    pInfo->pVertex = aCorners;
++    DRLGOUTPLACE_PlaceAct1245OutdoorBorders(pLevel);
++    pInfo->pVertex = pOutside;
++
++    const int nVisFlag = DATATBLS_GetVisFlagToLevel(pLevel, DRLG_GetLevel(pLevel->pDrlg, pInset->nLevel));
++    for (int y = -1; y <= pInset->nHigh; ++y)
++        for (int x = -1; x <= pInset->nWide; ++x)
++        {
++            if (IBLIS_InsetHas(pInset, x, y))
++            {
++                DRLGOUTDOORS_SetBlankGridCell(pLevel, pInset->nX + x, pInset->nY + y);
++                continue;
++            }
++            for (int i = 0; i < 9; ++i)
++                if (IBLIS_InsetHas(pInset, x + i % 3 - 1, y + i / 3 - 1))
++                {
++                    DRLGGRID_AlterGridFlag(&pInfo->pGrid[1], pInset->nX + x, pInset->nY + y, nVisFlag, 0);
++                    break;
++                }
++        }
++}
++
++// Keeps the ground before the gate clear while the level's edges and ruins are placed (bKeep), and gives it back after
++static void IBLIS_KeepPlaza(D2DrlgLevelStrc* pLevel, const IblisInset* pInset, int bKeep)
++{
++    for (int i = 0; i < pInset->nPlaza; ++i)
++    {
++        const int nX = pInset->nX + pInset->pnPlaza[2 * i];
++        const int nY = pInset->nY + pInset->pnPlaza[2 * i + 1];
++        if (bKeep)
++            DRLGGRID_AlterGridFlag(&pLevel->pOutdoors->pGrid[0], nX, nY, 0, 3);
++        DRLGGRID_AlterGridFlag(&pLevel->pOutdoors->pGrid[2], nX, nY, 0xC00, bKeep ? 3 : 5);
++    }
++}
++
++// The inner level's pieces, where 1.14d lays gAct4Level108Presets
++static void IBLIS_SpawnInsetPieces(D2DrlgLevelStrc* pLevel, const IblisInset* pInset)
++{
++    const int nVisFlag = DATATBLS_GetVisFlagToLevel(pLevel, DRLG_GetLevel(pLevel->pDrlg, pInset->nIn));
++    for (int nY = 0; nY < pInset->nHigh; ++nY)
++        for (int nX = 0; nX < pInset->nWide; ++nX)
++            if (!IBLIS_InsetHas(pInset, nX, nY))
++                DRLGOUTDOORS_SetBlankGridCell(pLevel, nX, nY);
++    for (int i = 0; i < pInset->nWide / 3 * (pInset->nHigh / 3); ++i)
++        if (pInset->pnPieces[i])
++        {
++            const int nX = i % (pInset->nWide / 3) * 3;
++            const int nY = i / (pInset->nWide / 3) * 3;
++            DRLGGRID_AlterGridFlag(&pLevel->pOutdoors->pGrid[1], nX, nY, nVisFlag, 0);
++            DRLGOUTDOORS_SpawnOutdoorLevelPresetEx(pLevel, nX, nY, pInset->pnPieces[i], -1, 0);
++        }
++}
++
+ // 0x0067E6A0
+ static void DRLGOUTSIEGE_SpawnAct4Presets(D2DrlgLevelStrc* pLevel)
+ {
+@@ -683,6 +800,9 @@
+     int nFirst = gAct4FirstPresetBase[pLevel->eLevelId - 104];
+     int nSecond = gAct4SecondPresetBase[pLevel->eLevelId - 104];
+ 
++    const IblisInset* pInset = IBLIS_InsetOf(pLevel->eLevelId, 0);   // Iblis Engine: a mod's larger level has more of them (0512)
++    for (int nTimes = pInset ? pInset->nRuins : 1; nTimes > 0; --nTimes)
++    {
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nFirst, -1, 0, 15);
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nFirst + 1, -1, 0, 15);
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nFirst + 1, -1, 0, 15);
+@@ -710,11 +830,18 @@
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nSecond + 3, -1, 0, 15);
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nSecond + 3, -1, 0, 15);
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nSecond + 3, -1, 0, 15);
++    }
+ }
+ 
+ // 0x0067E840
+ static void DRLGOUTSIEGE_SpawnSanctumPresets(D2DrlgLevelStrc* pLevel)
+ {
++    if (const IblisInset* pInset = IBLIS_InsetOf(pLevel->eLevelId, 1))   // Iblis Engine (0512)
++    {
++        IBLIS_SpawnInsetPieces(pLevel, pInset);
++        return;
++    }
++
+     for (int i = 0; i < 25; ++i)
+     {
+         DRLGOUTDOORS_SpawnOutdoorLevelPresetEx(pLevel, (i % 5) * 3, (i / 5) * 3, gAct4Level108Presets[i], -1, 0);
+@@ -739,12 +866,22 @@
+     case 104:
+     case 105:
+     case 106:
++    {
++        const IblisInset* pInset = IBLIS_InsetOf(pLevel->eLevelId, 0);   // Iblis Engine (0512)
++        if (pInset)
++        {
++            IBLIS_CutInset(pLevel, pInset);
++            IBLIS_KeepPlaza(pLevel, pInset, 1);
++        }
+         DRLGOUTSIEGE_SpawnEdgePresets(pLevel);
+         DRLGOUTDOORS_AddAct124SecondaryBorder(pLevel, 1, 0x31F);
+         DRLGOUTDOORS_AddAct124SecondaryBorder(pLevel, 2, 0x31F);
+         DRLGOUTDOORS_AddAct124SecondaryBorder(pLevel, 3, 0x31F);
+         DRLGOUTSIEGE_SpawnAct4Presets(pLevel);
++        if (pInset)
++            IBLIS_KeepPlaza(pLevel, pInset, 0);
+         break;
++    }
+ 
+     case 108:
+         DRLGOUTSIEGE_SpawnSanctumPresets(pLevel);
+diff -ruN a/Source/D2Common/DRLG/Outdoors.cpp b/Source/D2Common/DRLG/Outdoors.cpp
+--- a/Source/D2Common/DRLG/Outdoors.cpp	2026-12-23 15:06:46.575545596 -0800
++++ b/Source/D2Common/DRLG/Outdoors.cpp	2026-12-23 13:56:34.587395664 -0800
+@@ -249,7 +249,7 @@
+ // 0x00674730
+ int __fastcall DRLGOUTDOORS_SpawnOutdoorLevelPreset(D2DrlgLevelStrc* pLevel, int nLevelPrestId, int nRand, int nOffset, char nFlags)
+ {
+-    D2CoordStrc pCoord[256];
++    D2CoordStrc pCoord[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+ 
+     const int nWidth = pLevel->pOutdoors->nGridWidth - 2;
+     const int nArea = nWidth * (pLevel->pOutdoors->nGridHeight - 2);
+@@ -315,7 +315,7 @@
+     const int width = pOutdoors->nGridWidth - BORDER;
+     const int count = width * (pOutdoors->nGridHeight - BORDER);
+     if (!count) return 0;
+-    D2CoordStrc cells[256];
++    D2CoordStrc cells[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+     for (int i = 0; i < count; ++i)
+     {
+         cells[i].nX = i % width;
+@@ -370,7 +370,7 @@
+ // 0x00674B70
+ void __fastcall DRLGOUTDOORS_SpawnAct12Waypoint(D2DrlgLevelStrc* pLevel)
+ {
+-    D2CoordStrc pCoord[256];
++    D2CoordStrc pCoord[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+     const int nLevelId = pLevel->eLevelId;
+     D2DrlgOutdoorInfoStrc* pOutdoors = pLevel->pOutdoors;
+     if (nLevelId == LEVEL_COLDPLAINS)
+@@ -448,7 +448,7 @@
+ // 0x00674E40
+ void __fastcall DRLGOUTDOORS_SpawnAct12Shrines(D2DrlgLevelStrc* pLevel, int nShrines)
+ {
+-    D2CoordStrc pCoord[256];
++    D2CoordStrc pCoord[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+ 
+     D2DrlgOutdoorInfoStrc* pOutdoors = pLevel->pOutdoors;
+     int nIndex = SEED_RollRandomNumber(&pLevel->pSeed) & 3;
+diff -ruN a/Source/D2Common/DRLG/Preset.cpp b/Source/D2Common/DRLG/Preset.cpp
+--- a/Source/D2Common/DRLG/Preset.cpp	2026-12-23 15:06:46.780116804 -0800
++++ b/Source/D2Common/DRLG/Preset.cpp	2026-12-23 13:56:34.599554646 -0800
+@@ -1,6 +1,7 @@
+ #ifndef D2_INTPTR
+ #define D2_INTPTR int
+ #endif
++#include "IblisInset.h"
+ #include "D2MonsterIds.h"
+ #include "D2LevelIds.h"
+ #include "D2DataTbls.h"
+@@ -1058,6 +1059,54 @@
+     }
+ }
+ 
++// Iblis Engine (0512): takes the lava (floor style 20) from the rooms of a level set inside another, but the lava its mod keeps:
++// to earth (style 22, a 4 x 4 pattern) where the mod says so, else to the unseen floor nobody walks on that fills blanks. The
++// fires that stood on what is gone go too. The grids are the map file's own, so a room read again finds this done.
++static void IBLIS_TakeInsetLava(D2DrlgRoomStrc* pDrlgRoom, int nFloorLayers)
++{
++    const IblisInset* pInset = IBLIS_InsetOf(pDrlgRoom->ptDrlgLevel->eLevelId, 1);
++    if (!pInset || !pInset->bNoLava)
++        return;
++
++    const int nTileX = pDrlgRoom->pDrlgCoord.nPosX - pDrlgRoom->ptDrlgLevel->nPosX;
++    const int nTileY = pDrlgRoom->pDrlgCoord.nPosY - pDrlgRoom->ptDrlgLevel->nPosY;
++    for (int i = 0; i < nFloorLayers; ++i)
++        for (int nY = 0; nY <= pDrlgRoom->pDrlgCoord.nHeight; ++nY)
++            for (int nX = 0; nX <= pDrlgRoom->pDrlgCoord.nWidth; ++nX)
++            {
++                const unsigned int nTile = DRLGGRID_GetGridEntry(&pDrlgRoom->pMaze->pFloorGrid[i], nX, nY);
++                const int nFromX = nTileX + nX - pInset->nKeepX;
++                const int nFromY = nTileY + nY - pInset->nKeepY;
++                if (!(nTile & 2) || ((nTile >> 20) & 0x3F) != 20
++                    || nFromX * nFromX + nFromY * nFromY <= pInset->nKeepR * pInset->nKeepR)
++                    continue;
++                unsigned int nNew = 0x81E00000;
++                for (int j = 0; j < pInset->nEarth; ++j)
++                {
++                    const int* pnEarth = &pInset->pnEarth[4 * j];
++                    if (nTileX + nX >= pnEarth[0] && nTileX + nX < pnEarth[0] + pnEarth[2]
++                        && nTileY + nY >= pnEarth[1] && nTileY + nY < pnEarth[1] + pnEarth[3])
++                        nNew = 22 << 20 | (((nTileX + nX) & 3) + 4 * ((nTileY + nY) & 3)) << 8;
++                }
++                DRLGGRID_AlterGridFlag(&pDrlgRoom->pMaze->pFloorGrid[i], nX, nY, (nTile & ~0x03F0FF00) | nNew, 3);
++            }
++
++    for (D2PresetUnitStrc** ppUnit = &pDrlgRoom->pPresetUnits; *ppUnit;)
++    {
++        D2PresetUnitStrc* pUnit = *ppUnit;
++        const unsigned int nTile = DRLGGRID_GetGridEntry(&pDrlgRoom->pMaze->pFloorGrid[0], pUnit->nXpos / 5, pUnit->nYpos / 5);
++        if (pUnit->nUnitType == UNIT_OBJECT && (nTile & 0x83F0FF02) == 0x81E00002)
++        {
++            *ppUnit = pUnit->pNext;
++            DRLGPRESET_FreePresetUnit(pDrlgRoom->ptDrlgLevel->pDrlg->pMempool, pUnit);
++        }
++        else
++        {
++            ppUnit = &pUnit->pNext;
++        }
++    }
++}
++
+ // 0x006667D0
+ void __fastcall DRLGPRESET_InitPresetRoomGrids(D2DrlgRoomStrc* pDrlgRoom)
+ {
+@@ -1106,6 +1155,7 @@
+ 
+     DRLGGRID_AlterEdgeGridFlags(&pMaze->pCellGrid, 0x84, 0);
+     DRLGPRESET_MovePresetUnitsToRoom(pDrlgRoom);
++    IBLIS_TakeInsetLava(pDrlgRoom, pDrlgFile->nFloorLayers);
+ }
+ 
+ // 0x00666990
+@@ -1983,11 +2033,15 @@
+         const int nXEnd = pDrlgMap->tCoords.nWidth + pDrlgMap->tCoords.nPosX;
+         const int nYEnd = pDrlgMap->tCoords.nPosY + pDrlgMap->tCoords.nHeight;
+         D2DrlgCoordStrc tDrlgCoord = { 0, 0, 0, 0 };
++        const IblisInset* pInset = IBLIS_InsetOf(pLevel->eLevelId, 1);   // Iblis Engine: only the cells it has in the level around it (0512)
+ 
+         for (int nY = pDrlgMap->tCoords.nPosY, nGridY = 0; nY < nYEnd; nY += 8, ++nGridY)
+         {
+             for (int nX = pDrlgMap->tCoords.nPosX, nGridX = 0; nX < nXEnd; nX += 8, ++nGridX)
+             {
++                if (pInset && !IBLIS_InsetHas(pInset, (nX - pLevel->nPosX) / 8, (nY - pLevel->nPosY) / 8))
++                    continue;
++
+                 const int nDeltaToEndX = nXEnd - nX;
+                 const int nDeltaToEndY = nYEnd - nY;
+                 tDrlgCoord.nPosX = nX;
+diff -ruN a/Source/D2Common/DRLG/RoomTile.cpp b/Source/D2Common/DRLG/RoomTile.cpp
+--- a/Source/D2Common/DRLG/RoomTile.cpp	2026-12-23 15:06:46.821895914 -0800
++++ b/Source/D2Common/DRLG/RoomTile.cpp	2026-12-23 13:56:34.599761495 -0800
+@@ -1,6 +1,7 @@
+ #ifndef D2_INTPTR
+ #define D2_INTPTR int
+ #endif
++#include "IblisInset.h"
+ #include "D2LevelIds.h"
+ #include "D2ItemsWorld.h"
+ #include "D2Common.h"
+@@ -1231,11 +1232,37 @@
+     }
+ }
+ 
++// Iblis Engine (0512): the wall tiles a mod puts over the seam between a level and one inside it. Tile nIndex: -1 past the last,
++// 1 when it is in this room
++static int IBLIS_InsetWall(D2DrlgRoomStrc* pDrlgRoom, const IblisInset* pInset, int nIndex, int* pX, int* pY)
++{
++    if (!pInset || nIndex >= pInset->nWalls)
++        return -1;
++    const D2DrlgLevelStrc* pLevel = pDrlgRoom->ptDrlgLevel;
++    const int bInner = pLevel->eLevelId == pInset->nLevel;
++    *pX = pLevel->nPosX + (bInner ? 0 : 8 * pInset->nX) + pInset->pnWalls[5 * nIndex];
++    *pY = pLevel->nPosY + (bInner ? 0 : 8 * pInset->nY) + pInset->pnWalls[5 * nIndex + 1];
++    return DRLGROOM_AreXYInsideCoordinates(&pDrlgRoom->pDrlgCoord, *pX, *pY) != 0;
++}
++
++static const IblisInset* IBLIS_InsetOfRoom(D2DrlgRoomStrc* pDrlgRoom)
++{
++    const int nLevel = pDrlgRoom->ptDrlgLevel->eLevelId;
++    const IblisInset* pInset = IBLIS_InsetOf(nLevel, 1);
++    return pInset ? pInset : IBLIS_InsetOf(nLevel, 0);
++}
++
+ // 0x0066EEE0
+ void __fastcall DRLGROOMTILE_AllocTileData(D2DrlgRoomStrc* pDrlgRoom)
+ {
+     D2PoolSystemStrc* pMemPool = pDrlgRoom->ptDrlgLevel->pDrlg->pMempool;
+     D2DrlgRoomTilesStrc* pRoomTiles = &pDrlgRoom->ptDrlgTiles->pTiles;
++    const IblisInset* pInset = IBLIS_InsetOfRoom(pDrlgRoom);
++    int nWallX;
++    int nWallY;
++    int bHere;
++    for (int i = 0; (bHere = IBLIS_InsetWall(pDrlgRoom, pInset, i, &nWallX, &nWallY)) >= 0; ++i)
++        pRoomTiles->nWalls += bHere;
+ 
+     if (pRoomTiles->nFloors)
+     {
+@@ -1254,6 +1281,13 @@
+         pRoomTiles->pRoofTiles = (D2DrlgTileDataStrc*)FOG_AllocPool(pMemPool, sizeof(D2DrlgTileDataStrc) * pRoomTiles->nRoofs, ".\\DRLG\\RoomTile.cpp", 1361, 0);
+         memset(pRoomTiles->pRoofTiles, 0, sizeof(D2DrlgTileDataStrc) * pRoomTiles->nRoofs);
+     }
++
++    for (int i = 0; (bHere = IBLIS_InsetWall(pDrlgRoom, pInset, i, &nWallX, &nWallY)) >= 0; ++i)
++        if (bHere)
++        {
++            const int* pnWall = &pInset->pnWalls[5 * i];
++            DRLGROOMTILE_LoadInitRoomTile(pMemPool, nWallX, nWallY, 0, pDrlgRoom, 0x81 | pnWall[3] << 20 | pnWall[4] << 8, pnWall[2]);
++        }
+ }
+ 
+ // 0x0066EFB0
+@@ -1395,6 +1429,14 @@
+ // 0x0066F240
+ void __fastcall DRLGROOMTILE_LoadDT1FilesForRoom(D2DrlgRoomStrc* pDrlgRoom)
+ {
++    const IblisInset* pInset = IBLIS_InsetOfRoom(pDrlgRoom);   // Iblis Engine (0512)
++    int nWallX;
++    int nWallY;
++    int bHere;
++    for (int i = 0; (bHere = IBLIS_InsetWall(pDrlgRoom, pInset, i, &nWallX, &nWallY)) >= 0; ++i)
++        if (bHere)
++            pDrlgRoom->dwDT1Mask |= pDrlgRoom->ptDrlgLevel->eLevelId == pInset->nLevel ? pInset->dwInnerSets : pInset->dwOuterSets;
++
+     D2LvlTypesTxt* pLvlTypesTxtRecord = DATATBLS_GetLevelTypesTxtRecord(pDrlgRoom->ptDrlgLevel->nLevelType);
+ 
+     unsigned int dwDT1Mask = pDrlgRoom->dwDT1Mask;
+diff -ruN a/Source/D2Common/DRLG/TileSub.cpp b/Source/D2Common/DRLG/TileSub.cpp
+--- a/Source/D2Common/DRLG/TileSub.cpp	2026-12-23 15:06:46.264223115 -0800
++++ b/Source/D2Common/DRLG/TileSub.cpp	2026-12-23 13:56:34.587823194 -0800
+@@ -315,7 +315,7 @@
+ // 0x0066F690
+ int __stdcall DRLGTILESUB_ApplySubstGroup(D2UnkOutdoorStrc* pOutdoor, D2LvlSubTxt* pLvlSubTxtRecord, D2DrlgSubstGroupStrc* pSubstGroup)
+ {
+-    D2CoordStrc pCoord[256];
++    D2CoordStrc pCoord[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+     int bWilderness;
+     int bSmallWilderness;
+     int* pBox = pOutdoor->field_4;
+@@ -657,7 +657,7 @@
+                 const int nAvailableWidth = nWidth - 1;
+                 const int nArea = nAvailableWidth * (nHeight - 1);
+                 if (!nArea) continue;
+-                D2CoordStrc tCoords[256];
++                D2CoordStrc tCoords[1024]; // Iblis Engine: 256; a mod's level may be 32 x 32 cells (0512)
+                 for (int i = 0; i < nArea; ++i)
+                 {
+                     tCoords[i].nX = i % nAvailableWidth;
+diff -ruN a/Source/D2Game/Quests/a4q2.cpp b/Source/D2Game/Quests/a4q2.cpp
+--- a/Source/D2Game/Quests/a4q2.cpp	2026-12-23 15:06:46.538651178 -0800
++++ b/Source/D2Game/Quests/a4q2.cpp	2026-12-23 14:51:18.258180220 -0800
+@@ -1,3 +1,4 @@
++#include "IblisInset.h"
+ #include "D2MonsterIds.h"
+ #include "D2LevelIds.h"
+ #include "D2Game.h"
+@@ -1251,9 +1252,41 @@
+     return pUnit ? pUnit->dwAnimMode : 0;
+ }
+ 
++// Iblis Engine (0512): where a seal's boss comes when a mod sets the Sanctuary inside another level. 1.14d's search starts at a
++// spot that may lie past the Sanctuary's edge, over its lava; here that is the other level or nothing, so this looks for the
++// nearest open ground in the Sanctuary's own rooms by the seal.
++static D2ActiveRoomStrc* IBLIS_FindSealBossSpot(D2ActiveRoomStrc* pSealRoom, D2CoordStrc* pCoord)
++{
++    const int nSize = 7;   // the open square 1.14d asks for
++    for (int nRing = 0; nRing < 100; ++nRing)
++        for (int nY = -nRing; nY <= nRing; ++nY)
++            for (int nX = -nRing; nX <= nRing; nX += nY == -nRing || nY == nRing || !nRing ? 1 : 2 * nRing)
++            {
++                D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(pSealRoom, pCoord->nX + nX, pCoord->nY + nY);
++                if (!pRoom || DUNGEON_GetLevelIdFromRoom(pRoom) != LEVEL_CHAOSSANCTUM
++                    || COLLISION_CheckMaskWithSizeXY(pRoom, pCoord->nX + nX, pCoord->nY + nY, nSize, nSize, 0x3F11))
++                    continue;
++                pCoord->nX += nX;
++                pCoord->nY += nY;
++                return pRoom;
++            }
++    return 0;
++}
++
+ // 0x005B6AD0
+ static void ACT4Q2_SpawnSealObject(D2ObjOperateFnStrc* pOp, D2CoordStrc* pCoord, int nSeal)
+ {
++    if (IBLIS_InsetOf(LEVEL_CHAOSSANCTUM, 1))
++    {
++        D2ActiveRoomStrc* pSpot = IBLIS_FindSealBossSpot(UNITS_GetRoom(pOp->hObject), pCoord);
++        if (pSpot && SUNIT_AllocUnitData(2, 131, pCoord->nX, pCoord->nY, pOp->pGame, pSpot, 1, 0, 0))
++        {
++            DUNGEON_ToggleHasPortalFlag(pSpot, 0);
++            OBJECTS_OperateFunction52_DiabloSeal(pOp);
++        }
++        return;
++    }
++
+     D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pOp->hObject), pCoord->nX, pCoord->nY);
+     if (!pRoom)
+     {
+diff -ruN a/Source/Include/IblisInset.h b/Source/Include/IblisInset.h
+--- a/Source/Include/IblisInset.h	1969-12-31 16:00:00.000000000 -0800
++++ b/Source/Include/IblisInset.h	2026-12-23 13:56:34.561052901 -0800
+@@ -0,0 +1,42 @@
++#pragma once
++
++// Iblis Engine (engine/patches/0512): a level set inside another, from a mod's manifest ("insets"; engine/platform/Mods.cpp,
++// docs/MODDING.md). Cells are 8 x 8 tiles, as the outdoors' grids have them, counted from the inner level's corner.
++struct IblisInset
++{
++    int nLevel, nIn;              // the inner level and the one around it
++    int nX, nY;                   // the inner level's corner, in the outer one's cells
++    int nWide, nHigh;             // the inner level, in cells
++    const unsigned char* pCells;  // nWide * nHigh: 1 a cell of the inner level's, 0 the outer one's
++    const int* pnPieces;          // nWide / 3 * nHigh / 3: a 24 x 24 lvlprest.txt Def each, 0 none
++    int nGateX, nGateY;           // the cell through which the two meet
++    const int* pnPlaza;           // x, y each: outer cells by the gate kept as open ground
++    int nPlaza;
++    int nRuins;                   // how many times over the outer level's ruins are placed
++    int bNoLava;                  // the inner level's lava (floor style 20) goes, and the fires on it, but within
++    int nKeepX, nKeepY, nKeepR;   // nKeepR tiles of this tile
++    const int* pnEarth;           // x, y, width, height each, in tiles: lava that turns to earth to walk on
++    int nEarth;
++    const int* pnWalls;           // x, y (tiles), orientation, style, sequence each: wall tiles put over the seam
++    int nWalls;
++    unsigned int dwOuterSets, dwInnerSets;   // the tile sets those need, as lvlprest.txt's Dt1Mask has them
++};
++
++// The inset nIndex (0 up), or 0 past the last: none without a mod that has some
++extern "C" const IblisInset* IBLIS_ModInset(int nIndex);
++
++// The inset whose inner level (bInner) or outer one is nLevelId, or 0
++static inline const IblisInset* IBLIS_InsetOf(int nLevelId, int bInner)
++{
++    const IblisInset* pInset;
++    for (int i = 0; (pInset = IBLIS_ModInset(i)) != 0; ++i)
++        if ((bInner ? pInset->nLevel : pInset->nIn) == nLevelId)
++            return pInset;
++    return 0;
++}
++
++static inline int IBLIS_InsetHas(const IblisInset* pInset, int nCellX, int nCellY)
++{
++    return nCellX >= 0 && nCellY >= 0 && nCellX < pInset->nWide && nCellY < pInset->nHigh
++        && pInset->pCells[nCellY * pInset->nWide + nCellX];
++}

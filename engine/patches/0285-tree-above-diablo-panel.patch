@@ -1,0 +1,273 @@
+diff -ruN a/Source/D2Client/Unknown_004AA9C0.cpp b/Source/D2Client/Unknown_004AA9C0.cpp
+--- a/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-22 20:45:50.376469278 -0800
++++ b/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-22 20:45:49.276524586 -0800
+@@ -337,21 +337,34 @@
+     }
+ }
+ 
++// Iblis Engine (engine/patches/0285): the skill tree's rows, from the panels' own (gnPanelOffsetY). With Diablo's control
++// panel (128 rows, engine/patches/0079) under it the tree, 432 rows ending 48 above the screen's bottom at 640 x 480,
++// moves up until it ends at that panel's top, as far as the screen has room above it; with Diablo II's it stays.
++extern "C" int IBLIS_DiabloPanelShown();
++static int IBLIS_TreeOffsetY()
++{
++    const int nOver = gnPanelOffsetY - 48 + 128;
++    const int nRoom = gnScreenHeight + gnPanelOffsetY - 480;
++    if (!IBLIS_DiabloPanelShown() || nOver <= 0 || nRoom <= 0)
++        return gnPanelOffsetY;
++    return gnPanelOffsetY - (nOver < nRoom ? nOver : nRoom);
++}
++
+ // 0x004AA9C0
+ static int SKILLTREE_GetSkillRowY(unsigned char nRow)
+ {
+     if (nRow == 1)
+-        return gnScreenHeight + gnPanelOffsetY - 0x1A2;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0x1A2;
+     if (nRow == 2)
+-        return gnScreenHeight + gnPanelOffsetY - 0x15E;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0x15E;
+     if (nRow == 3)
+-        return gnScreenHeight + gnPanelOffsetY - 0x11A;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0x11A;
+     if (nRow == 4)
+-        return gnScreenHeight + gnPanelOffsetY - 0xD6;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0xD6;
+     if (nRow == 5)
+-        return gnScreenHeight + gnPanelOffsetY - 0x91;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0x91;
+     if (nRow == 6)
+-        return gnScreenHeight + gnPanelOffsetY - 0x4D;
++        return gnScreenHeight + IBLIS_TreeOffsetY() - 0x4D;
+     return 0;
+ }
+ 
+@@ -379,21 +392,21 @@
+     tContext.pCelFile = pCellFile;
+     tContext.nDirection = 0;
+     tContext.nFrame = 0;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + gnPanelOffsetY - 224, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + IBLIS_TreeOffsetY() - 224, -1, 5, 0);
+     tContext.nFrame = 1;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + gnPanelOffsetY - 224, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + IBLIS_TreeOffsetY() - 224, -1, 5, 0);
+     tContext.nFrame = 2;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + gnPanelOffsetY - 48, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + IBLIS_TreeOffsetY() - 48, -1, 5, 0);
+     tContext.nFrame = 3;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + gnPanelOffsetY - 48, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + IBLIS_TreeOffsetY() - 48, -1, 5, 0);
+     tContext.nFrame = 4 * nPage;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + gnPanelOffsetY - 224, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + IBLIS_TreeOffsetY() - 224, -1, 5, 0);
+     tContext.nFrame = 4 * nPage + 1;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + gnPanelOffsetY - 224, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + IBLIS_TreeOffsetY() - 224, -1, 5, 0);
+     tContext.nFrame = 4 * nPage + 2;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + gnPanelOffsetY - 48, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 320, gnScreenHeight + IBLIS_TreeOffsetY() - 48, -1, 5, 0);
+     tContext.nFrame = 4 * nPage + 3;
+-    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + gnPanelOffsetY - 48, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, gnScreenWidth - gnPanelOffsetX - 64, gnScreenHeight + IBLIS_TreeOffsetY() - 48, -1, 5, 0);
+ }
+ 
+ #define TEXT(y, id) SKILLTREE_DrawText(D2LANG_GetStringFromTblIndex(id), y)
+@@ -402,7 +415,7 @@
+ // 0x004AAAA0
+ static inline void __stdcall SKILLTREE_DrawText(const Unicode* wszText, int nY)
+ {
+-    const int nTextY = gnScreenHeight + gnPanelOffsetY + nY - 0x1E0;
++    const int nTextY = gnScreenHeight + IBLIS_TreeOffsetY() + nY - 0x1E0;
+     TEXT_DrawCenteredText(gnAutomapWidth - gnPanelOffsetX - 0x5A, nTextY, gnAutomapWidth - gnPanelOffsetX, wszText, 0);
+ }
+ 
+@@ -518,17 +531,17 @@
+     {
+         if (nMode == 1)
+         {
+-            if (nY <= gnScreenHeight + gnPanelOffsetY - 0x9C && nY >= gnScreenHeight + gnPanelOffsetY - 0x108)
++            if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x108)
+             {
+                 bShow1081 = 1;
+                 if (nMode != 1) goto LOOP;
+                 goto Box1081;
+             }
+-            else if (nY <= gnScreenHeight + gnPanelOffsetY - 0x108 && nY >= gnScreenHeight + gnPanelOffsetY - 0x174)
++            else if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x108 && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x174)
+             {
+             Show1080:
+                 bShow1080 = 1;
+-                nBoxY = gnScreenHeight + gnPanelOffsetY - 0x174;
++                nBoxY = gnScreenHeight + IBLIS_TreeOffsetY() - 0x174;
+                 bHover = 1;
+                 goto Done;
+             }
+@@ -537,11 +550,11 @@
+         }
+         else if (nMode == 2)
+         {
+-            if (nY <= gnScreenHeight + gnPanelOffsetY - 0x108 && nY >= gnScreenHeight + gnPanelOffsetY - 0x174)
++            if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x108 && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x174)
+             {
+                 goto Show1080;
+             }
+-            else if (nY <= gnScreenHeight + gnPanelOffsetY - 0x30 && nY >= gnScreenHeight + gnPanelOffsetY - 0x9C)
++            else if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x30 && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C)
+             {
+                 bShow1082 = 1;
+                 if (nMode != 2) goto LOOP;
+@@ -550,19 +563,19 @@
+         }
+         else if (nMode == 3)
+         {
+-            if (nY <= gnScreenHeight + gnPanelOffsetY - 0x9C && nY >= gnScreenHeight + gnPanelOffsetY - 0x108)
++            if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x108)
+             {
+                 bShow1081 = 1;
+             Box1081:
+-                nBoxY = gnScreenHeight + gnPanelOffsetY - 0x108;
++                nBoxY = gnScreenHeight + IBLIS_TreeOffsetY() - 0x108;
+                 bHover = 1;
+                 goto Done;
+             }
+-            else if (nY <= gnScreenHeight + gnPanelOffsetY - 0x30 && nY >= gnScreenHeight + gnPanelOffsetY - 0x9C)
++            else if (nY <= gnScreenHeight + IBLIS_TreeOffsetY() - 0x30 && nY >= gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C)
+             {
+                 bShow1082 = 1;
+             Box1082:
+-                nBoxY = gnScreenHeight + gnPanelOffsetY - 0x9C;
++                nBoxY = gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C;
+                 bHover = 1;
+                 goto Done;
+             }
+@@ -616,7 +629,7 @@
+     tContext.pCelFile = GAME_GetBuySellButtonCells();
+     tContext.nFrame = (gbSkillTabPressed != 0) + 10;
+     tContext.nDirection = 0;
+-    TEXTURE_CelDraw(&tContext, nX, gnScreenHeight + gnPanelOffsetY - 63, -1, 5, 0);
++    TEXTURE_CelDraw(&tContext, nX, gnScreenHeight + IBLIS_TreeOffsetY() - 63, -1, 5, 0);
+ }
+ 
+ // 0x004AB5F0
+@@ -634,18 +647,18 @@
+ {
+     if (gnTabSelection == 1)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
+-            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0x86, gnScreenHeight + gnPanelOffsetY - 0x62, 0, 1);
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
++            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0x86, gnScreenHeight + IBLIS_TreeOffsetY() - 0x62, 0, 1);
+     }
+     else if (gnTabSelection == 2)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
+-            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0xCD, gnScreenHeight + gnPanelOffsetY - 0x62, 0, 1);
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
++            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0xCD, gnScreenHeight + IBLIS_TreeOffsetY() - 0x62, 0, 1);
+     }
+     else if (gnTabSelection == 3)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
+-            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0x122, gnScreenHeight + gnPanelOffsetY - 0x62, 0, 1);
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
++            D2Win_10129_DrawFramedText(D2LANG_GetStringFromTblIndex(0x1030), gnScreenWidth - gnPanelOffsetX - 0x122, gnScreenHeight + IBLIS_TreeOffsetY() - 0x62, 0, 1);
+     }
+ }
+ 
+@@ -744,11 +757,11 @@
+         if (nMouseX <= gnScreenWidth - gnPanelOffsetX)
+         {
+             const int nOldPage = gnSkillPage;
+-            if (nMouseY > gnScreenHeight + gnPanelOffsetY - 0x174 && nMouseY < gnScreenHeight + gnPanelOffsetY - 0x109)
++            if (nMouseY > gnScreenHeight + IBLIS_TreeOffsetY() - 0x174 && nMouseY < gnScreenHeight + IBLIS_TreeOffsetY() - 0x109)
+                 gnSkillPage = 3;
+-            if (nMouseY > gnScreenHeight + gnPanelOffsetY - 0x108 && nMouseY < gnScreenHeight + gnPanelOffsetY - 0x9D)
++            if (nMouseY > gnScreenHeight + IBLIS_TreeOffsetY() - 0x108 && nMouseY < gnScreenHeight + IBLIS_TreeOffsetY() - 0x9D)
+                 gnSkillPage = 2;
+-            if (nMouseY > gnScreenHeight + gnPanelOffsetY - 0x9C && nMouseY < gnScreenHeight - 0x31)
++            if (nMouseY > gnScreenHeight + IBLIS_TreeOffsetY() - 0x9C && nMouseY < gnScreenHeight - 0x31)
+                 gnSkillPage = 1;
+             if (gnSkillPage != nOldPage)
+                 SOUNDINST_PlaySound(6, 0, 0, 0, 0);
+@@ -761,7 +774,7 @@
+ 
+     if (gnTabSelection == 1)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+         {
+             SOUNDINST_PlaySound(4, 0, 0, 0, 0);
+             gbSkillTabPressed = 1;
+@@ -769,7 +782,7 @@
+     }
+     else if (gnTabSelection == 2)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+         {
+             SOUNDINST_PlaySound(4, 0, 0, 0, 0);
+             gbSkillTabPressed = 1;
+@@ -777,7 +790,7 @@
+     }
+     else if (gnTabSelection == 3)
+     {
+-        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++        if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+         {
+             SOUNDINST_PlaySound(4, 0, 0, 0, 0);
+             gbSkillTabPressed = 1;
+@@ -876,17 +889,17 @@
+         gbSkillTabPressed = 0;
+         if (gnTabSelection == 1)
+         {
+-            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x95, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+                 UI_SetUIVar(4, 2, 0);
+         }
+         else if (gnTabSelection == 2)
+         {
+-            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0xDC, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+                 UI_SetUIVar(4, 2, 0);
+         }
+         else if (gnTabSelection == 3)
+         {
+-            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + gnPanelOffsetY - 0x3F, 0x22, 0x22))
++            if (SKILLTREE_IsMouseInRect(gnScreenWidth - gnPanelOffsetX - 0x131, gnScreenHeight + IBLIS_TreeOffsetY() - 0x3F, 0x22, 0x22))
+                 UI_SetUIVar(4, 2, 0);
+         }
+ 
+@@ -896,7 +909,9 @@
+         return;
+     }
+ 
+-    if (nMouseX > IBLIS_RightPanelEdge(gnScreenWidth) && IBLIS_InPanelRows(nMouseY, gnScreenHeight))
++    // Iblis Engine (0285): from the edge the tree is drawn at. With Diablo's panels (0395) IBLIS_RightPanelEdge at 800 x 600
++    // is 480, where the tree starts at 400, so a button in its first column was never let go
++    if (nMouseX > gnScreenWidth - gnPanelOffsetX - 320 && IBLIS_InPanelRows(nMouseY, gnScreenHeight))
+     {
+         const int nNewSkills = STATLIST_GetUnitBaseStat(pPlayer, STAT_SKILLPTS, 0);
+         if (nNewSkills > 0)
+@@ -1107,11 +1122,11 @@
+     D2UnitStrc* pUnit = CUNIT_GetPlayerUnit();
+     if ((pUnit && STATES_CheckState(pUnit, STATE_UNINTERRUPTABLE)) || gbSkillPointsHighlight)
+     {
+-        D2Win_10117_DrawText(wszText, gnScreenWidth - gnPanelOffsetX - 0x34, gnScreenHeight + gnPanelOffsetY - 0x190, 1, 0);
++        D2Win_10117_DrawText(wszText, gnScreenWidth - gnPanelOffsetX - 0x34, gnScreenHeight + IBLIS_TreeOffsetY() - 0x190, 1, 0);
+     }
+     else
+     {
+-        D2Win_10117_DrawText(wszText, gnScreenWidth - gnPanelOffsetX - 0x34, gnPanelOffsetY + gnScreenHeight - 0x190, 0, 0);
++        D2Win_10117_DrawText(wszText, gnScreenWidth - gnPanelOffsetX - 0x34, IBLIS_TreeOffsetY() + gnScreenHeight - 0x190, 0, 0);
+     }
+ 
+     int bCanLearn;
+@@ -1217,7 +1232,7 @@
+         wsprintfA(szText, "%d", gbInSkillPanelDraw);
+         UNICODE_ToUnicode(wszText, szText, 9);
+         const int nX = gnScreenWidth - gnPanelOffsetX;
+-        TEXT_DrawCenteredText(nX - 0x41, gnScreenHeight + gnPanelOffsetY - 0x190, nX - 0x19, wszText, 0);
++        TEXT_DrawCenteredText(nX - 0x41, gnScreenHeight + IBLIS_TreeOffsetY() - 0x190, nX - 0x19, wszText, 0);
+     }
+ 
+     for (int i = 0; i < IBLIS_TreeSkillCount(GAME_GetUnitClassId(pPlayer)); ++i)

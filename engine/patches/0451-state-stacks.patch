@@ -1,0 +1,92 @@
+diff -ruN a/Source/D2Client/Unknown_004F1430.cpp b/Source/D2Client/Unknown_004F1430.cpp
+--- a/Source/D2Client/Unknown_004F1430.cpp	2026-12-23 02:16:02.465172759 -0800
++++ b/Source/D2Client/Unknown_004F1430.cpp	2026-12-23 02:55:32.179959342 -0800
+@@ -225,8 +225,16 @@
+     const int nIndex = SEED_RollRandomNumber_Spray(&pUnit->pSeed) & 7;
+     const int nUnitX = CLIENTS_GetUnitX_Spray(pUnit);
+     const int nUnitY = CLIENTS_GetUnitY_Spray(pUnit);
+-    const int nOffsetX = gaSprayOffsetX[nIndex];
+-    const int nOffsetY = gaSprayOffsetY[nIndex];
++    int nOffsetX = gaSprayOffsetX[nIndex];
++    int nOffsetY = gaSprayOffsetY[nIndex];
++    // Iblis Engine (engine/patches/0451): a skill whose cltcalc3 is above 0 gives the ring's size as a percent of
++    // Hurricane's (7 sub-tiles), for a narrower wind; Hurricane's own row has none
++    const int nIblisSize = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxt->dwCltCalc[2], nSkillId, nSkillLevel);
++    if (nIblisSize > 0)
++    {
++        nOffsetX = nOffsetX * nIblisSize / 100;
++        nOffsetY = nOffsetY * nIblisSize / 100;
++    }
+     const int nX = nUnitX + nOffsetX;
+     const int nY = nUnitY + nOffsetY;
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 02:04:42.922782204 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 02:55:32.176281145 -0800
+@@ -960,11 +960,66 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0451): event function 44, for a stat a skill's state gives its owner (its `aurastat`) with
++// itemevent1 domeleedamage: each melee blow the player lands with a weapon of the skill's `itypea1` (any, without one)
++// adds a stack to that state, up to the stat's value, and starts its time again (`auralencalc`), as Feral Rage's own
++// blow does for its state (SKILLS_SrvDo120_FeralRage_Maul). The stacks are a second stat in the state's list, by name:
++// `skill_statestacks`, for the skill's formulas (stat('skill_statestacks'.accr)). A skill's area damage and missiles
++// raise another event, so a state's own damage doesn't keep it going.
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++D2UnitStrc* __stdcall INVENTORY_GetItemFromBodyLoc(D2InventoryStrc* pInventory, int nBodyLoc); // 0x0063BDE0
++int __stdcall SKILLS_EvaluateSkillFormula(D2UnitStrc* pUnit, unsigned int nCalc, int nSkillId, int nSkillLevel); // 0x00646CA0
++int __fastcall SKILLITEM_IblisEventFunc44_StateStack(D2GameStrc* pGame, int nEvent, D2UnitStrc* pUnit, D2UnitStrc* pTarget, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    if (!pGame || !pUnit || !pDamage || pUnit->dwUnitType != UNIT_PLAYER || !(pDamage->wResultFlags & 1))
++        return 0;
++    static int nStacks = -2;
++    if (nStacks == -2)
++        nStacks = IBLIS_StatIdByName("skill_statestacks");
++    if (nStacks < 0)
++        return 0;
++    const int nStat = (unsigned int)nSkillId >> 16;
++    int bDone = 0;
++    for (int nState = 0; nState < sgptDataTables->nStatesTxtRecordCount; ++nState)
++    {
++        if (!STATES_CheckState(pUnit, nState))
++            continue;
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pUnit, nState);
++        const int nMax = pStatList ? STATLIST_GetStatValue(pStatList, nStat, 0) : 0;
++        if (nMax <= 0)
++            continue;
++        const int nSkill = STATLIST_GetStatValue(pStatList, STAT_MODIFIERLIST_SKILL, 0);
++        D2SkillsTxt* pSkillsTxtRecord = SCMD_GetSkillsTxtRecord(nSkill);
++        if (!pSkillsTxtRecord || pSkillsTxtRecord->nAuraState != nState)
++            continue;
++        const int nType = pSkillsTxtRecord->nITypeA[0];
++        if (nType > 0)
++        {
++            D2UnitStrc* pRight = pUnit->pInventory ? INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, 4) : 0;
++            D2UnitStrc* pLeft = pUnit->pInventory ? INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, 5) : 0;
++            if (!(pRight && ITEMSIsA(pRight, nType)) && !(pLeft && ITEMSIsA(pLeft, nType)))
++                continue;
++        }
++        const int nStack = STATLIST_GetStatValue(pStatList, nStacks, 0) + 1;
++        STATLIST_SetStatIfListIsValid(pStatList, nStacks, nStack < nMax ? nStack : nMax, 0);
++        const int nLength = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraLenCalc, nSkill, STATLIST_GetStatValue(pStatList, STAT_MODIFIERLIST_LEVEL, 0));
++        if (nLength > 0)
++        {
++            const int nEnd = pGame->dwGameFrame + nLength;
++            STATLIST_SetListExpireFrame(pStatList, nEnd);
++            EVENT_SetEvent(pGame, pUnit, EVENTTYPE_REMOVESTATE, nEnd, 0, 0);
++        }
++        bDone = 1;
++    }
++    return bDone;
++}
++
+ void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);   // SKILLS/Skills.cpp
+ static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterKill), 1);
+ static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterKill), 1);
+ static const int gbIblisEventFunc46 = (SKILLS_RegisterEventFunction(46, &SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill), 1);
+ static const int gbIblisEventFunc45 = (SKILLS_RegisterEventFunction(45, &SKILLITEM_IblisEventFunc45_GuardCounter), 1);   // 0449
++static const int gbIblisEventFunc44 = (SKILLS_RegisterEventFunction(44, &SKILLITEM_IblisEventFunc44_StateStack), 1);   // 0451
+ 
+ // 0x005C0260
+ int __fastcall SKILLITEM_EventFunc18_HealAfterDemonKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)

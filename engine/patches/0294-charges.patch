@@ -1,0 +1,97 @@
+diff -ruN a/Source/D2Client/UI/ui.cpp b/Source/D2Client/UI/ui.cpp
+--- a/Source/D2Client/UI/ui.cpp	2026-12-23 16:42:59.533962487 -0800
++++ b/Source/D2Client/UI/ui.cpp	2026-12-23 16:42:59.574616072 -0800
+@@ -1058,7 +1058,9 @@
+             continue;
+         if (pStatesTxtRecord->wStat < 0 || pStatesTxtRecord->wStat > sgptDataTables->nItemStatCostTxtRecordCount)
+             continue;
+-        const int nCharges = STATLIST_UnitGetStatValue(pUnit, pStatesTxtRecord->wStat, 0);
++        int nCharges = STATLIST_UnitGetStatValue(pUnit, pStatesTxtRecord->wStat, 0);
++        if (nCharges > 3)
++            nCharges = 3;   // Iblis Engine (0294): a mod's charges may go past three, drawn as three
+         if (nCharges < 1 || nCharges > 3)
+             continue;
+         GFX_DrawProgressiveStateOverlays(pUnit, pStatesTxtRecord->wPrgOverlay + nCharges - 1, nX, nY);
+diff -ruN a/Source/D2Client/UNIT/PlrSkills.cpp b/Source/D2Client/UNIT/PlrSkills.cpp
+--- a/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-23 16:42:59.534777175 -0800
++++ b/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-23 16:42:59.574023406 -0800
+@@ -433,7 +433,9 @@
+         AUTOMAP_RemoveUnitOverlay(pUnit, 0, pStatesTxt->wPrgOverlay + i);
+     }
+ 
+-    const int nLevel = STATLIST_UnitGetStatValue(pUnit, pStatesTxt->wStat, 0);
++    int nLevel = STATLIST_UnitGetStatValue(pUnit, pStatesTxt->wStat, 0);
++    if (nLevel > 3)
++        nLevel = 3;   // Iblis Engine (0294): a mod's charges may go past three, drawn as three
+     if (nLevel >= 1 && nLevel <= 3)
+     {
+         GFX_AddUnitOverlay(pUnit, pStatesTxt->wPrgOverlay + nLevel - 1, 3, 0, 0, 0, 0, 0);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 16:42:59.531649610 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 16:42:59.573672554 -0800
+@@ -3701,6 +3701,65 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0294): from a skill.cast or missile.move behaviour on the server, charges the caster holds as
++// the Assassin's charge-up skills keep theirs (0x005D3320): a state of its own (states.txt `pgsv`, `pgsvoverlay`, and the
++// itemstatcost.txt row its `stat` names, which counts them), all of them ending nFrames after the last one gained. nAdd is
++// added, up to nMost and down to none; the count then, or -1 without such a state or without the skill szSkill (when named)
++void __fastcall SKILLS_StatRemoveCallback_ProgressiveStrike(D2UnitStrc* pUnit, int nState, D2StatListStrc* pStatList);   // SkillAss.cpp
++void __stdcall STATES_ToggleGfxStateFlag(D2UnitStrc* pUnit, int nState, int bSet); // 0x00639E30
++extern "C" int IBLIS_SkillCharges(const char* szState, const char* szSkill, int nAdd, int nMost, int nFrames)
++{
++    D2UnitStrc* pUnit = gpIblisSkillUnit;
++    const int nState = IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
++    const int nStat = nState < 0 ? -1 : (short)sgptDataTables->pStatesTxt[nState].wStat;
++    if (!pUnit || !gpIblisSkillGame || nStat < 0 || nStat >= sgptDataTables->nItemStatCostTxtRecordCount)
++        return -1;
++    if (szSkill && *szSkill)
++    {
++        const int nSkill = IBLIS_SkillIdByName(szSkill);
++        D2SkillStrc* pSkill = nSkill < 0 ? 0 : SKILLS_GetHighestLevelSkillFromUnitAndId(pUnit, nSkill);
++        if (!pSkill || SKILLS_GetSkillLevel(pUnit, pSkill, 1) <= 0)
++            return -1;
++    }
++    D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pUnit, nState);
++    const int nOld = pStatList ? STATLIST_GetStatValue(pStatList, nStat, 0) : 0;
++    int nNew = nOld + nAdd > nMost ? nMost : nOld + nAdd;
++    if (nNew < nOld && nAdd > 0)
++        nNew = nOld;   // more held than may be gained now: kept
++    if (!nAdd)
++        return nOld;
++    if (nNew <= 0)
++    {
++        if (pStatList)
++        {
++            STATLIST_ExpireUnitStatList(pUnit, pStatList);
++            STATLIST_FreeStatList(pStatList);
++        }
++        return 0;
++    }
++    if (!pStatList)
++    {
++        pStatList = STATLIST_AllocStatList(gpIblisSkillGame->pMemoryPool, 2, gpIblisSkillGame->dwGameFrame + nFrames, pUnit->dwUnitType, pUnit->dwUnitId);
++        if (!pStatList)
++            return -1;
++        STATLIST_SetState(pStatList, nState);
++        STATLIST_SetStatRemoveCallback(pStatList, SKILLS_StatRemoveCallback_ProgressiveStrike);
++        D2COMMON_10475_PostStatToStatList(pUnit, pStatList, 1);
++    }
++    if (nAdd > 0)
++    {
++        STATLIST_SetListExpireFrame(pStatList, gpIblisSkillGame->dwGameFrame + nFrames);
++        EVENT_SetEvent(gpIblisSkillGame, pUnit, 12, gpIblisSkillGame->dwGameFrame + nFrames, 0, 0);
++    }
++    if (nNew != nOld)
++    {
++        STATLIST_SetStatIfListIsValid(pStatList, nStat, nNew, 0);
++        STATES_ToggleState(pUnit, nState, 1);
++        STATES_ToggleGfxStateFlag(pUnit, nState, 1);
++    }
++    return nNew;
++}
++
+ // Iblis Engine: the item a skill's cast was for, destroyed (Diablo's Repair at no durability left; engine/patches/0069)
+ extern "C" int IBLIS_ItemDestroyNotify(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // D2Game/ITEMS/ItemMode.cpp
+ extern "C" int IBLIS_SkillDestroyItem()

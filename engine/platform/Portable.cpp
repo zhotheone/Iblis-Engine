@@ -1,4 +1,4 @@
-// Portable play (docs/ENGINE_SETTINGS.md, "Portable play"; engine/patches/0453): with a folder named Save beside the
+// Portable play (docs/ENGINE_SETTINGS.md, "Portable play"; engine/patches/0653): with a folder named Save beside the
 // program, everything the game keeps goes there: the characters and stashes (in place of Saved Games\Diablo II) and
 // what 1.14d keeps in the registry (Settings.ini). Without the folder nothing here does anything.
 // Storm reads the registry before the static constructors have run, so this file uses plain C only.

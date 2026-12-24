@@ -1,0 +1,113 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 17:53:34.571825615 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 17:53:34.692653269 -0800
+@@ -4127,8 +4127,15 @@
+         SUNITDMG_ExecuteEvents(pGame, pOwner, pDefender, 1, pDamage);
+     }
+ 
++    const int bIblisHit = pDamage->wResultFlags & 1;   // Iblis Engine (0296): it landed
+     SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pDefender, pDamage);
+ 
++    if (bIblisHit)
++    {   // Iblis Engine (0296): a mod's missile.hit behaviour
++        extern void IBLIS_SrvMissileHitNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nDamage);
++        IBLIS_SrvMissileHitNative(pGame, pMissile, pOwner, pDefender, pDamage->dwDmgTotal);
++    }
++
+     // Iblis Engine: a mod's pull skill drags the monster its missile hit to the thrower (engine/patches/0168); nothing
+     // without a mod's "pulls"
+     if (pDamage->wResultFlags & 1)
+@@ -4365,6 +4372,39 @@
+     return nBest <= nRadius;
+ }
+ 
++// Iblis Engine (engine/patches/0296): a missile hit a unit, its damage done: the missile.hit behaviour registered under the
++// missile's name, looked up once per class (none without a mod profile), its Skill commands acting for the missile's owner
++extern "C" void* IBLIS_ModMissileHitBehaviour(const char* szMissile);   // engine/platform/Mods.cpp
++extern "C" void IBLIS_ModMissileHit(void* pfn, const char* szMissile, int nX, int nY, int nOwnerType, unsigned int nOwnerId, int nOwnerLevel,
++    int nSkillLevel, int nTargetType, unsigned int nTargetId, int nTargetX, int nTargetY, int nDamage, int bKilled);
++void IBLIS_SrvMissileHitNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nDamage)
++{
++    static void* apBehaviours[4096];
++    static void* const pNone = (void*)&apBehaviours;
++    const int nClass = pMissile ? pMissile->dwClassId : -1;
++    if (nClass < 0 || nClass >= 4096 || nClass >= sgptDataTables->nMissilesTxtRecordCount || !pOwner || !pTarget)
++        return;
++    const char* szName = 0;
++    if (!apBehaviours[nClass])
++    {
++        szName = FOG_GetLinkNodeText(sgptDataTables->pMissilesLinker, nClass, 0);
++        void* pfn = szName ? IBLIS_ModMissileHitBehaviour(szName) : 0;
++        apBehaviours[nClass] = pfn ? pfn : pNone;
++    }
++    if (apBehaviours[nClass] == pNone)
++        return;
++    szName = FOG_GetLinkNodeText(sgptDataTables->pMissilesLinker, nClass, 0);
++    D2GameStrc* pSkillGame = pGame;
++    D2UnitStrc* pSkillUnit = pOwner;
++    int nSkillId = MISSILE_GetSkill(pMissile), nSkillLevel = MISSILE_GetLevel(pMissile);
++    const int nLevel = nSkillLevel;
++    IBLIS_SkillContextSwap(&pSkillGame, &pSkillUnit, &nSkillId, &nSkillLevel);
++    IBLIS_ModMissileHit(apBehaviours[nClass], szName, CLIENTS_GetUnitX(pMissile), CLIENTS_GetUnitY(pMissile), pOwner->dwUnitType,
++        pOwner->dwUnitId, STATLIST_UnitGetStatValue(pOwner, STAT_LEVEL, 0), nLevel, pTarget->dwUnitType, pTarget->dwUnitId,
++        CLIENTS_GetUnitX(pTarget), CLIENTS_GetUnitY(pTarget), nDamage, SUNIT_IsDead(pTarget) ? 1 : 0);
++    IBLIS_SkillContextSwap(&pSkillGame, &pSkillUnit, &nSkillId, &nSkillLevel);
++}
++
+ // Iblis Engine (engine/patches/0295): a unit's number, for engine/platform/Mods.cpp's memory of each missile: a new missile
+ // often takes the place in memory of one that has just gone
+ extern "C" unsigned int IBLIS_UnitNumber(void* pUnit)
+diff -ruN a/Source/D2Game/MONSTER/MonsterMode.cpp b/Source/D2Game/MONSTER/MonsterMode.cpp
+--- a/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-23 17:53:34.585095554 -0800
++++ b/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-23 17:53:34.693232935 -0800
+@@ -1571,11 +1571,22 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0296): a monster held where it stands by a mod's itemstatcost.txt stat `state_rooted` (a state
++// gives it): it starts no walk or run, as when it has no way there, stops the one it is on, and still turns and strikes
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++static int IBLIS_IsRooted(D2UnitStrc* pUnit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_rooted");
++    return nStat >= 0 && pUnit && STATLIST_UnitGetStatValue(pUnit, nStat, 0) > 0;
++}
++
+ // 0x005A7520
+ int __fastcall MONSTERMODE_StartWalk(D2GameStrc* pGame, D2ModeChangeStrc* pModeChange)
+ {
+     D2UnitStrc* pUnit = pModeChange->pUnit;
+-    if (!PATH_GetNumberOfPathPoints(pUnit->pDynamicPath))
++    if (!PATH_GetNumberOfPathPoints(pUnit->pDynamicPath) || IBLIS_IsRooted(pUnit))
+     {
+         return 0;
+     }
+@@ -1587,7 +1598,7 @@
+ int __fastcall MONSTERMODE_StartRun(D2GameStrc* pGame, D2ModeChangeStrc* pModeChange)
+ {
+     D2UnitStrc* pUnit = pModeChange->pUnit;
+-    if (!PATH_GetNumberOfPathPoints(pUnit->pDynamicPath))
++    if (!PATH_GetNumberOfPathPoints(pUnit->pDynamicPath) || IBLIS_IsRooted(pUnit))
+     {
+         return 0;
+     }
+@@ -2140,7 +2151,7 @@
+         SKILLS_CreateSpiderLayMissile(pGame, pUnit);
+     }
+ 
+-    if (SUNIT_UpdateUnitPath(pGame, pUnit) == 2)
++    if (IBLIS_IsRooted(pUnit) || SUNIT_UpdateUnitPath(pGame, pUnit) == 2)
+     {
+         MONSTERMODE_HandleEndAnimation(pGame, pUnit);
+         return 2;
+@@ -2152,7 +2163,7 @@
+ // 0x005A84F0
+ int __fastcall MONSTERMODE_UpdateRun(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+-    if (SUNIT_UpdateUnitPath(pGame, pUnit) == 2)
++    if (IBLIS_IsRooted(pUnit) || SUNIT_UpdateUnitPath(pGame, pUnit) == 2)
+     {
+         MONSTERMODE_HandleEndAnimation(pGame, pUnit);
+         return 2;

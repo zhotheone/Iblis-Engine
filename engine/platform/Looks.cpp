@@ -1,5 +1,5 @@
 // Looks: color profiles for the whole game, with a glow and darker corners (docs/ENGINE_SETTINGS.md, "Looks";
-// engine/patches/0445). Every color the game shows comes from a palette of 256, so a look is worked out on the
+// engine/patches/0645). Every color the game shows comes from a palette of 256, so a look is worked out on the
 // palette, not on each pixel: it costs nothing a frame and gives the same picture under every renderer. The glow
 // (bloom) and the corners (vignette) are drawn over the scene by SDL's renderer.
 #define WIN32_LEAN_AND_MEAN

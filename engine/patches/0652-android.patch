@@ -29,7 +29,7 @@
      D2Win_UpdateAndDraw();
      sub_00468820_Nop(10, 10);
 -    if (!bNoCursor && !gnClearScreenCount && IBLIS_VSyncActive())
-+    if (!bNoCursor && !gnClearScreenCount && (IBLIS_VSyncActive() || IBLIS_TouchEnabled()))   // touch: the cursor on a layer of its own (0452)
++    if (!bNoCursor && !gnClearScreenCount && (IBLIS_VSyncActive() || IBLIS_TouchEnabled()))   // touch: the cursor on a layer of its own (0652)
      {
          VIEW_DrawFpsStats();
          IBLIS_SaveScene(IBLIS_GAME_SCENE);
@@ -70,7 +70,7 @@
      int nY = 0x48;
      int bAlternate = 0;
 -    int nX = 0xF;
-+    int nX = IBLIS_TouchEnabled() ? 0x4C : 0xF;   // Iblis Engine (0452): the touch interface has the player's own icon there
++    int nX = IBLIS_TouchEnabled() ? 0x4C : 0xF;   // Iblis Engine (0652): the touch interface has the player's own icon there
      const int nMode = UI_GetPanelSlideMode();
      if (nMode != 3 && nMode != 2 && !GAME_GetUIVarState(9) && !GAME_GetUIVarState(0xB) && gnPetIconPopupState != 2)
      {
@@ -82,7 +82,7 @@
  struct D2CelFileStrc;
 +
 +// Iblis Engine: the act's quest in hand for the touch interface's tracker (engine/platform/TouchUi.cpp;
-+// engine/patches/0452): the first quest in progress, its name and its next step
++// engine/patches/0652): the first quest in progress, its name and its next step
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
 +
@@ -113,7 +113,7 @@
  {
  public:
 -    virtual void V0();
-+    virtual ~D2DialogWidget();   // Iblis Engine (0452): as UIWidget has it: a destructor is two vtable entries on Linux and Android
++    virtual ~D2DialogWidget();   // Iblis Engine (0652): as UIWidget has it: a destructor is two vtable entries on Linux and Android
      virtual void Draw();
      virtual int OnMouseWheel(SMSGHANDLER_PARAMS* pMsg);
      virtual int OnLButtonDown(SMSGHANDLER_PARAMS* pMsg);
@@ -122,7 +122,7 @@
  
  // 0x004B8100
 +// Iblis Engine: the dialog drawn last (townsfolk's menus, hiring, questions), for the touch interface to show it larger
-+// (engine/platform/TouchUi.cpp; 0452)
++// (engine/platform/TouchUi.cpp; 0652)
 +static int gaIblisDrawn[4];
 +static D2_ULONG gnIblisDrawnTick;
 +
@@ -158,7 +158,7 @@
  }
 +
 +// Iblis Engine: the open item panels as the touch interface's screens need them (engine/platform/TouchUi.cpp;
-+// engine/patches/0452): each open grid and body slot in the game's coordinates, the item under the cursor and what can
++// engine/patches/0652): each open grid and body slot in the game's coordinates, the item under the cursor and what can
 +// be done with it, and, with an item held, where a click puts it down in each grid and on the body.
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
@@ -220,7 +220,7 @@
 +    {
 +        if (IBLIS_CharmPage() && GAME_IsExpansion())
 +        {
-+            // the Items and Charms tabs (0448); something newly held turns to the tab it goes in
++            // the Items and Charms tabs (0648); something newly held turns to the tab it goes in
 +            static D2UnitStrc* s_pHeld;
 +            if (pHeld && pHeld != s_pHeld)
 +            {
@@ -302,7 +302,7 @@
      (const void*)"14"
  }; // 0x00722318
 +
-+// Iblis Engine: the belt's four bottom boxes for the touch interface's own (engine/platform/TouchControls.cpp; 0452)
++// Iblis Engine: the belt's four bottom boxes for the touch interface's own (engine/platform/TouchControls.cpp; 0652)
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
 +
@@ -327,7 +327,7 @@
 +#include "D2Txt.h"
 +unsigned char __cdecl GAME_GetDifficulty(); // 0x0044DCD0
 +D2LevelsTxt* __stdcall DATATBLS_GetLevelsTxtRecord(int nLevelId); // 0x0061DB70
-+// Iblis Engine: the waypoint panel for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452)
++// Iblis Engine: the waypoint panel for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0652)
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
 +
@@ -376,7 +376,7 @@
      return 1;
  }
  
-+// Iblis Engine: the gold dialog for the touch interface's number pad (engine/platform/TouchUi.cpp; 0452): the most it
++// Iblis Engine: the gold dialog for the touch interface's number pad (engine/platform/TouchUi.cpp; 0652): the most it
 +// takes, and its answer, -1 to cancel
 +int UI_IblisTouchGoldMax(int* pMode)
 +{
@@ -408,7 +408,7 @@
      }
  
  mini_panel:
-+    if (IBLIS_TouchEnabled())   // Iblis Engine (0452): the touch interface has its own buttons for these two
++    if (IBLIS_TouchEnabled())   // Iblis Engine (0652): the touch interface has its own buttons for these two
 +        goto load_cels;
      UI_ToggleMiniPanel();
      {
@@ -624,7 +624,7 @@
 +    pDst[j] = 0;
 +}
 +
-+static const void* gpIblisInteractName;   // the name in the game's own language, for the touch interface (0452)
++static const void* gpIblisInteractName;   // the name in the game's own language, for the touch interface (0652)
 +static D2UnitStrc* PLAYER_IblisTouchFindInteract(D2UnitStrc* pPlayer, int* pOutKind, char* pOutName, int nNameMax)
 +{
 +    if (pOutKind) *pOutKind = 0;
@@ -655,7 +655,7 @@
 +            const float fDY = (float)(CLIENTS_GetUnitY(pUnit) - nPlayerY);
 +            const float fDist = (float)sqrt(fDX * fDX + fDY * fDY);
 +            D2UnitStrc* pPrev = tBest.pUnit;
-+            if (pUnit->dwUnitType == UNIT_MONSTER && !CUNIT_IsDeadOrDying(pUnit))   // townsfolk pass for hostile (0452)
++            if (pUnit->dwUnitType == UNIT_MONSTER && !CUNIT_IsDeadOrDying(pUnit))   // townsfolk pass for hostile (0652)
 +            {
 +                D2MonStatsTxt* pMon = DATATBLS_GetMonStatsTxtRecord(pUnit->dwClassId);
 +                if (pMon && (pMon->nMonStatsFlags[1] & gdwBitMasks[1]))
@@ -712,7 +712,7 @@
 +    return tBest.pUnit;
 +}
 +
-+// The touch interface's screens (engine/platform/TouchUi.cpp; engine/patches/0452): each panel's own file hands over
++// The touch interface's screens (engine/platform/TouchUi.cpp; engine/patches/0652): each panel's own file hands over
 +// what its screen shows; the screens act by clicking the game's panels, open underneath, and by asking for a panel here.
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
@@ -1115,7 +1115,7 @@
      (const void*)"14"
  }; // 0x00724BB0
 +
-+// Iblis Engine: the skill tree for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452): the
++// Iblis Engine: the skill tree for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0652): the
 +// open page's skills with their place, level, icon and needs, the pages' names, the points left
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
@@ -1187,7 +1187,7 @@
  }
  
  // 0x004BE340
-+// Iblis Engine (0452): read as the list box it is; D2TextPanelStrc has the 32-bit offsets, which counted no line here
++// Iblis Engine (0652): read as the list box it is; D2TextPanelStrc has the 32-bit offsets, which counted no line here
  int __fastcall PANEL_CountLinesInView(D2TextPanelStrc* pPanel)
  {
 -    const int nLineCount = pPanel->nLineCount;
@@ -1244,7 +1244,7 @@
 +extern "C" int IBLIS_TouchUiTooltip(const void* pText, int nColor);   // engine/platform/TouchUi.cpp
  void __stdcall FONT_DrawQueuedFramedText()
  {
-+    // Iblis Engine (0452): the touch interface's screens show the text themselves, large, clear of the finger
++    // Iblis Engine (0652): the touch interface's screens show the text themselves, large, clear of the finger
 +    if (IBLIS_TouchUiTooltip(gwszFramedText, gnFramedTextColor))
 +        return;
      const int nSavedFont = gnCurrentFont;
@@ -1255,7 +1255,7 @@
  
  extern "C" unsigned char gData_0072E00C[4] = { 0 }; // 0x0072E00C
 +
-+// Iblis Engine (0452): the folder of the language's fonts ("Latin\\"), for the touch interface's text
++// Iblis Engine (0652): the folder of the language's fonts ("Latin\\"), for the touch interface's text
 +extern "C" const char* IBLIS_TouchFontFolder()
 +{
 +    return gszFontLanguage;
@@ -1270,7 +1270,7 @@
  void __cdecl CURSOR_Draw()
  {
 -    if (gpCursorCellFile && gbDrawCursor)
-+    if (gpCursorCellFile && gbDrawCursor && !IBLIS_TouchEnabled())   // Iblis Engine (0452): a finger needs none
++    if (gpCursorCellFile && gbDrawCursor && !IBLIS_TouchEnabled())   // Iblis Engine (0652): a finger needs none
      {
          int nX = gtMousePosition.x;
          int nY = gtMousePosition.y;

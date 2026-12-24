@@ -6,7 +6,7 @@
 // the game's frame, larger, to where a thumb reaches them, and a touch is a move or click of the game's mouse at the
 // place it falls on in the game's own panel; so every rule (what fits where, what a shop buys, what a trade allows) is
 // the game's. What a screen writes out itself (stats, skills, waypoints) the game hands over 25 times a second through
-// IBLIS_TouchUiInt and IBLIS_TouchUiText (engine/patches/0452).
+// IBLIS_TouchUiInt and IBLIS_TouchUiText (engine/patches/0652).
 #include "TouchUi.h"
 
 #include <algorithm>
@@ -21,7 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
-extern "C" void* IBLIS_TouchReadFile(const char* szPath, unsigned int* pnSize);   // the game's (0452)
+extern "C" void* IBLIS_TouchReadFile(const char* szPath, unsigned int* pnSize);   // the game's (0652)
 extern "C" void IBLIS_TouchFreeFile(void* pData);
 extern "C" const char* IBLIS_TouchFontFolder();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
@@ -660,7 +660,7 @@ float FitCell(const char* szKey, float w, float h, float fMost)
 void BagSide(Screen e, const SDL_FRect& rSide)
 {
     SDL_FRect r = rSide;
-    if (Has("bag.tabs"))   // Items and Charms (engine/patches/0448)
+    if (Has("bag.tabs"))   // Items and Charms (engine/patches/0648)
     {
         const float h = U(84), w = h * Int("bag.tabs", 2) / Int("bag.tabs", 3, 1);
         AddLens({ r.x + (r.w - w) / 2, r.y, w, h }, float(Int("bag.tabs", 0)), float(Int("bag.tabs", 1)), float(Int("bag.tabs", 2)),
@@ -1717,7 +1717,7 @@ void Tick()
 }
 }   // namespace touchui
 
-// ==================================================================================== the game's side (0452)
+// ==================================================================================== the game's side (0652)
 extern "C" int IBLIS_TouchEnabled();
 
 extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue)

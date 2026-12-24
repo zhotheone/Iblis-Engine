@@ -64,7 +64,7 @@ static void Check()
     assert(IBLIS_HolyGrail() && IBLIS_ShowItemsToggle());
     assert(IBLIS_ModShowItemInfo(0) && IBLIS_ModShowItemInfo(1));
     assert(IBLIS_ModEvent("pandemonium") && IBLIS_ModRotw() && IBLIS_TerrorZonesEnabled());
-    // the maps of the manifest (0454); this harness has no merged tables, so the levels' ids aren't asked
+    // the maps of the manifest (0654); this harness has no merged tables, so the levels' ids aren't asked
     int nChance = 0;
     assert(IBLIS_ModMapCount() == 10 && IBLIS_ModMapOfItem(' xah') == -1 && IBLIS_ModMapOfItem(' xam') == -1);
     for (int nMap = 0; nMap < 10; ++nMap)
@@ -97,7 +97,7 @@ static void Check()
     assert(!IBLIS_LootFilterStyle(&pile, &style));
     pile.amount = 1000;
     assert(IBLIS_LootFilterStyle(&pile, &style));
-    // one base item of a rule, by itself and out of its category; the rule's color and text (0445)
+    // one base item of a rule, by itself and out of its category; the rule's color and text (0645)
     IBLIS_LootEdNewProfile();
     const int mine = IBLIS_LootEdProfileCount() - 1;
     IBLIS_LootEdSelect(mine);

@@ -1,0 +1,46 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 17:10:05.821586400 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 17:10:05.903153523 -0800
+@@ -2125,7 +2125,10 @@
+     tState.nSkillId = MISSILE_GetSkill(pMissile);
+     tState.nSkillLevel = MISSILE_GetLevel(pMissile);
+     IblisMissileSide tSide = { pMissile, &IBLIS_CltMissileTurn, &IBLIS_CltMissileEnd, &IBLIS_CltMissileSpawn, &IBLIS_CltMissileFindUnits };
+-    IBLIS_ModMissileMove(apBehaviours[nClass], &tState, &tSide);
++    // Iblis Engine (engine/patches/0295): one its behaviour ended goes now, as 1.14d ends a missile; only marked dead, one that
++    // stands still (a rune) stayed drawn, lit, for the rest of its range
++    if (IBLIS_ModMissileMove(apBehaviours[nClass], &tState, &tSide))
++        MISSILE_CltDoDefault(pMissile);
+ }
+ 
+ // 0x004D2C70
+@@ -2148,9 +2151,12 @@
+         return;
+     }
+     const short nCltDoFunc = pMissilesTxtRecord->wCltDoFunc;
++    const int nIblisId = pMissile->dwUnitId, bIblisServer = (pMissile->dwFlags >> 21) & 1;   // Iblis Engine (0295)
+     if (nCltDoFunc > 0 && nCltDoFunc < gnCltDoFuncs)
+         gpfnCltDoFuncs[nCltDoFunc](pMissile);
+-    IBLIS_CltMissileNative(pMissile);   // Iblis Engine: a mod's missile.move behaviour
++    // Iblis Engine: a mod's missile.move behaviour, for one its own function hasn't just ended (0295)
++    if ((bIblisServer ? CUNIT_FindServerSideUnit(nIblisId, UNIT_MISSILE) : CUNIT_FindClientUnit(nIblisId, UNIT_MISSILE)) == pMissile)
++        IBLIS_CltMissileNative(pMissile);
+ }
+ 
+ // 0x004D33E0
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 17:10:05.795732462 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 17:10:05.901929186 -0800
+@@ -4365,6 +4365,13 @@
+     return nBest <= nRadius;
+ }
+ 
++// Iblis Engine (engine/patches/0295): a unit's number, for engine/platform/Mods.cpp's memory of each missile: a new missile
++// often takes the place in memory of one that has just gone
++extern "C" unsigned int IBLIS_UnitNumber(void* pUnit)
++{
++    return pUnit ? ((D2UnitStrc*)pUnit)->dwUnitId : 0;
++}
++
+ // the behaviour registered under the missile's name, looked up once per class (none without a mod profile); 1 when it
+ // ended the missile
+ static int IBLIS_SrvMissileNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner)

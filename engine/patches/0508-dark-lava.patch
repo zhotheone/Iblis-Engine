@@ -1,0 +1,49 @@
+diff -ruN a/Source/D2Client/GAME/Wall2.cpp b/Source/D2Client/GAME/Wall2.cpp
+--- a/Source/D2Client/GAME/Wall2.cpp
++++ b/Source/D2Client/GAME/Wall2.cpp
+@@ -1360,6 +1360,18 @@
+     }
+ }
+ 
++// Iblis Engine (engine/patches/0508): whether a floor tile is drawn at its full brightness: one marked so (0x100, lava), but
++// in a mod's level whose lava doesn't glow (its place's "lavaGlow": false)
++extern "C" int IBLIS_ModPlaceDarkLava(int nLevelId);   // engine/platform/Mods.cpp
++static int IBLIS_LavaGlows(unsigned int nFlags)
++{
++    if (!(nFlags & 0x100))
++        return 0;
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    D2ActiveRoomStrc* pRoom = pPlayer ? UNITS_GetRoom(pPlayer) : 0;
++    return !pRoom || !IBLIS_ModPlaceDarkLava(DUNGEON_GetLevelIdFromRoom(pRoom));
++}
++
+ // 0x004DE410
+ void __thiscall D2GridLightStrc::ApplyUnitLight(D2GridUnitStrc* pUnit, int nArg, int nX, int nY, int nSubX, int nSubY)
+ {
+@@ -1384,7 +1396,7 @@
+     D2GridCellStrc tSmall[6 * 6];
+     if (DLIGHTMAP_GetRenderMode() < 4)
+     {
+-        if (pInfo->wFlags & 0x100)
++        if (IBLIS_LavaGlows(pInfo->wFlags))
+         {
+             WALL2_FillCells(tLarge);
+         }
+@@ -1398,7 +1410,7 @@
+     {
+         if (bSmall)
+         {
+-            if (pInfo->wFlags & 0x100)
++            if (IBLIS_LavaGlows(pInfo->wFlags))
+             {
+                 WALL2_BuildSmallGrid(nSubX, nSubY, 0, bCorners, tSmall, nMode);
+             }
+@@ -1409,7 +1421,7 @@
+         }
+         else
+         {
+-            if (pInfo->wFlags & 0x100)
++            if (IBLIS_LavaGlows(pInfo->wFlags))
+             {
+                 D2GridCoordStrc tX;
+                 tX.n = nX;

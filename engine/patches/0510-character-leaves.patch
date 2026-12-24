@@ -1,0 +1,90 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -4864,9 +4864,23 @@
+     return 0;
+ }
+ 
++extern "C" void IBLIS_CharacterLeft(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSound);   // D2Game/GAME/Clients.cpp (0510)
++
+ // 0x005E73A0
+ void __fastcall AITHINK_Fn054_NpcStationary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
++    // Iblis Engine (0510): a mod's quest has told him to leave: from a set frame, once nobody is talking with him, he goes as Izual's spirit does
++    if (pUnit && (pAiTickParam->pAiControl->dwAiParam[2] & 0x7FFF0000) == 0x1B150000)
++    {
++        const int nSound = pAiTickParam->pAiControl->dwAiParam[2] & 0xFFFF;
++        if ((int)pGame->dwGameFrame >= pAiTickParam->pAiControl->dwAiParam[0] && AITHINK_StopIfNotInteracting(pGame, pUnit))
++        {
++            IBLIS_CharacterLeft(pGame, pUnit, nSound);
++            return;
++        }
++        AITACTICS_IdleInNeutralMode(pGame, pUnit, 10);
++        return;
++    }
+     int bCloseToTarget = 0;
+     D2UnitStrc* pTarget = AITACTICS_FindNearbyPlayerOrSelf(pGame, pUnit, &bCloseToTarget);
+     if (pTarget && pTarget != pUnit)
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp
++++ b/Source/D2Game/GAME/Clients.cpp
+@@ -925,6 +925,8 @@
+     int (*pfnPicture)(void* pGame, void* pPlayer, const char* szKey);
+     // since 0348: an object made on a sub-tile near the event (-1 out of play)
+     int (*pfnObject)(void* pGame, void* pAt, int nX, int nY, const char* szObject);
++    // since 0510: a character of one monstats Id in a level of the game goes once nobody is talking with him, with a sound
++    int (*pfnLeave)(void* pGame, int nLevelId, const char* szMonster, int nSound, int nFrames);
+ };
+ extern "C" int IBLIS_QuestMissileAt(void* pG, void* pO, const char* szMissile, int nX, int nY);   // SKILLS/Skills.cpp (0346)
+ extern "C" void IBLIS_ModQuestSetSide(const void* pSide);
+@@ -1185,6 +1187,40 @@
+     }
+     return nDying;
+ }
++// Iblis Engine: a quest's character leaves (0510): his AI (NpcStationary, D2Game/Ai/AiThink4.cpp) is told to, in
++// the two parameters it doesn't use: the frame from which he may go, and the sound to play
++void __fastcall AITHINK_Fn054_NpcStationary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam); // 0x005E73A0
++static int IBLIS_QuestLeaveSide(void* pG, int nLevelId, const char* szMonster, int nSound, int nFrames)
++{
++    D2GameStrc* pGame = (D2GameStrc*)pG;
++    const int nClass = pGame && szMonster ? FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, szMonster, 0) : -1;
++    if (nClass < 0)
++        return 0;
++    int nGoing = 0;
++    for (int i = 0; i < 128; ++i)
++        for (D2UnitStrc* pUnit = pGame->pUnitList[1][i]; pUnit; pUnit = SUNIT_GetNextUnitFromList(pUnit))
++            if ((int)pUnit->dwClassId == nClass && UNITS_GetRoom(pUnit) && DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pUnit)) == nLevelId
++                && pUnit->dwAnimMode != 0 && pUnit->dwAnimMode != 12   // MONMODE_DEATH, MONMODE_DEAD
++                && pUnit->pMonsterData && pUnit->pMonsterData->pAiControl
++                && (void*)pUnit->pMonsterData->pAiControl->pAiParamFn == (void*)&AITHINK_Fn054_NpcStationary)
++            {
++                pUnit->pMonsterData->pAiControl->dwAiParam[0] = (int)pGame->dwGameFrame + (nFrames > 0 ? nFrames : 0);
++                pUnit->pMonsterData->pAiControl->dwAiParam[2] = 0x1B150000 | (nSound & 0xFFFF);
++                ++nGoing;
++            }
++    return nGoing;
++}
++// the sound of his going, to every player of his level
++extern "C" void IBLIS_CharacterLeft(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSound)
++{
++    if (nSound <= 0 || !UNITS_GetRoom(pUnit))
++        return;
++    const int nLevelId = DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pUnit));
++    for (int i = 0; i < 128; ++i)
++        for (D2UnitStrc* pPlayer = pGame->pUnitList[0][i]; pPlayer; pPlayer = SUNIT_GetNextUnitFromList(pPlayer))
++            if (UNITS_GetRoom(pPlayer) && DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pPlayer)) == nLevelId)
++                IBLIS_SendStashEvent(pPlayer, 99, (unsigned int)nSound);
++}
+ // Iblis Engine: a quest changes a monster's stat (0340; Diablo's monster_some_crypt weakening Na-Krul once his tomes are
+ // read): for each monster of szMonster in level nLevelId of the game, not dying or dead, its base stat nStat (layer 0)
+ // is set to nValue (nOp 0), raised by nValue (1), made nValue percent of itself (2), or set to its own base stat nValue
+@@ -1341,7 +1377,8 @@
+                              &IBLIS_QuestLevelSquareSide, nGameSeed, &IBLIS_QuestCinematicSide, &IBLIS_QuestEndingSide,
+                              bPlayer ? (const void*)&tUserSide : 0, &IBLIS_QuestMenuTextSide,
+                              &IBLIS_QuestGiveItemSide, &IBLIS_QuestKillSide, &IBLIS_QuestStatSide, &IBLIS_ItemBytes,
+-                             &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide };
++                             &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide,
++                             &IBLIS_QuestLeaveSide };
+     IBLIS_ModQuestSetSide(&tSide);   // the things it may make (0121)
+     IBLIS_ModQuestEventFlat(nEvent, bPlayer ? pPlayer->dwUnitId : 0, bPlayer && pPlayer->pPlayerData ? pPlayer->pPlayerData->szName : "",
+         pGame->nDifficulty, pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0, nPreviousLevelId, nExit, szMonster, bUnique, nSuperUnique,

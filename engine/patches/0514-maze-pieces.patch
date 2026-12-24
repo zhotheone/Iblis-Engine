@@ -1,0 +1,125 @@
+diff -ruN a/Source/D2Common/DRLG/DrlgWarp.cpp b/Source/D2Common/DRLG/DrlgWarp.cpp
+--- a/Source/D2Common/DRLG/DrlgWarp.cpp	2026-12-23 16:22:10.374885038 -0800
++++ b/Source/D2Common/DRLG/DrlgWarp.cpp	2026-12-23 15:50:07.950758805 -0800
+@@ -571,6 +571,8 @@
+ 
+ extern "C" int IBLIS_ModLevelTownPortalAt(int nLevelId, int* pnX, int* pnY);   // Iblis Engine: engine/platform/Mods.cpp (0369)
+ 
++D2DrlgRoomStrc* IBLIS_MazeEntryRoom(D2DrlgLevelStrc* pLevel);   // Maze.cpp (0514)
++
+ // Iblis Engine (engine/patches/0509): the level's room farthest from the middle of all its rooms, where a mod's level with
+ // no entrance is entered, and which a mod's "farthest" fixtures are measured from (D2Game/Unknown_0054DAC0.cpp)
+ D2DrlgRoomStrc* IBLIS_LevelEndRoom(D2DrlgLevelStrc* pLevel)
+@@ -647,7 +649,11 @@
+     pDrlgRoom = DRLGWARP_GetWaypointRoomExFromLevel(pLevel, pX, pY);
+     if (!pDrlgRoom)
+     {
+-        pDrlgRoom = DRLGWARP_GetFirstWarpRoom(pLevel);
++        pDrlgRoom = IBLIS_MazeEntryRoom(pLevel);   // Iblis Engine (0514): a mod's maze with a way out is entered at its other end
++        if (!pDrlgRoom)
++        {
++            pDrlgRoom = DRLGWARP_GetFirstWarpRoom(pLevel);
++        }
+         if (!pDrlgRoom)
+         {
+             const int nX = pLevel->nWidth / 2 + pLevel->nPosX - 2;
+diff -ruN a/Source/D2Common/DRLG/Maze.cpp b/Source/D2Common/DRLG/Maze.cpp
+--- a/Source/D2Common/DRLG/Maze.cpp	2026-12-23 16:22:10.382229349 -0800
++++ b/Source/D2Common/DRLG/Maze.cpp	2026-12-23 15:57:42.738401461 -0800
+@@ -1550,6 +1550,80 @@
+     pLevel->nHeight = nTileMaxY - nTileMinY;
+ }
+ 
++// Iblis Engine (0514): the map pieces a mod adds to a maze ("mazePieces"; engine/platform/Mods.cpp, docs/MODDING.md): each
++// joined to one of its rooms by a side, as the River of Flame's stairs are, and the blank rooms round it all.
++extern "C" int IBLIS_ModMazePiece(int nLevelId, int nIndex, int* pnPiece, int* pnSide, int* pbFar);
++extern "C" int IBLIS_ModMazeFill(int nLevelId);
++
++static int IBLIS_RoomGap(const D2DrlgRoomStrc* pRoom1, const D2DrlgRoomStrc* pRoom2)
++{
++    const int nX = pRoom1->pDrlgCoord.nPosX - pRoom2->pDrlgCoord.nPosX;
++    const int nY = pRoom1->pDrlgCoord.nPosY - pRoom2->pDrlgCoord.nPosY;
++    return nX * nX + nY * nY;
++}
++
++static void IBLIS_AddMazePieces(D2DrlgLevelStrc* pLevel)
++{
++    enum { MAX_ROOMS = 128 };
++    int nPiece;
++    int nSide;
++    int bFar;
++    for (int nIndex = 0; IBLIS_ModMazePiece(pLevel->eLevelId, nIndex, &nPiece, &nSide, &bFar); ++nIndex)
++    {
++        // the rooms in the level's own order, or from the one with the farthest neighbour in the maze on
++        D2DrlgRoomStrc* apRooms[MAX_ROOMS];
++        int anGap[MAX_ROOMS];
++        int nRooms = 0;
++        for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom && nRooms < MAX_ROOMS; pRoom = pRoom->pDrlgRoomNext)
++        {
++            if (!DRLGMAZE_HasMapDS1(pRoom))
++                continue;
++            int nGap = 0;
++            for (D2DrlgRoomStrc* pOther = pLevel->ptRoomFirst; bFar && pOther; pOther = pOther->pDrlgRoomNext)
++                if (IBLIS_RoomGap(pRoom, pOther) > nGap)
++                    nGap = IBLIS_RoomGap(pRoom, pOther);
++            int nAt = nRooms++;
++            for (; nAt > 0 && anGap[nAt - 1] < nGap; --nAt)
++            {
++                apRooms[nAt] = apRooms[nAt - 1];
++                anGap[nAt] = anGap[nAt - 1];
++            }
++            apRooms[nAt] = pRoom;
++            anGap[nAt] = nGap;
++        }
++        for (int i = 0; i < nRooms; ++i)
++            if (DRLGMAZE_InitRoomFixedPreset(apRooms[i], nSide, nPiece, -1, 1))
++                break;
++    }
++    if (const int nFill = IBLIS_ModMazeFill(pLevel->eLevelId))
++        DRLGMAZE_FillBlankMazeSpaces(pLevel, nFill, 0);
++}
++
++// The room a mod's maze with a way out of its own is entered in: the one farthest from that piece. 0 for any other level
++D2DrlgRoomStrc* IBLIS_MazeEntryRoom(D2DrlgLevelStrc* pLevel)
++{
++    int nPiece;
++    int nSide;
++    int bFar;
++    for (int nIndex = 0; IBLIS_ModMazePiece(pLevel->eLevelId, nIndex, &nPiece, &nSide, &bFar); ++nIndex)
++    {
++        if (!bFar)
++            continue;
++        D2DrlgRoomStrc* pOut = pLevel->ptRoomFirst;
++        while (pOut && (pOut->nType != 2 || pOut->pMaze->nLevelPrest != nPiece))
++            pOut = pOut->pDrlgRoomNext;
++        D2DrlgRoomStrc* pEntry = 0;
++        for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pOut && pRoom; pRoom = pRoom->pDrlgRoomNext)
++            if (pRoom->nType == 2 && pRoom->pMaze->nLevelPrest != nPiece && pRoom->pMaze->nLevelPrest != IBLIS_ModMazeFill(pLevel->eLevelId)
++                && pRoom->pMaze->pMap   // the 8 x 8 tiles in the middle of a piece
++                && pRoom->pDrlgCoord.nPosX == pRoom->pMaze->pMap->tCoords.nPosX + 8 && pRoom->pDrlgCoord.nPosY == pRoom->pMaze->pMap->tCoords.nPosY + 8
++                && (!pEntry || IBLIS_RoomGap(pRoom, pOut) > IBLIS_RoomGap(pEntry, pOut)))
++                pEntry = pRoom;
++        return pEntry;
++    }
++    return 0;
++}
++
+ // 0x00673320
+ static void DRLGMAZE_PlaceAct4Lava(D2DrlgLevelStrc* pLevel)
+ {
+@@ -1561,6 +1635,7 @@
+     D2DrlgLevelStrc* pChaosSanctum = DRLG_GetLevel(pLevel->pDrlg, LEVEL_CHAOSSANCTUM);
+     D2DrlgRoomStrc* pParentRoom = DRLGMAZE_GetFreeLocationForRoomNorth(pLevel);
+     DRLGMAZE_InitRoomFixedPreset(pParentRoom, 3, 852, -1, 1);
++    IBLIS_AddMazePieces(pLevel);
+ 
+     if (IBLIS_InsetOf(LEVEL_CHAOSSANCTUM, 1))
+     {
+@@ -1946,6 +2021,7 @@
+         break;
+ 
+     default:
++        IBLIS_AddMazePieces(ptDrlgLevel);
+         DRLG_UpdateRoomExCoordinates(ptDrlgLevel);
+         break;
+     }

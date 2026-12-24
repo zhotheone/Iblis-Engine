@@ -1,0 +1,138 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 14:35:35.564915826 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 15:14:28.824971456 -0800
+@@ -8654,3 +8654,36 @@
+     MISSILE_CltDoCommon(pMissile);
+ }
+ static const int gbIblisCltDo77 = ((gpfnCltDoFuncs[77] = &MISSILE_CltDo77_AfterImage), 1);
++
++// Iblis Engine: quicksand, missile client do 78 (engine/patches/0456): every CltParam2 frames it sends its CltSubMissile1
++// from a spot CltParam1 sub-tiles off (one more each CltParam3 levels) to its middle, the sand running in
++static void __fastcall MISSILE_CltDo78_Quicksand(D2UnitStrc* pMissile)
++{
++    static const signed char aX[16] = { 64, 59, 45, 24, 0, -24, -45, -59, -64, -59, -45, -24, 0, 24, 45, 59 };
++    D2MissilesTxt* pTxt = pMissile ? IBLIS_WaveTxt(pMissile->dwClassId) : 0;
++    D2UnitStrc* pOwner = pMissile ? CUNIT_GetOwnerUnit(pMissile) : 0;
++    if (pTxt && pOwner && pTxt->wCltSubMissile[0] >= 0)
++    {
++        const int nElapsed = IBLIS_WaveFramesElapsed(pMissile), nEvery = pTxt->dwCltParam[1] > 0 ? pTxt->dwCltParam[1] : 2;
++        const int nRadius = (pTxt->dwCltParam[0] > 0 ? pTxt->dwCltParam[0] : 8) + (pTxt->dwCltParam[2] > 0 ? MISSILE_GetLevel(pMissile) / pTxt->dwCltParam[2] : 0);
++        if (!(nElapsed % nEvery) && MISSILE_GetCurrentFrame(pMissile) > 12)
++        {
++            const int nAt = (nElapsed / nEvery * 7) & 15;
++            const int nX = GetUnitXPosition_Inline(pMissile), nY = GetUnitYPosition_Inline(pMissile);
++            D2MissileStrc tParams;
++            memset(&tParams, 0, sizeof(tParams));
++            tParams.dwFlags = 0x40000021;
++            tParams.pOwner = pOwner;
++            tParams.pOrigin = pMissile;
++            tParams.nMissile = pTxt->wCltSubMissile[0];
++            tParams.nX = nX + aX[nAt] * nRadius / 64;
++            tParams.nY = nY + aX[(nAt + 12) & 15] * nRadius / 64;
++            tParams.nTargetX = nX;
++            tParams.nTargetY = nY;
++            tParams.nSkillLevel = 1;
++            MISSILE_CreateClientMissile(&tParams);
++        }
++    }
++    MISSILE_CltDoCommon(pMissile);
++}
++static const int gbIblisCltDo78 = ((gpfnCltDoFuncs[78] = &MISSILE_CltDo78_Quicksand), 1);
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 14:35:35.545490755 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 15:14:28.808971455 -0800
+@@ -7288,3 +7288,34 @@
+     return 3;   // its damage, and its end
+ }
+ static const int gbIblisSrvHit61 = ((gpfMissileSrvHitFn[61] = &MISSMODE_IblisSrvHit61_Swarm), 1);
++
++// Iblis Engine: quicksand, missile server do 51 (engine/patches/0456; Iblis: Scions' Quicksand; the client's is do 78). It
++// stays where it was put; every 10 frames it slows each enemy within the skill's aurarangecalc and draws it in (SKILLS/SkillNec.cpp).
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel);
++static int __fastcall MISSMODE_IblisSrvDo51_Quicksand(D2GameStrc* pGame, D2UnitStrc* pMissile)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pOwner || !pSkill)
++        return 2;
++    if (!(IBLIS_WaveFramesElapsed(pMissile) % 10))
++    {
++        const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++        const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwAuraRangeCalc, nSkill, nLevel);
++        D2UnitStrc* apHeld[64];
++        int nHeld = 0, nPrev = -1;
++        while (nHeld < 64)   // gathered first: they move
++        {
++            D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange > 0 ? nRange : 8, 3, nPrev, 0);
++            if (!pTarget || (nHeld && pTarget == apHeld[0]))
++                break;
++            nPrev = pTarget->dwUnitId;
++            apHeld[nHeld++] = pTarget;
++        }
++        for (int i = 0; i < nHeld; ++i)
++            IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel);
++    }
++    return MISSMODE_SrvDo01_BasicMissile(pGame, pMissile);
++}
++static const int gbIblisSrvDo51 = ((gpfnMissileSrvDoFunctions[51] = &MISSMODE_IblisSrvDo51_Quicksand), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-23 14:35:35.535610183 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-23 15:14:28.836971456 -0800
+@@ -5382,3 +5382,56 @@
+     return nMoved;
+ }
+ static const int gbIblisEventFunc43 = (SKILLS_RegisterEventFunction(43, &SKILLS_IblisEventFunc43_SwarmMoves), 1);
++
++// Iblis Engine: quicksand's hold on one enemy (engine/patches/0456; Iblis: Scions' Quicksand), from its missile, server do
++// 51 (MISSILES/MissMode.cpp), every 10 frames: the skill's auratargetstate slows it by calc1 percent (at most 90, and 50
++// for champions, uniques and bosses, as Slows Target is capped), for as long as it stays, and a monster that is no boss is
++// moved a sub-tile toward (nX, nY) when the spot there is free.
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pOwner || !pTarget || SUNIT_IsDead(pTarget) || pTxt->wAuraTargetState < 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    const int nHold = 15;   // frames, past the next time round
++    const int bBoss = pTarget->dwUnitType == UNIT_MONSTER && (MONSTERS_IsBoss(0, pTarget) || MONSTERUNIQUE_CheckMonTypeFlag(pTarget, UNITMASK_MONSTER) || MONSTERUNIQUE_CheckMonTypeFlag(pTarget, 2));
++    if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState))
++    {
++        STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + nHold);
++        EVENT_SetEvent(pGame, pTarget, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + nHold, 0, 0);
++    }
++    else
++    {
++        const int nCap = bBoss || pTarget->dwUnitType == UNIT_PLAYER ? SMALL_CAP : LARGE_CAP;
++        int nSlow = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++        nSlow = nSlow > nCap ? nCap : nSlow;
++        D2CurseStrc tCurse = {};
++        tCurse.pUnit = pOwner;
++        tCurse.pTarget = pTarget;
++        tCurse.nSkill = nSkillId;
++        tCurse.nSkillLevel = nSkillLevel;
++        tCurse.nDuration = nHold;
++        tCurse.nStat = STAT_A;   // velocitypercent
++        tCurse.nStatValue = -nSlow;
++        tCurse.nState = pTxt->wAuraTargetState;
++        if (nSlow > 0 && SKILLS_ApplyStateEffect(&tCurse))
++            UnitUpdateAnimRateAndVel(pTarget, __FILE__, __LINE__);
++    }
++    if (pTarget->dwUnitType != UNIT_MONSTER || bBoss || !pTarget->pDynamicPath)
++        return;
++    if (pTarget->dwAnimMode != 1 && pTarget->dwAnimMode != 2 && pTarget->dwAnimMode != 15)
++        return;   // standing, walking or running (monmode.txt), not in the middle of a blow or a skill
++    const int nTX = CLIENTS_GetUnitX(pTarget), nTY = CLIENTS_GetUnitY(pTarget);
++    const int nDX = nX - nTX, nDY = nY - nTY, nAX = nDX < 0 ? -nDX : nDX, nAY = nDY < 0 ? -nDY : nDY;
++    if ((nAX > nAY ? nAX : nAY) <= 2)
++        return;
++    const int nToX = nTX + (2 * nAX >= nAY ? (nDX > 0 ? 1 : nDX < 0 ? -1 : 0) : 0), nToY = nTY + (2 * nAY >= nAX ? (nDY > 0 ? 1 : nDY < 0 ? -1 : 0) : 0);
++    D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pTarget), nToX, nToY);
++    if (!pRoom || DUNGEON_IsRoomInTown(pRoom))
++        return;
++    const int nOwn = PATH_RemoveCollisionFootprintForUnit(pTarget, 0);   // its own place doesn't stand in its way
++    const int bFree = !COLLISION_CheckMaskWithSize(pRoom, nToX, nToY, UNITS_GetUnitSizeX(pTarget), 0x1C09);
++    if (nOwn)
++        PATH_AddCollisionFootprintForUnit(pTarget);
++    if (bFree)
++        SUNIT_TeleportUnit(pGame, pTarget, pRoom, nToX, nToY, 1, 0);
++}

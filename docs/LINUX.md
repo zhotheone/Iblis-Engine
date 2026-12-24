@@ -81,7 +81,7 @@ window can't open until L6). Building takes about a minute on two cores.
     weak (`--fold`).
     Where the two are different functions (link_aliases.cpp points one elsewhere), the alias can't apply and the
     caller has to name the one it means: `DRLG_GetActNoFromLevelId` (Linux and Android halted on loading a character
-    past act I) and `PATH_GetDirection`, both in 0442.
+    past act I, fixed in 0502) and `PATH_GetDirection` (0642).
   - An `inline` function defined in one file and called from another: MSVC emits it where it is defined, Clang
     only where it is used. `msvc_compat.h` makes every `inline` function `used`.
   - The statics another piece refers to by name (comdat_any.txt's export lines): Clang drops a static it sees no
@@ -269,8 +269,18 @@ sound and EAX, and the clipboard and IME.
 Mods on Linux (Dec 18 2026): a mod packed as `Mods/<id>.zip` unpacks there too. Before, Storm's zlib stopped at
 "Can't unpack manifest.json": Mods.cpp's copy of its `z_stream` had `unsigned long` fields, 8 bytes on Linux, where
 Storm's zlib, built with the game's `D2_ULONG` (4 bytes on both), has 4, so `inflateInit2_` refused the size; the
-fields are `std::uint32_t` now. A mod with native code (a converter or behaviour library, such as Iblis: The
-Darkening's) ships Windows DLLs only, so it doesn't load on Linux yet: the engine says which library failed.
+fields are `std::uint32_t` now. (Dec 22 2026: a mod's native library loads there too, the `.so` beside its `.dll`.) A mod with native code (a converter or behaviour library, such as Iblis: The
+Darkening's) that ships only Windows DLLs still doesn't load on Linux: the engine says which library failed.
+
+Two faults found by playing Act IV (Dec 22 2026), both Linux's alone:
+
+- **Every act but the first stopped the client** (Halt at 2078, `SCMD_HandleReassignUnit`); met on entering
+  Act IV. 1.14d calls 0x00642740 there, which always returns 0; the source declares it by the name of 0x006427F0
+  (`DRLG_GetActNoFromLevelId`), told apart only by its return type, which Itanium names leave out, so the link took the
+  real one (engine/patches/0502-act-from-room.patch).
+- **A superunique's Resistant minions stopped the program** (Hephasto's, so the Hellforge): `MONSTERUNIQUE_UMod8_Resistant`
+  has a path that ends without its return value, which MSVC lets go on and Clang makes a trap.
+  `tools/linux_build.sh` compiles the game with `-fno-strict-return`.
 
 A project's own tools: `engine/linux.sh` can add `NAME=SOURCE` entries to `TOOLS`. Each is a program built as the
 replay runner is: the source is compiled as the replay cases are, and linked with the game's objects and

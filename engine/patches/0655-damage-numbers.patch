@@ -2,18 +2,18 @@
 +++ b/Source/D2Client/GAME/Game.cpp
 @@ -3382,6 +3382,8 @@
  extern "C" void IBLIS_SetCharmPage(int nPage);   // D2Common ITEMS/Items.cpp
- extern "C" int IBLIS_ModMercenaryGear();   // engine/platform/Mods.cpp (0453)
+ extern "C" int IBLIS_ModMercenaryGear();   // engine/platform/Mods.cpp (0653)
  extern "C" void IBLIS_SetMercGear(int bOn);   // D2Common ITEMS/Items.cpp
-+extern "C" int IBLIS_ModDamageNumbers();   // engine/platform/Mods.cpp (0455)
++extern "C" int IBLIS_ModDamageNumbers();   // engine/platform/Mods.cpp (0655)
 +extern "C" void IBLIS_SetDamageNumbers(int bOn);   // UI/showitems.cpp
  
  // 0x0044D5F0
  void __fastcall GAME_ApplyConfigGame(D2ConfigStrc* pConfig)
 @@ -3392,6 +3394,7 @@
      gnGameType = pConfig->dwGameType;
-     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0448)
-     IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0453)
-+    IBLIS_SetDamageNumbers((gnGameType == 0 || gnGameType == 1) && IBLIS_ModDamageNumbers());   // Iblis Engine (0455)
+     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0648)
+     IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0653)
++    IBLIS_SetDamageNumbers((gnGameType == 0 || gnGameType == 1) && IBLIS_ModDamageNumbers());   // Iblis Engine (0655)
      gwJoinId = pConfig->wJoinID;
      gnServerHash = pConfig->dwGameHash;
  }
@@ -23,7 +23,7 @@
      }
  }
  
-+// Iblis Engine (0455): damage numbers, with a mod's "damageNumbers" in a single-player game, where the server's code
++// Iblis Engine (0655): damage numbers, with a mod's "damageNumbers" in a single-player game, where the server's code
 +// runs on the client's own thread. The server's hits are only read: nothing here changes the game.
 +extern "C" __declspec(dllimport) D2_ULONG __stdcall GetTickCount();
 +extern "C" int __cdecl sprintf(char* szDest, const char* szFormat, ...);
@@ -156,7 +156,7 @@
      TEXT_FreeTextSliderCel();
  }
  
-+void __cdecl IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0455)
++void __cdecl IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0655)
 +
  // 0x00456EE0
  void __fastcall UI_DrawUIPanels(D2ViewStrc* pView)
@@ -165,8 +165,8 @@
          INV_DrawHelpScreen();
          }
      }
-+    IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0455)
-     // Iblis Engine (0451): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
++    IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0655)
+     // Iblis Engine (0651): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
      if (gaUIVarStates[13] && (UI_GetPanelSlideMode() != 3 || IBLIS_IsHighResolution()))
      {
 --- a/Source/D2Game/MONSTER/MonsterMode.cpp
@@ -175,7 +175,7 @@
      pModeChange->nEventFlag = nEventFlag;
  }
  
-+extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime);   // Iblis Engine: D2Client UI/showitems.cpp (0455)
++extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime);   // Iblis Engine: D2Client UI/showitems.cpp (0655)
 +
  // 0x005A6920
  void __fastcall MONSTERMODE_ApplyStatRegen(D2GameStrc* pGame, D2UnitStrc* pUnit, int nEventType, int nParam)
@@ -184,7 +184,7 @@
          }
      }
  
-+    // Iblis Engine (0455): poison green, burning red, bleeding white
++    // Iblis Engine (0655): poison green, burning red, bleeding white
 +    IBLIS_DamageNumber(pUnit, -nRegen, STATES_CheckState(pUnit, STATE_POISON) ? 2 : STATES_CheckState(pUnit, STATE_BURNING) ? 1 : 0, 1);
      nHitpoints += nRegen;
      if (nHitpoints > nMaxHp)
@@ -195,7 +195,7 @@
          STATLIST_SetUnitStat(pDefender, STAT_HITPOINTS, nMaxLife, 0);
  }
  
-+// Iblis Engine (0455): the text colour of a hit's largest part, for the damage numbers (D2Client UI/showitems.cpp)
++// Iblis Engine (0655): the text colour of a hit's largest part, for the damage numbers (D2Client UI/showitems.cpp)
 +extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime);
 +static int IBLIS_DamageColor(const D2DamageStrc* pDamage)
 +{
@@ -215,7 +215,7 @@
  
      IBLIS_HitMaxLifeDrain(pAttacker, pDefender, bMissile, pDamage);   // Iblis Engine (0311): Diablo's Black Death
      IBLIS_BloodOath(pGame, pAttacker, pDefender, pDamage);   // Iblis Engine: a player's Blood Oath (D2Game/SKILLS/SkillNec.cpp)
-+    IBLIS_DamageNumber(pDefender, pDamage->dwDmgTotal, IBLIS_DamageColor(pDamage), 0);   // Iblis Engine (0455)
++    IBLIS_DamageNumber(pDefender, pDamage->dwDmgTotal, IBLIS_DamageColor(pDamage), 0);   // Iblis Engine (0655)
      SUNITDMG_DrainLife(pDefender, pDamage->dwDmgTotal);
  
      SUNITDMG_DrainMana(pDefender, pDamage->dwManaLeech);

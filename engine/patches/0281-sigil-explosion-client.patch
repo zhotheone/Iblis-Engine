@@ -1,0 +1,50 @@
+diff -ruN a/Source/D2Client/SKILLS/Skills.cpp b/Source/D2Client/SKILLS/Skills.cpp
+--- a/Source/D2Client/SKILLS/Skills.cpp	2026-12-22 15:30:31.684106823 -0800
++++ b/Source/D2Client/SKILLS/Skills.cpp	2026-12-22 15:30:35.041037808 -0800
+@@ -2958,6 +2958,22 @@
+ 
+ static const int gbIblisCltDo109 = (SKILLS_RegisterCltDoFunction(109, &SKILLS_CltDo109_EldritchBlast), 1);
+ 
++// Iblis Engine (engine/patches/0281): D2R's client do 98 (Sigil Death Explosion; 3.4 build 95032 0x1401FDBA0, verified
++// in Iblis-2R): when the unit's path target is a monster, the corpse explosion's client missiles at it, sized by its
++// monster type: the body D2R's client do 32 (Corpse Explosion, 0x1401FD290) shares, 1.14d's
++// SKILLDESC_CreateCorpseExplosionMissiles. Do 32 takes the corpse from the used skill's parameters; do 98 takes the
++// living target, which the sigil's server do 153 blows up.
++static int __fastcall SKILLS_CltDo98_SigilDeathExplosion(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2UnitStrc* pTarget = pUnit ? CUNIT_GetPathTargetUnit(pUnit) : 0;
++    if (!pTarget || pTarget->dwUnitType != UNIT_MONSTER)
++        return 0;
++    return SKILLDESC_CreateCorpseExplosionMissiles(pUnit, nSkillId, nSkillLevel, UNITS_GetXPositionInline(pTarget),
++                                                   UNITS_GetYPositionInline(pTarget), pTarget->dwClassId);
++}
++
++static const int gbIblisCltDo098 = (SKILLS_RegisterCltDoFunction(98, &SKILLS_CltDo98_SigilDeathExplosion), 1);
++
+ // Iblis Engine (engine/patches/0167): D2R's client start 56 (Consume; D2R 0x1402B67E0, with its pet test 0x14013AC90).
+ // The cast needs a skill target. When the skill has a pet type, the target must be a pet of the caster's of that pet
+ // type, or of a pet type with the same nonzero group. Without one, the target must be anyone's pet. Otherwise the
+@@ -3027,7 +3043,7 @@
+ // 1.14d's SKILLS_EvaluateClientSkillCalc): cltcalc1 as the swing's attack rate, Mirrored Blades' clc3, the value the
+ // server's start 68 gives. The effect list is not ported: the cast's mirror count and swing are kept here by unit, for
+ // the drawing (D2Client/ENGINE/GfxUtil.cpp, GFXUTIL_IblisMirrorMode). D2R skips the images when its 0x1402D7410 says so
+-// for the unit; that check is not ported.
++// for the unit: whether he holds a bow or crossbow (ported in 0281).
+ extern "C" int IBLIS_SkillExtraCalc(int nSkillId, int nCalc);   // D2Common/DATATBLS/DataTbls.cpp: D2R's calc5-calc10
+ 
+ struct IblisMirrorCastStrc
+@@ -3046,10 +3062,13 @@
+     D2SkillsTxt* pSkillsTxtRecord = DATATBLS_GetSkillsTxtRecord(nSkillId);
+     if (pUnit && pSkillsTxtRecord)
+     {
++        // 0x1402D7410 (verified in Iblis-2R, 2026-12-22): 1.14d's COMPOSIT_IsWeaponBowOrXBow; D2R shows no copies of a
++        // bow or crossbow (engine/patches/0281)
++        const int bBow = COMPOSIT_IsWeaponBowOrXBow(pUnit);
+         int nMirrors = 0;
+         const int nOffset = IBLIS_SkillExtraCalc(nSkillId, 5);
+         const int nAttacks = nOffset >= 0 ? SKILLS_EvaluateSkillFormula(pUnit, nOffset, nSkillId, nSkillLevel) : 0;
+-        if (nAttacks > 0)
++        if (nAttacks > 0 && !bBow)
+         {
+             const int nMax = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwCltCalc[1], nSkillId, nSkillLevel);
+             nMirrors = nAttacks - 1;

@@ -61,7 +61,7 @@ docs/ENGINE_EFFECTS.md.
 
 ### Looks
 
-A look changes the colors of the whole game, HUD and menus included (engine/platform/Looks.cpp, engine/patches/0445).
+A look changes the colors of the whole game, HUD and menus included (engine/platform/Looks.cpp, engine/patches/0645).
 Movies keep their own. The built-in ones are Vivid, Bright, Warm, Cold, Gothic, Cinematic, Glow, Dream, Hellfire,
 Emerald, Desert, Faded, Sepia and Noir.
 

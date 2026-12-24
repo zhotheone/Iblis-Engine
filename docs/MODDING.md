@@ -139,7 +139,7 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 - `mercenaryGear` (true or false) lets mercenaries wear gloves, boots and a belt (see "Mercenary gear" under "Saves per
   profile").
 - `damageNumbers` (true or false) shows the life monsters lose as numbers that rise over them, in single player
-  (engine/patches/0455-damage-numbers.patch; `Mods/damage-numbers` has it). White is physical, red fire, blue cold, yellow
+  (engine/patches/0655-damage-numbers.patch; `Mods/damage-numbers` has it). White is physical, red fire, blue cold, yellow
   lightning, orange magic and green poison: the colour is the hit's largest part. Poison and burning add up in one number
   for a second. Damage to the player, his pets and his mercenary isn't shown.
 - `showLevelInfo` (true or false) enables item levels in tooltips and adds the area level and loaded mod count
@@ -186,7 +186,7 @@ mod can bring, shown next to its details.
   version); the mods it can't load with; its `description` (scrolling) and its folder. At the bottom, whether
   the profile loads: the screen checks the order as loading does (requirements and their versions, incompatible
   mods, cycles), and says what stops it.
-- **Characters** copies a local character into the profile shown after **To** (0442). Use **Next profile**
+- **Characters** copies a local character into the profile shown after **To** (0642). Use **Next profile**
   to choose a destination, including **No mods**. Select a character by name and source folder and press **Copy**.
   The list scans the save folders, so a deleted profile text file does not hide its characters. Apply any new
   profile or mod changes before copying. **Copy** writes immediately and keeps the original. **Apply** switches
@@ -295,6 +295,39 @@ Ancients) runs, for the caster, the server do function of each skill its `sumski
 its `sumsk1calc`-`sumsk5calc` gives, or its own level where a calc gives none above 0. Without a row naming do 174
 nothing changes.
 
+### Swords that fly from the inventory
+
+A skills.txt row with server do function 179 (engine/patches/0459-flying-swords.patch; Iblis: Scions' Flying Scimitar) calls
+its `summon` as do 173 does (`pettype`, `petmax`, the base and passive stats; `calc1` its life percent, `calc2` its level),
+and equips it with a copy of a sword of the caster's: the first in his inventory, not the cube or the stash, that he could
+wield himself, identified, not worn out and not flying already.
+
+- **The sword stays in the inventory.** The copy is the pet's and goes with it, so nothing can lose the sword or make two
+  of it. What is in its sockets is not copied.
+- **It comes home** (the pet is unsummoned) when the sword is taken up, equipped, dropped or stored, or is worn out: each
+  second hit of the pet's takes one of the sword's durability, and at none the sword is broken until it is repaired. A sword
+  with no durability never wears. With `petmax` out already, a cast brings home the one that has flown longest and sends
+  the next sword; with no sword left to send, it does nothing.
+- **Its damage** is the copy's. A `passivestat` `damagepercent` scales the physical part as always, and the sword's
+  elemental, magic and poison damage by the same percent.
+- **Its chance to cast** goes off as on a player's weapon, at most once a second for each sword.
+
+The `summon` needs monstats.txt's `inventory`, for the copy.
+
+### Flying swords round him, and home through his enemies
+
+For the swords of do 179 above (engine/patches/0460-steered-swords.patch; Iblis: Scions' Parry Ring and Return Cut):
+
+- **Round him.** While their owner has a mod's itemstatcost.txt stat `item_parry_missile`, his flying swords circle him, a
+  turn a second and 4 sub-tiles off, and strike no one. The stat itself, and `item_parry_melee`, are the chance that a
+  missile or a melee blow is knocked aside, rolled before block and dodge, whatever he does or holds; like an Evade it
+  doesn't interrupt him. An overlay.txt row of the stat's name plays on him. Both work with no sword out.
+- **Home to him.** Server do function 180: each sword he has flying comes back to him, a sub-tile and a half a frame, and cuts
+  every enemy within 2 sub-tiles of its way once, never missing, at `calc1` percent over the damage it flies with; then it
+  fights on. With none flying, the row's own `summon` is called as do 179 calls it, where he points, for one cut, and then goes.
+
+A sword steered like this stands in no one's way.
+
 ### A blow that rallies his pets
 
 A skills.txt row with server do function 175 (engine/patches/0302-rally-pets.patch; Iblis: Scions' Taskmaster's
@@ -304,6 +337,19 @@ caster's pets (mercenary, summons, timed pets) within its `aurarangecalc` (sub-t
 that skill's warcry would, at the level `sumsk1calc` gives (the blow's own where it gives none above 0). The caster gets
 nothing. The warcry is a row of its own because srvstfunc 32 puts the blow's own `aurastate` on the caster for the
 attack. Without a row naming do 175 nothing changes.
+
+### A blow that weakens what it hits
+
+A skills.txt row with server do function 176 (engine/patches/0282-weaken-target.patch; Iblis: Scions' Breaker) lands its
+blow as Bash's do 2 does (give it `srvstfunc` 32 and Bash's melee columns). When it hits and the target lives, the target
+gets the `aurastate` and `aurastat1`-`aurastat6` of the skill its `sumskill1` names, for that skill's `auralencalc`
+frames, as that skill's warcry would give them, at the level `sumsk1calc` gives (the blow's own where it gives none above
+0). The blow's own `aurastate` and aurastats stay the attacker's for the attack (Breaker's Crushing Blow): 1.14d gives one
+row's aurastats to both its `aurastate` and its `auratargetstate`, so the two need two rows. Without a row naming do 176
+nothing changes.
+
+The engine column `noblock` (skills.txt, 1) keeps the skill's melee hits from being blocked; the to-hit roll and dodges
+stay, where D2R's `alwayshit` skips all three.
 
 ### A passive at low life
 
@@ -328,6 +374,154 @@ A mod's itemstatcost.txt can name two stats the engine reads by name (engine/pat
 - **`item_halfmissiledamage`**: a player with it above 0 takes half of every missile's damage (each element), halved
   before the hit's damage is totalled and taken. The Darkening: "of thieves" and the Empyrean Band, as Hellfire has
   them.
+
+### Knockback and running defense
+
+A mod's itemstatcost.txt can name two stats the engine reads by name on a player (engine/patches/0442-player-hit-guards.patch;
+1.14d's tables have neither, so nothing changes without them):
+
+- **`item_noknockback`**: above 0, a blow that would knock him back is an ordinary hit, with hit recovery, as for a
+  monster that has no knockback mode.
+- **`item_runningdefense`**: above 0, his defense counts against a melee blow while he runs. 1.14d lands every melee
+  blow on a running player without a to-hit roll (`SUNITDMG_GetResultFlags`); his block while moving is unchanged.
+
+Iblis: Scions' Grit gives both, with faster hit recovery, as its own passive stats.
+
+### Kills that give back life and mana
+
+Three event functions for a stat's `kill` event (itemstatcost.txt `itemevent1` kill, `itemeventfunc1`, and `fCallback` 1 so a change of the stat registers it; engine/patches/0445, 0446), for a player:
+
+- **48**: gives back the stat's value as a percent of his maximum life (1.14d's 28 gives a flat amount).
+- **47**: the same for mana (1.14d's 17).
+- **46**: while he is in a shape (a state with states.txt `restrict`), each timed shape state he is in ends the stat's value in frames later.
+
+Give the stats from a passive skill (it needs a `passivestate`, or 1.14d applies none of its passive stats) or from an aura. Iblis: Scions' Ancestral Fury gives all three.
+
+### A leap past its target
+
+The engine column `leapover` (skills.txt, 1; engine/patches/0447-leap-over.patch) makes a skill with Leap's start
+functions (`srvstfunc` 40, `cltstfunc` 29; do functions 77 and 43), aimed at a unit, take a player as far past the unit
+as he stands before it, as 1.14d's monster branch lands a Sand Leaper. `aurarangecalc` still caps the leap and the
+landing still moves to free ground nearby. Give the row `TargetableOnly` 1 so it is aimed at a unit; aimed at the ground
+it leaps there, as Leap does. Iblis: Scions' Sand Vault.
+
+### More damage from the side or behind
+
+A mod's itemstatcost.txt row `item_flankdamage_percent` (engine/patches/0448-flank-damage.patch): a blow on a monster
+by a player or his ally gets the stat's percent of enhanced damage when it lands from more than an eighth of a turn (8
+of 64 directions) off where the monster faces. A monster turns to face what it fights, so the bonus comes mostly after
+getting round it. Iblis: Scions' Flank Strike gives it as a passive.
+
+### A front parry that strikes back
+
+A mod's itemstatcost.txt row `item_guardparry_percent` (engine/patches/0449-guard-counter.patch): the chance that a player
+parries a melee blow that would have hit him, when it comes from the half circle in front of him and he isn't walking or
+running, as Weapon Block does with two claws. Give it from a passive skill whose `passiveitype` names the weapon he must
+hold (the row needs `Send Param Bits` 8, as `passive_weaponblock`'s). With `itemevent1` attackedinmelee, `itemeventfunc1`
+45 and `fCallback` 1 he also strikes the attacker at once whenever he parries, blocks or dodges such a blow: a plain blow
+with his weapon, its to-hit rolled, without an animation. Iblis: Scions' Guard Counter.
+
+### A repeat attack whose last blow lands
+
+The engine column `lasthitlands` (skills.txt, 1; engine/patches/0450-last-hit-lands.patch): the last blow of a skill with
+Zeal's functions (`srvdofunc` 13, `calc1` blows) always hits, unblocked. Iblis: Scions' Coil and Strike.
+
+### A state that grows with his blows
+
+A timed state that gains a stack with each melee blow and lasts as long as he keeps landing them
+(engine/patches/0451-state-stacks.patch; Iblis: Scions' Sweeping Wind). It takes two itemstatcost.txt rows:
+
+- one the skill's state gives through its `aurastat`, with the most stacks as its value, `itemevent1` domeleedamage,
+  `itemeventfunc1` 44 and `fCallback` 1;
+- `skill_statestacks`, by that name, which the engine counts in the state's list; read it in the skill's formulas as
+  `stat('skill_statestacks'.accr)` (give it `Send Bits`, so the client's formulas see it too).
+
+Each blow with a weapon of the skill's `itypea1` (any weapon, if it names none) also starts the state's time again, from
+`auralencalc`. The state's own area damage and missiles don't count as blows. All the stacks end together.
+
+A skill drawn by Hurricane's client function (states.txt `cltactivefunc` 90) can narrow or widen the ring with `cltcalc3`,
+in percent of Hurricane's.
+
+### A rush
+
+A skills.txt row with Whirlwind's functions (`srvstfunc` 38, `srvdofunc` 76, `cltstfunc` 31, `cltdofunc` 45) and a number
+in `rushspeed`, a column the engine adds (engine/patches/0452-rush.patch; Iblis: Scions' Tempest Rush), has a player run
+through his enemies to his point instead of spinning there. Give it `seqnum` 4, Charge's, whose run repeats until he is
+there. `rushspeed` is a percent of his run speed; his faster run/walk is added as Charge adds it. He strikes every enemy
+in reach at each blow, as often as Whirlwind would with his weapon and at least each 8 frames, for the row's `calc1`
+damage percent. Its mana pays for a second: it is taken again for each further second he runs, and he stops when he
+can't pay. Holding the button starts the next run where one ends.
+
+### After-images
+
+A skills.txt row with server do 177 (engine/patches/0453-after-images.patch; Iblis: Scions' Mirage) leaves see-through
+images of the player where he made his last five melee strikes, each striking on its own:
+
+- **The skill:** `srvmissilea` names the image's missile (not `srvmissile`, which 1.14d would also send itself), `Param3`
+  how far from him, in sub-tiles, a strike still counts, `calc1` the percent of his weapon's damage an image strikes for.
+  A strike is Attack, or a skill in an attack or sequence mode with `SrcDam` above 0 and no missile, that he used
+  himself; a rush is not one. Images that would stand on each other, or on him, are spread out; with no strike near, one
+  image stands beside him. A new cast ends the images of the one before.
+- **The missile:** `pSrvDoFunc` 50 and `pCltDoFunc` 77, no velocity, `CelFile` null, `Range` and `LevRange` its time, and
+  `Param1` and `CltParam1` its reach in sub-tiles. Once a second it strikes the enemy nearest it, its to-hit rolled as his
+  own, without using his weapon's durability. The client draws its owner there, in what he wears.
+
+### A shroud that blinds
+
+A skill with server do function 124 (Hurricane's: its `aurastate` for `auralencalc` frames) whose state has
+`srvactivefunc` 178 in states.txt (engine/patches/0454-shroud-and-swarm.patch; Iblis: Scions' Sand Shroud) blinds every
+enemy within its `aurarangecalc` of the player, every `Param4` frames, for `calc1` frames: the enemy is given the skill's
+`auratargetstate` and behaves as under Dim Vision, by Dim Vision's rules (bosses can't be blinded, and higher
+difficulties shorten it). The state can be a row of the mod's own, with its own overlay; give it `curse` 1, so that
+another curse replaces it. An enemy already under another curse is left with that one.
+
+### A swarm that moves on
+
+A missile whose row has `pSrvHitFunc` 61, sent by a homing skill (server do 10, client do 18, `pSrvDoFunc` and
+`pCltDoFunc` 7, as Bone Spirit's; engine/patches/0454-shroud-and-swarm.patch; Iblis: Scions' Swarm) flies past others to
+the enemy it was sent at and clings to it. Its damage applies as any missile's, and for as long as the skill's element
+lasts (`ELen`) the enemy has the skill's `auratargetstate` and doesn't regenerate life. With `auraevent1` `killed` and
+`auraeventfunc1` 43, when the enemy dies meanwhile the missile (`srvmissilea`) goes on from there to the nearest enemy
+within `aurarangecalc` that has no swarm on it, as often as the skill's `calc1` says for each cast. The state's states.txt
+row needs `monstaydeath` and `bossstaydeath` 1, and itemstatcost.txt a `skill_statestacks` row to count the moves in.
+
+### Sparks when struck
+
+A skill with server do function 18 (Frozen Armor's: its `aurastate` for `auralencalc` frames, with its `aurastat`s) and
+event function 42 (engine/patches/0455-sparks-when-struck.patch; Iblis: Scions' Scarab Shell) throws missiles while its
+state is on: with `auraevent1` `damagedinmelee` and `auraevent2` `damagedbymissile`, `auraeventfunc1` and `2` 42, each time
+the player is hurt that way he throws `calc1` (1 to 8) of the skill's `srvmissilea`, the first toward who hurt him and the
+others evenly round him, but not within 10 frames of the last time. They fly straight, and every client is told of them.
+
+### Sinking ground
+
+Missile server do function 51 and client do function 78 (engine/patches/0456-quicksand.patch; Iblis: Scions' Quicksand) make a
+missile that stays where it was put, as Blizzard's centre is, a hold on its owner's enemies. Every 10 frames each within
+the skill's `aurarangecalc` sub-tiles gets its `auratargetstate`, its movement (not its attacks) slowed by `calc1` percent, at
+most 90, or 50 for a player, champion, unique or boss; the state ends 15 frames after it was last held. A monster that is
+none of those, and stands or walks, is moved a sub-tile nearer the middle when that spot is free, up to two away from it.
+On the client the missile sends its `CltSubMissile1` in to its middle every `CltParam2` frames, from `CltParam1` sub-tiles
+off, and one more for each `CltParam3` levels.
+
+### A storm at a spot
+
+Missile server do function 52 and client do function 79 (engine/patches/0458-storm.patch; Iblis: Scions' Sandstorm) make a
+missile that stays where it was put a storm. At once, and then every `Param1` frames of its missiles.txt row (25 without
+one), each enemy within the skill's `aurarangecalc` sub-tiles takes the missile's damage, and those that live are blinded
+for `calc1` frames as the shroud (server do 178) blinds: given the skill's `auratargetstate` and Dim Vision's behaviour, by
+its rules. Leave the row's `CollideType` empty, so that nothing is hit by touching its middle. On the client the missile
+sends its `CltSubMissile1` round its middle every `CltParam2` frames, up to `CltParam1` sub-tiles off, and one more for each
+`CltParam3` levels.
+
+### Missiles that miss who moves
+
+A mod's itemstatcost.txt stat named `item_missilemiss_moving` (engine/patches/0457-missiles-miss-moving.patch; Iblis: Scions'
+Heat Haze) is the percent chance that a missile which would hit the player misses while he walks or runs. It is rolled after
+Evade and counts as an Evade. An overlay.txt row of the same name plays on him each time.
+
+### An apostrophe in a formula's name
+
+A formula names a row of another table in quotes, as `skill('Bash'.blvl)`. A name with an apostrophe in it is written with the apostrophe doubled: `skill('Taskmaster''s Blow'.blvl)` reads the level of the skill named Taskmaster's Blow (engine/patches/0443). 1.14d ends a name at the first `'`, so there it can't be named at all.
 
 ### Thrown potion stats
 
@@ -533,6 +727,8 @@ the create screen for at most eight.
   right hand's, clicking a tab turns the page. `"ownSkill"` (a skills.txt name, engine/patches/0067-own-skill.patch)
   puts the class's own skill in the book's first square (page 1, row 1) whatever its skilldesc row, and nowhere else:
   a skill one class has as its own and other classes learn (Hellfire's Search) keeps its skilldesc square for them.
+- **Its sex** (`"male": true` or `false`; engine/patches/0289-mod-class-male-no-arrows.patch): for its titles and the
+  lines about its players. Without it, the base class's.
 - **Diablo's character sheet** (`"characterPanel": "diablo"`, with `"art"` `"charSheet"`, Diablo's 320 x 352 char.cel,
   and `"charButtons"`, its charbut.cel: the level-up button, then each attribute's button up and down;
   engine/patches/0068-diablo-sheet.patch): the character panel shows Diablo's sheet inside its frame, with Diablo II's
@@ -664,6 +860,9 @@ the create screen for at most eight.
 - **Its skill tab names**: `"skillTabs": ["KEY1", "KEY2", "KEY3"]`, the string keys naming skill pages 1 to 3 (from
   any string table or a mod's `strings/*.json`). The skill tree draws each over the word "Skills", page 3 on top as
   the stock classes have it (engine/patches/0007-class-skill-tabs.patch). Without it the tabs are blank.
+  A page whose key is `""`, in a class that names another, is one it doesn't have (engine/patches/0287-skill-tree-pages.patch):
+  its tab can't be clicked and has no hover text, so its skill tree art should leave the tab out. The Darkening's Warrior,
+  Rogue and Monk have two trees so.
 - **Its skill tree's close button**: `"skillTreeClose": ["middle", "left", "middle"]`, the column (left, middle or
   right) of the bottom-row square the skill tree art leaves for the close button, on pages 1 to 3. 1.14d places it by
   class; without this the class's buttons go where its base's art has them (engine/patches/0028).
@@ -683,7 +882,13 @@ rows and a manifest entry (engine/patches/0015-places.patch; framework step D3 i
   with (0 to 4); its other columns are levels.txt's own (tiles, size, monsters, `LevelName`, `EntryFile`).
 - **What its map is made of**, as for any level: a preset level (`DrlgType` 2) has a `lvlprest.txt` row whose
   `LevelId` may be the level's `Name` (the engine puts the number in) and whose `Def` is left blank (numbered the
-  same way); a maze or an outdoor level uses those tables.
+  same way); a maze or an outdoor level uses those tables. A maze's `lvlmaze.txt` row may name the level in its `Level`
+  column too. A level with no entrance of its own is entered at its middle, or on the nearest open ground
+  (engine/patches/0507-level-open-ground.patch); one with no map at its middle, as most mazes, at the end of it farthest
+  from the middle, always the same for a seed (engine/patches/0509-quest-places.patch).
+- **Its light** is the levels.txt row's `Intensity`, `Red`, `Green` and `Blue` (all colours 0: the act's own). Act II's eclipse
+  is 32, 0, 30, 243. Lava is drawn at full brightness whatever the light; `"lavaGlow": false` in the place's manifest entry
+  gives it the level's light, as the ground has (engine/patches/0508-dark-lava.patch).
 - **A manifest entry**:
   `"places": [ { "level": "Iblis Test Town", "from": "Act 1 - Town", "way": "portal", "town": true } ]`.
   `from` is the levels.txt `Name` of the level the way in stands in, in the same act. The first player there opens
@@ -692,9 +897,18 @@ rows and a manifest entry (engine/patches/0015-places.patch; framework step D3 i
   spot per map `from` may pick (its lvlprest.txt File1, File2 ...: the Rogue Encampment's TownN1, TownE1, TownS1,
   TownW1), in sub-tiles from that level's corner, the nearest free sub-tile to it; a map with no spot listed, or a
   level that is no single preset, keeps the portal beside the player. The log's "way in opened" line names the map.
+  `"wayInPieces": [832, 833]` with `"wayInPieceAt": [8, 8]` (engine/patches/0509-quest-places.patch) puts it on the open
+  ground nearest that spot, in sub-tiles from its corner, of the first such map piece the level has (lvlprest.txt `Def`
+  numbers or `Name`s, as a fixture's `pieces`), for a level laid out at random; `"wayInPieceNear": 811` takes the one nearest the
+  level's first piece of that `Def` instead (engine/patches/0513-pieces-near.patch).
   `town` makes
   the place a town: no fighting, as in the acts' towns. `"fromOpen": false` keeps the way in shut until a quest
-  opens it (the native `WayInSet`; engine/patches/0118-quest-exits.patch, docs/QUESTS.md Q3).
+  opens it (the native `WayInSet`; engine/patches/0118-quest-exits.patch, docs/QUESTS.md Q3). `"wayInShut":
+  "<objects.txt Name>"` is what stands there while a quest has it shut but showing (`WayInSet` 2;
+  engine/patches/0515-way-in-shut.patch): any row, with its own `object.operate` behaviour if a click on it should do
+  something. When the way opens, the engine waits for its operating frames if it is playing them (`ObjectSetMode` 1),
+  takes it away and puts the portal in its place; after those frames the portal stands open at once, else it plays its
+  own opening. A row whose opened mode (ON) looks like the open portal therefore turns into it unseen.
 - **The HUD by class** (engine/patches/0374-hud-by-class.patch): the HUD's screens, `"controlPanel"`,
   `"controlBulbs"`, `"controlButtons"`, `"charSheet"`, `"charButtons"` and `"inventoryTable"`, follow the player's
   class, not the place. A class whose manifest entry says `"ui": "diablo"` (or `"d2"`, the default) sees its mod's
@@ -921,6 +1135,24 @@ as the row `IBLIS_MENU_SCROLL_UP`, at the last Down as `IBLIS_MENU_SCROLL_DOWN`,
 click on an item's other rows chooses its first, and the row 22 is chosen by a click though not choosable. The mod
 shows the list again from its new first item with `QuestMenuShow(menu, big, -2)`, which keeps the chosen row. While the
 box is open nothing is hovered under it and no unit's name shows, as under Diablo's store.
+**Skills on a class's own items** (engine/patches/0291-class-staff-mods.patch): an itemtypes.txt row with a mod class's code
+as its `Class` and `StaffMods` gives its items skills of that class, as Diablo II's orbs and pelts have. Diablo II picks
+them by their place among a class's thirty; for a class with another number of skills they go by `reqlevel` (1, 6, 12, 18, 24,
+30), from the nearest tier below when the one rolled has none left. An item a behaviour names gets them too, though it has
+no other skills of the game's own (0326).
+
+**Diablo II's trade window for a mod's townsperson** (engine/patches/0290-mod-traders.patch), from a `quest.event`
+behaviour, such as a row of the box above. `TradeBegin(npcId)` empties the player's own stock at him, `TradeAdd(&item,
+seed, tag, flags)` puts an item in it, written as a `monster.drop` behaviour writes one (`IblisMonsterDrop`: rares and
+uniques too), and `TradeOpen(flags)` opens the window. The stock is that player's, and only there while the window is, so
+the mod gives it each time: the same `seed` makes the same item. Diablo II's own code does the rest: weapons, armour and
+the rest on their pages, its prices, buying, selling (an item sold to him is gone) and, with `IBLIS_TRADE_REPAIR`, repairs.
+`IBLIS_TRADE_ALWAYS` items never run out (Shift buys many, as Diablo II's potions); `IBLIS_TRADE_GAMBLE`, on the items
+and on the window, sells them unidentified at Diablo II's gambling prices. A purchase is an `IBLIS_QUEST_TRADE` event
+(`nUnitId` the trader, `nExit` the item's tag), during which `TradeAdd` can put another in its place. The monster needs
+`interact` and `inventory` 1 in monstats.txt; an npc.txt row of its own sets its prices, else they are Charsi's. Diablo
+II's own traders can't be given a stock.
+
 `QuestGiveItem(&item)` (engine/patches/0181-quest-give-item.patch) puts an item in the event's player's inventory, as a
 store sells one: an `IblisGiveItem` names the base by code, its level and quality, a magic one's prefix and suffix by
 name, each with the value Diablo rolled and the range it rolled in (each of the affix's properties takes its own range's
@@ -1185,7 +1417,10 @@ as a monster killed there dies, after its treasure class is chosen, the behaviou
 Id, level with the difficulty's, normal level, difficulty, whether it is unique) and a seed from the monster's own,
 and writes gold and at most one item by the tables' own names: a base code, an item level, a quality (normal, magic,
 unique) and a prefix and suffix by magicprefix/magicsuffix Name or a unique by uniqueitems index, and a charged
-skill on it (a skills.txt name, its level and charges, as a Diablo staff's spell: engine/patches/0090). Returning 1 makes
+skill on it (a skills.txt name, its level and charges, as a Diablo staff's spell: engine/patches/0090). A rare item
+(quality `IBLIS_QUALITY_RARE`, 6) names up to three prefixes and three suffixes the same way, a tab between them
+(engine/patches/0286-rare-named-drop.patch); its rare name is the game's. A unique has its powers only on the base its
+uniqueitems.txt row names. Returning 1 makes
 that the drop (nothing included); 0 leaves the monster its treasure class. The item is the one named: never ethereal,
 without sockets and with no staff skills (engine/patches/0326-diablo-items-plain.patch). The engine makes the item as a treasure
 class's is made, the affixes and unique forced (a name a mod shares with Diablo II's means the mod's row, the last of
@@ -1234,6 +1469,234 @@ door's or chest's sound (event message 109). The name is looked up in the sound 
 `tests/mods/test-generate` (it needs the Darkening's converted files) makes two places from the Anvil of Fury's grid,
 mirrored by the seed, linked by one exit each; the first has four of Diablo II's zombies planned by
 `test-generate.monsters`, given the native AI `IblisTestChase` by an update patch to monstats.
+
+## Quests on Diablo II's quest log
+
+`"questLog"` in the manifest (engine/patches/0511-quest-panel.patch) puts a mod's quests on the pages of Diablo II's own
+quest log, and may move the shipped ones on their page:
+
+```json
+"questLog": [
+  { "quest": "a4q3", "act": 4, "slot": 4 },
+  { "id": "pens", "act": 4, "slot": 2, "icon": "a4uqpens", "title": "MyQuestTitle" }
+]
+```
+
+- **A quest of the mod's** has an `id` (its name to the mod's code), an `act` (the page, 1 to 5), a `slot` (its place
+  there, 1 to 6: three across, two down), an `icon` (a DC6 in `data/global/ui/menu`, by its name) and a `title` (a string
+  key). The icon is as the shipped ones, 72 by 86 with the arch, 27 frames: 0 begun, 1 to 24 burning to stone, 25
+  pressed, 26 not begun; a 28th is the stone one pressed.
+- **A shipped quest** is named by its icon, `a1q1` to `a5q6`, and stays on its own act's page. A page holds six.
+- **What each says** comes from the mod's code, a `quest.event` behaviour's `QuestPanelSet(id, state, text, last, speech,
+  tell)`: not begun, begun, finishing (it burns when the player next opens the page) or done; the page's text; what the
+  page's speech button shows and plays again; and whether the quest log button comes up. Send every quest at the join.
+
+## Fixtures: things in Diablo II's own levels
+
+A mod puts an object, a townsperson or guards in any level, Diablo II's own included, without touching its maps
+(engine/patches/0500-level-fixtures.patch). Each is made once a game, on the server, as the room it stands in fills:
+
+```json
+"fixtures": [
+  { "id": "ezekiel", "level": "Act 4 - Town", "at": [51, 40], "monster": "unearthed_ezekiel" },
+  { "id": "pen1", "level": "Act 4 - Mesa 1", "pieces": [828, 829, 830, 831], "object": "UnearthedSoulPen1",
+    "guards": { "monster": "regurgitator1", "count": 4 } },
+  { "id": "forge", "level": "Act 4 - Lava 1", "pieces": [853, 854], "ask": "unearthed.forge",
+    "guards": { "monster": "megademon2", "count": 4, "packs": 5 } } ]
+```
+
+- **`id`** names it in the log and for its `ask`; **`level`** is a levels.txt `Name`.
+- **Where:** `pieces` are lvlprest.txt `Def` numbers or `Name`s (a mod's own piece has no number to count on; 0516), the map pieces a random level is laid out from: it stands in one
+  the level has, wherever this game's map put it. `nth` picks among several (0 the first, in the level's own order; past
+  the last it starts again), and `"farthest": true` takes the one farthest from where the level is entered
+  (engine/patches/0509-quest-places.patch), `"near": 811` the one nearest the level's first piece of that `Def`
+  (engine/patches/0513-pieces-near.patch). A level with none of them goes without the fixture. `at` is a spot in sub-tiles from the
+  piece's corner (without it, the piece's middle), or with no `pieces` from the level's corner, for a level that is
+  always the same map.
+- **What:** `object` (an objects.txt `Name`) goes on the nearest spot in the room that is clear all round and joined to
+  open ground, so never on a ledge; `monster` (a monstats.txt `Id`) stands on the spot itself, as a townsperson does
+  (with `pieces`, on the open ground nearest it), and `state` gives it a states.txt state for good, such as one with only a
+  `colorpri` and `colorshift`, a tint (give the monster `restore` 2 in monstats2.txt, or it is gone once nobody is near);
+  `guards` appear round it: `count` of a `monster` in each of `packs` packs, or one `superUnique` (superuniques.txt's
+  name) with its minions, which 1.14d makes once a game.
+- **`ask`** names a native `level.fixture` behaviour, called as it is about to be made: it may change the number of
+  packs or leave the fixture out (`IblisFixtureAsk`).
+- With `-modlog`, ModLog.txt says where each fixture of a level will stand when the level is first entered, and what was
+  made. `-seed N` with `-testlevel L -testsquare X,Y` (the square it names) goes there.
+
+A mod's own object needs two things of its tables: rows 573 to 582 of objects.txt are 1.14d's numbers for its random
+shrine and chest spawners, so a mod's objects come after ten empty rows (`Name` dummy, `Token` NU0); and objtype.txt gives
+an object its art token by the same row number, so it gets the same rows.
+
+## Maze pieces: stairs and other rooms added to a maze
+
+The manifest's `"mazePieces"` (engine/patches/0514-maze-pieces.patch) joins a map piece of the mod's to one of a maze's rooms, as
+Diablo II joins the River of Flame's stairs to it. The maze may be a mod's own or the River of Flame (`Act 4 - Lava 1`).
+
+```json
+"mazePieces": [
+  { "level": "My Caves", "piece": "My Caves - Way Down", "side": "north", "wayOut": true, "fill": 836 },
+  { "level": "Act 4 - Lava 1", "piece": "My Landing", "side": "south" } ]
+```
+
+- `piece` is the lvlprest.txt `Name` of a piece the size of the maze's rooms (24 x 24 tiles). `side` is the side of a room it
+  goes on, so its own opening faces the other way: a piece put on the north side is entered from its south edge.
+- `wayOut` puts it as far from another end of the maze as there is room, and the maze is then entered in the middle of the
+  piece farthest from it. Without it, the first room with that side free gets it.
+- `fill` is the `Def` of a blank piece laid round the maze's rooms (836 is the River's lava).
+- `then` (engine/patches/0516-maze-rows.patch) is a list of up to 8 more pieces, each laid past the one before on the same side, as
+  the River's bridge to the Chaos Sanctuary is. The row starts from the room farthest out on that side, so nothing stands in its way:
+  `"piece": "Act 4 - Bridge 1", "side": "north", "then": ["Act 4 - Bridge 2", "My Island"]`.
+- A way out is a warp in the piece, as in Diablo II: the tile's style is the number of the `Vis` and `Warp` columns it uses in
+  levels.txt. `Vis0` to `Vis7` may hold a level's `Name`, a mod's included; the other level needs a warp whose `Vis` leads back.
+
+### A maze of a mod's own rooms
+
+`"mazeRooms"` (engine/patches/0518-maze-rooms.patch) gives a mod's maze its own rooms in place of those Diablo II has for its
+`LevelType`:
+
+```json
+"mazeRooms": [ { "level": "My Halls", "rooms": "My Halls ", "fill": 836 } ]
+```
+
+- `rooms` is what the lvlprest.txt `Name`s of its 15 rooms start with; the rest says which sides are open, as in the names of the River
+  of Flame's: `W`, `E`, `EW`, `S`, `SW`, `SE`, `SEW`, `N`, `NW`, `NE`, `NEW`, `NS`, `NSW`, `NSE`, `NSEW`. Each may have up to six files, one
+  of which is picked at random. All are the size lvlmaze.txt gives the maze's rooms, and open at the same place on each side.
+- `fill` is the `Def` of a blank piece laid round them. With it, a maze without a `wayOut` piece is entered in the middle of the
+  room farthest from the first one laid.
+- The level's `SizeX` and `SizeY` must hold the rooms however they fall, a line of them all included, or the game stops.
+
+## Insets: a level inside another
+
+The manifest's `"insets"` (engine/patches/0512-insets.patch) sets the Chaos Sanctuary inside one of Act IV's outdoor levels,
+so that a player walks from one into the other: the outer level has a hole of its shape, edged as the level's outside is.
+
+```json
+"insets": [
+  { "level": "Act 4 - Diablo 1", "in": "Act 4 - Mesa 3", "at": [5, 4], "ruins": 4,
+    "pieces": [[0, 861, 0], [858, 862, 859], [0, 860, 0], [0, 857, 0]],
+    "leave": [[3, 11], [5, 11]], "gate": [4, 11], "plaza": [[3, 12], [4, 12], [5, 12]],
+    "noLava": { "keep": [37, 34, 8], "earth": [[32, 92, 9, 5]] },
+    "walls": { "tileSets": [128, 1280], "tiles": [[37, 96, 2, 10, 0], [38, 96, 2, 10, 2]] } }
+]
+```
+
+Cells are 8 x 8 tiles, as the outdoors are laid. `level` is `Act 4 - Diablo 1` and `in` one of `Act 4 - Mesa 1` to `3`: the
+code that lays those is the only one that knows of insets.
+
+- `at` is the inner level's corner, in the outer one's cells. At least one cell of the outer level stays on every side. The
+  outer level's size is its levels.txt `SizeX` and `SizeY`; the outdoors may be up to 1024 cells (32 x 32), where 1.14d has 256.
+- `pieces` are the inner level's, 24 x 24 tiles each, by lvlprest.txt `Def`: a row of them for each row, 0 for none. Everything
+  else counts from the inner level's corner.
+- `leave` gives cells of those pieces back to the outer level, and `gate` is the cell by which the two meet: the edge is
+  broken there, and only there.
+- `plaza` is cells of the outer level (just past the gate) that no ruin or cliff is put on. Without some, one can block the gate.
+- `ruins` places the outer level's ruins and pits so many times over, for one larger than 1.14d's.
+- `noLava` takes the inner level's lava away, with the fires that stood on it: nothing is drawn there, and nobody walks
+  there. `keep` is a circle [x, y, radius] of tiles whose lava stays; `earth` is [x, y, width, height] each, in tiles, where
+  it becomes ground to walk on.
+- `floors` changes floor tiles of the inner level for others of its sets: [x, y, style, sequence] each, x and y in tiles, the
+  uppermost floor there (engine/patches/0513-pieces-near.patch).
+- `walls` puts wall tiles over the seam: [x, y, orientation, style, sequence] each, x and y in tiles, the rest as in the tile
+  set (.dt1). `tileSets` are the sets they need, in the outer level's rooms and in the inner one's, as lvlprest.txt's `Dt1Mask`.
+
+The River of Flame loses its bridge to the Sanctuary and is reached by its own stairs. The seals' bosses come on the
+nearest open ground in the Sanctuary, where 1.14d's search could end in the outer level or nowhere. A patch of levels.txt
+that gives both levels the same `Layer` puts them on one minimap.
+
+## File aliases
+
+`"fileAliases"` reads one of the game's files for another path (engine/patches/0501-file-aliases.patch), so a mod can use
+the player's own art under a name the game asks for without carrying it:
+
+```json
+"fileAliases": { "data\\global\\monsters\\O6\\TR\\O6TRLITNUHTH.dcc": "data\\global\\monsters\\O6\\TR\\O6TRLITTNHTH.dcc" }
+```
+
+The last mod in the load order that names a path wins, before any mod's file of that path; the file it names is then
+looked up as any is (mods first, then the MPQs). Where the game asks for a sprite as a `.dcc` and the art is a `.dc6`, as
+the Hell Gate's is (token 1y), name the `.dc6` on both sides, and the game reads that (0516). Diablo II's unused townspeople have only the players' town animation
+(TN), and are monsters with a neutral one (NU) through this.
+
+## Gloves that strike
+
+Gloves whose armor.txt row has `mindam` and `maxdam` give that damage to a player with no weapon in his hands, on top of
+his bare hands' 1 to 2, with the row's `StrBonus` and `DexBonus` in place of bare hands' Strength bonus, as a boots row does for
+a kick (engine/patches/0288-unarmed-gloves.patch). A weapon's damage takes nothing from them. The mod's string
+`IblisUnarmedDamage` ("Unarmed Damage:") heads the line on the item; without it no line is drawn. 1.14d's gloves have none.
+
+## Tempering and items with named effects
+
+Three things that work together (engine/patches/0504 to 0506); Iblis: Unearthed uses all of them.
+
+- **The Horadric Cube** asks each native `cube.transmute` behaviour, in the order of their names, before Diablo II's
+  recipes. It gets the cube's items and may answer the press with `CubeTemper`: a copy of a rare in the cube, as a tempered
+  item (Diablo II's own quality 9, which nothing in 1.14d makes). It keeps the base, defense, etherealness, sockets, name
+  and class skills; up to a number of its affixes, picked at random, are rolled again with their lowest values raised;
+  properties are added. 1.14d's save has no room for a tempered item's affixes, only for what they give, so the level they
+  need is put on the item as `item_levelreq`.
+- **`worn.effect`**, registered as `worn:<Stat>`, is asked when a player whose worn items give him that stat hits, is hit,
+  is about to block, blocks, kills, drinks a potion or dies. It can scale the damage or the potion, change the chance to
+  block, keep the potion, heal, stun or destroy the item (`IblisWornEffect`, `WornHeal`, `WornStun`, `WornDestroy`).
+- **`"itemEffects"`** in the manifest names the stat that says which effect an item has (its value, 1 up):
+
+```json
+"itemEffects": { "stat": "item_tempered", "strings": "UnearthedTempered", "once": true, "temperedColor": 11 }
+```
+
+  The string `<strings><n>` is drawn on a line of its own under a rare, crafted or tempered item's name, and
+  `<strings><n>Text` (which may have several lines) among its properties. With `once`, an item with an effect can't be used
+  while another is worn, on either weapon set: the first has to come off. `temperedColor` is the colour of a tempered item's
+  name (11 purple; Diablo II's own is 10, dark green). The first mod in the load order with `"itemEffects"` has it.
+
+- **`worn.item`** (engine/patches/0292), named alike, is asked once for each different value of the stat among the items he
+  wears, with that value, so one stat can hold a different effect in each item (a mod's uniques, each with its own number), and
+  their texts come from `"itemEffects"` without `once`. Both kinds can also draw a number (`WornRandom`), read a stat of his or
+  of the other unit's (`WornStat`), cast a skill as Diablo II casts an item's own (`WornCast`), take mana or life
+  (`WornSpendMana`, `WornLoseLife`), ask whether he has a weapon and strikes with it (`WornWeapon`), give charges back
+  (`WornRecharge`), change the weapon's enhanced damage (`WornEnhance`), and raise the monster he killed or have it drop again
+  (`WornRaise`, `WornDropAgain`). A `skill.cast` and a `missile.move` behaviour can ask whether the caster or the missile's owner
+  wears such an item (`SkillWears`, `MissileOwnerWears`).
+
+A passive skill can give two stats of its own, itemstatcost.txt rows the engine looks for by name (engine/patches/0293):
+
+- **`passive_still_critical`** is a chance of a critical strike, added to `passive_critical_strike`'s, for blows and missiles, that
+  counts only while the player has stood where he is for a second (25 frames).
+- **`passive_close_damage`** is the percent more physical damage his missiles do to a target within ten sub-tiles of him; from there
+  it falls to nothing at twenty.
+
+A `missile.move` behaviour can look for another missile of the same owner with `MissileFindMissile(name, radius, &x, &y)`, which gives
+the point that one flies toward: a laid trap that its owner's arrow sets off.
+
+**Charges** (engine/patches/0294): `SkillCharges(state, skill, add, most, frames)`, from a `skill.cast` behaviour or a `missile.move` one on
+the server, gives the caster or the missile's owner charges kept and drawn as the Assassin's are: a states.txt row with `pgsv`,
+`pgsvoverlay` (the overlay for one, the next two for two and three) and `setfunc` and `remfunc` 1, whose `stat` counts them. They all end
+that many frames after the last one gained. A negative `add` spends them, 0 asks how many there are. More than three are drawn as three.
+
+**A missile that landed** (engine/patches/0296): a `missile.hit` behaviour, registered under the missiles.txt row's name, runs on the server
+once such a missile has hit a unit and its damage is done, with the unit, the damage and whether it died; the `Skill` commands act for the
+missile's owner. Diablo II keeps 31 letters of a row's name: a longer one is cut, and a behaviour under the full name never runs.
+
+**A missile that ended** (engine/patches/0298): a `missile.stop` behaviour, called as a `missile.move` one is, runs once on the server when the
+missile ends by itself: on what it hit, at a wall, or at the end of its range. A row may have one behaviour of each of the three kinds;
+`IblisMissileHit`'s `pMemory` is what its `missile.move` behaviour keeps.
+
+**A monster held in place** (engine/patches/0296): while a state gives a monster the itemstatcost.txt stat **`state_rooted`**, it starts no
+walk or run, as when it has no way there, and stops the one it is on; it still turns, strikes and casts.
+
+**A string of shots at one target** (engine/patches/0297): a skill on Strafe's functions (`srvstfunc` 8, `srvdofunc` 12, `cltstfunc` 13,
+`cltdofunc` 20) with the skills.txt column **`OneTarget`** 1 keeps shooting the unit it was used on while that one lives, then the next in
+range as Strafe does. Used at a place, it shoots at that place, where Strafe looks for a monster.
+
+**A line of missiles further apart** (engine/patches/0298): the skills.txt column **`MissileSpread`** N lays the missiles of a skill on
+Multiple Shot's functions (`srvdofunc` 8, `cltdofunc` 17) N times as far apart as they are, one of them always where the skill is aimed.
+
+**A skill cheaper by a stat** (engine/patches/0297): the skills.txt columns **`ManaCut`** (percent) and **`ManaCutStat`** (an itemstatcost.txt
+name) take that percent off the skill's mana for each point of the stat its user has: charges held, for one. The skill's text shows the
+cost as it stands.
+
+An item can only keep what its stat's save bits hold: a negative `toblock`, for one, comes back as a large bonus, which is
+why the chance to block has its event.
 
 ## Strings
 
@@ -1327,7 +1790,7 @@ left out so a mod's update keeps the stash. Its files are in `Stash <id>\` besid
 loaded (above); played on, it uses the stash of the load order it's in now, and since every load order of a profile
 numbers the rows its mods add the same way ("Row numbers"), that stash's items read as its own do. The stash from
 before 0416 (beside the profile's saves) became the stash of the first load order to open it. A mod whose folder
-holds only its `manifest.json` (such as `Mods/projectd2`) adds no items, so it doesn't count (0451): adding or
+holds only its `manifest.json` (such as `Mods/projectd2`) adds no items, so it doesn't count (0651): adding or
 removing one keeps the stash. A stash kept under the whole list's id moves to the new place if that has none.
 So does one kept under a mod's former id: `holy-grail` is now `d2resurrected` and `charm-inventory` is `projectd2`, and
 profiles and characters' `.mods` files that name the old ids load the new ones (`kRenamedMods` in Mods.cpp).
@@ -1351,13 +1814,13 @@ profiles and characters' `.mods` files that name the old ids load the new ones (
   player hears "I can't" and reads D2R's line (event 0x5A type 97; the mod's strings `SharedStashCantInsertItem`,
   `SharedStashCantUseItem`, `SharedStashCantSocketItem`, else D2R's English).
 - Leaving a shared page, and any change to the pool, saves the shared file and the character together, so an item or
-  gold moved between them is never in both files nor in neither. Before 0451 a switch from one shared page to another
+  gold moved between them is never in both files nor in neither. Before 0651 a switch from one shared page to another
   saved only the shared file. A page is shown to one player at a time.
 - The shared and advanced files are written whole beside the old one and then put in its place, so a crash in the
   middle leaves the old file. A file that can't be read whole is copied to `<file>.damaged` first
-  (`IBLIS_ModWriteStash`, `IBLIS_ModKeepDamaged`; 0451).
+  (`IBLIS_ModWriteStash`, `IBLIS_ModKeepDamaged`; 0651).
 - Ctrl-click moves an item between the inventory (or the Charms tab) and the Personal or Shared page shown, where it
-  fits (0451; button 0x68 of message 0x4F, the item's ID). The page's own rules hold, as for an item put by hand.
+  fits (0651; button 0x68 of message 0x4F, the item's ID). The page's own rules hold, as for an item put by hand.
 - The art is the mod's: `ui\panel\StashTabs` (D2R's legacy buyselltabs), `SharedStash` (additionalstash) and
   `StashNav` (buysellbtn); the tab and page names are the mod's strings `personal`, `shared` and `SharedStashPage`,
   else D2R's English. The Resurrected tool's `--legacy-ui` copies them.
@@ -1365,7 +1828,7 @@ profiles and characters' `.mods` files that name the old ids load the new ones (
 ### Charm inventory
 
 With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
-Charms (engine/patches/0448-charm-inventory.patch; `Mods/projectd2` has it). The Charms tab is a second
+Charms (engine/patches/0648-charm-inventory.patch; `Mods/projectd2` has it). The Charms tab is a second
 grid of the same size (10x4 with 1.14d's inventory.txt) that takes charms alone, and charms work only from there: one in
 the Items tab, the stash or the cube does nothing.
 
@@ -1381,7 +1844,7 @@ the Items tab, the stash or the cube does nothing.
 ### Maps
 
 A mod's `maps` gives the game items that open a level of their own, made dense and dangerous by what the item rolled
-(engine/patches/0454-maps.patch; `Mods/d2resurrected` has ten). Hell and the Expansion only.
+(engine/patches/0654-maps.patch; `Mods/d2resurrected` has ten). Hell and the Expansion only.
 
 ```json
 "maps": { "treasureClass": "Maps 1", "chance": [15, 100, 60, 800], "atlasBonus": 5,
@@ -1436,7 +1899,7 @@ happens. An item with the stat `item_corrupted` is refused by the cube afterward
 ### Mercenary gear
 
 With a mod's `mercenaryGear` in a single-player Expansion game, a mercenary wears gloves, boots and a belt as well
-(engine/patches/0453-portable-and-mercenary-gear.patch; `Mods/projectd2` has it). Their places are in the strip under
+(engine/patches/0653-portable-and-mercenary-gear.patch; `Mods/projectd2` has it). Their places are in the strip under
 his statistics; a mod whose inventory.txt gives the hireling's record its own places for them keeps those. The items
 need his level, strength and dexterity as his other gear does, and are saved with him in the `.d2s` as that is.
 
@@ -1454,23 +1917,23 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Shared, as D2R's:** every character of the profile sees the same counts. Softcore characters' are in
   `AdvancedStashSoftCoreV2.d2i` and hardcore ones' in `AdvancedStashHardCoreV2.d2i`, beside the saves. The file is
   "IBAS", the number of entries, then each entry's item code and count, four bytes each. Entries no slot keeps (a
-  mod's list that changed) and counts over the limit stay in the file (0451).
-- **Stacks (0451):** a stack counts as what it holds, so 12 Skeleton Keys add 12; before, they became 1. When the slot
+  mod's list that changed) and counts over the limit stay in the file (0651).
+- **Stacks (0651):** a stack counts as what it holds, so 12 Skeleton Keys add 12; before, they became 1. When the slot
   has room for a part, the rest stays in the stack. Shift-click takes keys out in full stacks.
 - **Putting in:** holding an item and clicking the panel puts it in its slot. An item no slot keeps, an ethereal or
   personalized one, or one whose slot is full is refused: the player hears "I can't". These pages' grids take
   nothing.
 - **Taking out:** clicking a slot takes one item out into the inventory, where it fits. As D2R's withdraw does, the
   item is made anew from its code.
-- **Shortcuts (0447)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
+- **Shortcuts (0647)** work while Gems, Materials or Runes is open. Ctrl-click a backpack item to deposit
   one. Shift-click to deposit every matching item from the backpack up to the slot limit. The slot is
   chosen by item code. Click or Ctrl-click a slot to withdraw one. Shift-click withdraws as many as fit.
   The belt and equipped items stay untouched.
-- **On Personal and Shared too (0451):** Ctrl-click a gem, material or rune in the backpack puts one in its slot
+- **On Personal and Shared too (0651):** Ctrl-click a gem, material or rune in the backpack puts one in its slot
   without turning to its tab; Shift-click puts in every matching one. Shift-click on one lying on the stash page does
   the same for that page. With the slot full, the item goes to the page as any other. Other items keep Ctrl-click's
   move between backpack and page.
-- **The Horadric Cube (0451):** with the stash open, Ctrl+Shift-click an item in the backpack or on the page puts it
+- **The Horadric Cube (0651):** with the stash open, Ctrl+Shift-click an item in the backpack or on the page puts it
   in the cube, and Ctrl+Shift-click a slot withdraws one into it. Ctrl-click an item in the cube's grid takes it out
   to the backpack. With the cube's own window open, Ctrl-click moves items both ways. The cube refuses what doesn't
   fit, and itself.
@@ -1482,7 +1945,7 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Gold:** these tabs have no gold.
 - **Art:** the mod's `ui\panel\AdvStashTabs` (five tabs, 63x31: active frames 0-4, inactive 5-9),
   `AdvStashGems`, `AdvStashMats` and `AdvStashRunes` (the pages, in the stash panel's four pieces) and `AdvStashCube`
-  (the cube cover). When AdvStashTabs is absent, patch 0447 fits the game's native shop tabs (`buyselltabs.dc6`)
+  (the cube cover). When AdvStashTabs is absent, patch 0647 fits the game's native shop tabs (`buyselltabs.dc6`)
   directly to the stash with no black text-box overlay, uses the shop arrows for shared pages and draws black slots
   against the quest log stone.
 - **Names:** the tab names are the mod's strings `gems`, `materials` and `runes`, else English.
@@ -1532,7 +1995,7 @@ In chat:
 The Linux build has no clipboard: there, the code goes into `LootFilter.json` by hand.
 
 The loot filter screen (engine/patches/0217): L opens it, when the player has bound nothing to L. Escape, L or its
-X closes it. Since 0445:
+X closes it. Since 0645:
 - **Profile bar:** the arrows go through the profiles, and the one shown is in use and edited. A click on its name
   renames it. New, Delete (twice), Presets and Off.
 - **Rules, at the left:** in use or not, Show or Hide, each in the color it gives. New, Copy, Delete (twice), Up, Down.
@@ -1556,7 +2019,7 @@ X closes it. Since 0445:
 Copy `Mods/d2resurrected` next to the other mods in your game folder and enable it in a profile.
 The displayed name is **D2:R (Resurrection)**. Its folder and id were `holy-grail` before: existing
 profiles, shared stashes and `Chronicle.json` progress keep working ("Shared stash"), but remove the old folder. The
-setting is still `chronicle.holyGrail`. Use an x64 engine with patches through 0453.
+setting is still `chronicle.holyGrail`. Use an x64 engine with patches through 0654.
 
 - **D2:R gameplay & conveniences:** enables `d2rMode: "rotw"`, offline **Terror Zones** (`terrorZones: true` with
   `data/hd/global/excel/desecratedzones.json` and 5 **Worldstone Shards** `ws1`-`ws5` for Acts I-V), **Sunder Charms**
@@ -1592,9 +2055,9 @@ setting is still `chronicle.holyGrail`. Use an x64 engine with patches through 0
   gear, belt and loaded stash, including starter gear and trades. Unidentified items count toward their
   base only. Items disposed of before a scan can be missed. Open each character to register existing gear.
   Previously discarded items cannot be recovered from a save. No changes to drop rates or character format.
-- **Playtime** (0449) shows at the screen's top left and in `/chronicle`: the time in games of all the profile's
+- **Playtime** (0649) shows at the screen's top left and in `/chronicle`: the time in games of all the profile's
   characters, counted from the first start with this patch. Loading and time away from the window don't count.
-- **Bestiary** (0449) lists every super unique, boss and other monster with treasure, with its kills (champions and
+- **Bestiary** (0649) lists every super unique, boss and other monster with treasure, with its kills (champions and
   uniques apart). A kill by the player, a hireling or a summon counts, and a party member's kill too, in any area.
   Earlier kills are not in the saves, so all counts start at 0. A click on a monster opens its **loot table**: each base
   item (in any quality), unique and set item with the chance that one kill drops at least one, for the difficulty
@@ -1701,13 +2164,22 @@ The kinds of behaviour so far:
 | `item.use` | On the server, when a player uses an item whose code names it, before Diablo II's own use | `IblisItemUse`: the item's code, level, quality and its skill property, the user's class and id, the difficulty; it answers keep, used up or refused, and can change the user's skills through `IblisEngine`'s `ItemUser` functions |
 | `item.requirement` | On the client, when an item's tooltip is made; registered as `requirement:<item code>` (engine/patches/0066) | `IblisItemRequirement`: the item's code, quality, its skill property's id and name, the player's base level in that skill and his class; it fills a stat (itemstatcost.txt row), a value and a label and returns 1, and the tooltip shows "label: value", red when the player's base stat is below it. Refusing the item stays the mod's (its `item.use` or `skill.cast`), unless it sets `bEnforced` (engine/patches/0357): then the requirement is the item's own, as Strength's is (`ITEMS_CheckRequirements`, asked on the client and the server, the player's whole stat): below it the item can't be equipped, gives none of its stats and is drawn red, and the line is red by the whole stat. Since 0357 it is also given the item's first charged skill (`nChargedSkillId`, `szChargedSkill`) |
 | `object.operate` | On the server, when a player operates an object of the objects.txt row it is registered under, before the row's OperateFn (engine/patches/0103) | `IblisObjectOperate`: the row, the object's id, sub-tile and mode, the level, its corner and the game's seed, the difficulty, the player's class and id, a seed draw; it answers 1 (handled) or 0 (the OperateFn runs), and acts through `IblisEngine`'s `Object` functions |
-| `quest.event` | On the server, every one the mods register, in load order, whatever the place (engine/patches/0117; docs/QUESTS.md Q2): a player came into a level (and which exit of a Diablo I place he took), a monster died, a player picked up, dropped or used an item, or operated an object | `IblisQuestEvent`: the event, the player (id, name), the difficulty, the level, the previous level and the exit, the monster (its monstats Id, unique, superunique row), the item's code or the object's Name, the unit's id, the sub-tile and the level's corner; it answers nothing, and keeps its quests in its own state (`StateRead`, `StateWrite`); from it, and from `place.enter`, `ExitSet` opens, closes or restores a Diablo I place's exit and `WayInSet` a place's way in, for that game (engine/patches/0118); from `quest.event`, `QuestDrop`, `QuestSpawnMonster` and `QuestSound` make gold and an item, a monster or a sound near where the event happened (0121); a talk to a monster that can be talked to is an event too, with `QuestTalkTaken` to keep Diablo II's own talk from starting and `QuestText` to show a string in the talk box with its speech (0130), or in Diablo's quest box in a place that has it, with `QuestScroll` for Diablo's scroll speed (0131); a join event once a game, and `QuestLogSet` for a line of the player's quest log (0139); `QuestMonsterSwap` makes every monster of one monstats Id in a level of the game another, now and when rooms fill later (0140); `QuestMonsterKill` makes every monster of one monstats Id there now in a level of the game die with no killer, its treasure dropped or not (0335); `QuestItemRemove`, from a drop event, takes the dropped item off the ground once the event is done (0337) |
+| `quest.event` | On the server, every one the mods register, in load order, whatever the place (engine/patches/0117; docs/QUESTS.md Q2): a player came into a level (and which exit of a Diablo I place he took), a monster died, a player picked up, dropped or used an item, or operated an object | `IblisQuestEvent`: the event, the player (id, name), the difficulty, the level, the previous level and the exit, the monster (its monstats Id, unique, superunique row), the item's code or the object's Name, the unit's id, the sub-tile and the level's corner; it answers nothing, and keeps its quests in its own state (`StateRead`, `StateWrite`); from it, and from `place.enter`, `ExitSet` opens, closes or restores a Diablo I place's exit and `WayInSet` a place's way in, for that game (engine/patches/0118); from `quest.event`, `QuestDrop`, `QuestSpawnMonster` and `QuestSound` make gold and an item, a monster or a sound near where the event happened (0121); a talk to a monster that can be talked to is an event too, with `QuestTalkTaken` to keep Diablo II's own talk from starting and `QuestText` to show a string in the talk box with its speech (0130), or in Diablo's quest box in a place that has it, with `QuestScroll` for Diablo's scroll speed (0131); a join event once a game, and `QuestLogSet` for a line of the player's quest log (0139); `QuestMonsterSwap` makes every monster of one monstats Id in a level of the game another, now and when rooms fill later (0140); `QuestMonsterKill` makes every monster of one monstats Id there now in a level of the game die with no killer, its treasure dropped or not (0335; not one that isn't `killable`); `QuestMonsterLeave` sends an NpcStationary character off after a set time as Izual's spirit goes, by his art's own death mode, with a sound (0510); `QuestPanelSet` sets a line of Diablo II's own quest log, for a quest the manifest's `"questLog"` lists (0511); `QuestItemRemove`, from a drop event, takes the dropped item off the ground once the event is done (0337) |
 | `monster.drop` | On the server, as a monster killed in a place whose `"drop"` names it dies (engine/patches/0089) | `IblisMonsterDrop`: the monster, its levels, the difficulty, whether it is unique, the level, a seed; it writes gold and at most one item (base code, item level, quality, prefix and suffix or unique, by name) and returns 1 when that is the drop, 0 for the treasure class |
+| `level.fixture` | On the server, once a game, as a fixture whose `"ask"` names it is about to be made (engine/patches/0500) | `IblisFixtureAsk`: the fixture's id, the level, the difficulty, the game's seed and its packs of guards, which it may change; it returns 0 to leave the fixture out |
+| `cube.transmute` | On the server, when a player presses Transmute, before Diablo II's recipes (engine/patches/0504) | `IblisCubeUse`: the player and the cube's items; it answers with `CubeTemper` and returns 1, or 0 to leave the press |
+| `worn.effect` | On the server, as something happens to a player whose worn items give him the stat it is registered under, `worn:<Stat>` (engine/patches/0505) | `IblisWornEffect`: the event, the stat's value, his life and mana, the other unit, the damage, and eight ints kept for him while the game runs |
+| `worn.item` | As `worn.effect`, for each different value of the stat among his worn items (engine/patches/0292) | `IblisWornEffect`, `nEffect` that value |
+| `missile.hit` | On the server, when a missile of the missiles.txt row of the same name has landed on a unit and its damage is done (engine/patches/0296) | `IblisMissileHit`: the missile, its owner and skill level, the unit, the damage and whether it died |
+| `missile.stop` | On the server, once, when a missile of that row ends by itself: what it hit, a wall, its range (engine/patches/0298) | `IblisMissile`, as `missile.move` |
 | `level.generate` | On the server and each client, when a Diablo I place whose `"d1"` names it as `"generate"` is first needed in a game | `IblisLevelRequest`: the level, the place's `param` and the game's seed; it writes the grid and the exits (see "Generated levels and exits") |
 
 `tests/mods/test-native` is the example: its library (the CMake target `test_native`) writes a line to ModLog.txt
 when a player comes into its test town. Libraries are build output, so they are never committed: a mod's repo keeps
 the source and its release carries the DLL.
+
+On Linux the engine loads the `.so` of the same name beside the `.dll` the manifest names (`native/mymod.so`), so one mod
+carries both.
 
 ### Settings
 

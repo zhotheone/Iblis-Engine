@@ -1,0 +1,286 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 14:15:40.485019594 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 14:15:40.571455157 -0800
+@@ -2044,6 +2044,21 @@
+     return nFound;
+ }
+ 
++// Iblis Engine (engine/patches/0292): on the client, whether a missile's owner wears an item whose szStat is nValue (the local
++// player's items, and what is seen of the others')
++D2UnitStrc* __stdcall INVENTORY_GetItemFromBodyLoc(D2InventoryStrc* pInventory, int nBodyLoc);
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++extern "C" int IBLIS_CltMissileOwnerWears(void* pUnit, const char* szStat, int nValue)
++{
++    D2UnitStrc* pOwner = CUNIT_GetOwnerUnit((D2UnitStrc*)pUnit);
++    const int nStat = IBLIS_StatIdByName(szStat);
++    for (int nLoc = 1; pOwner && pOwner->pInventory && nStat >= 0 && nLoc <= 10; ++nLoc)
++        if (D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(pOwner->pInventory, nLoc))
++            if (STATLIST_UnitGetStatValue(pItem, nStat, 0) == nValue)
++                return 1;
++    return 0;
++}
++
+ static void IBLIS_CltMissileNative(D2UnitStrc* pMissile)
+ {
+     static void* apBehaviours[4096];
+diff -ruN a/Source/D2Game/ITEMS/Items.cpp b/Source/D2Game/ITEMS/Items.cpp
+--- a/Source/D2Game/ITEMS/Items.cpp	2026-12-23 14:15:40.464850324 -0800
++++ b/Source/D2Game/ITEMS/Items.cpp	2026-12-23 14:15:40.573144323 -0800
+@@ -3736,6 +3736,7 @@
+     }
+     // Iblis Engine (0291): an item a mod's behaviour names has no staff skills (0326), unless it is of a class's own kind
+     // (itemtypes.txt Class), as Diablo II's are made with them
++    const int bIblisModDrop = pItemDrop && (pItemDrop->dwFlags2 & 0x40000000);   // Iblis Engine (0292)
+     if (pItemDrop && (pItemDrop->dwFlags2 & 0x40000000))
+     {
+         D2ItemsTxt* pIblisItem = DATATBLS_GetItemsTxtRecord(pItemDrop->nId);
+@@ -3832,6 +3833,20 @@
+             STATLIST_SetUnitStat(pItem, STAT_QUANTITY, pItemDrop->nQuantity, 0);
+         }
+ 
++        // Iblis Engine (0292): a mod's drop of a unique (0326's flag) names no durability: the one it was made with
++        if (bIblisModDrop && !pItemDrop->nMaxDur)
++        {
++            pItemDrop->nMaxDur = STATLIST_GetUnitBaseStat(pItem, STAT_MAXDURABILITY, 0);
++            // a property that lowers it goes into the item's own: as a property of the item's it would be saved as a large bonus
++            D2StatListStrc* pMods = STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40);
++            const int nLess = pMods ? STATLIST_GetStatValue(pMods, STAT_MAXDURABILITY, 0) : 0;
++            if (nLess < 0 && pItemDrop->nMaxDur > 0)
++            {
++                pItemDrop->nMaxDur = pItemDrop->nMaxDur + nLess > 1 ? pItemDrop->nMaxDur + nLess : 1;
++                STATLIST_SetBaseStat2(pMods, STAT_MAXDURABILITY, 0, 0, pItem);
++            }
++            pItemDrop->nMinDur = STATLIST_UnitGetStatValue(pItem, STAT_DURABILITY, 0);
++        }
+         pItemDrop->nMaxDur = D2_MIN((unsigned int)pItemDrop->nMaxDur, 0xFFu);
+         pItemDrop->nMinDur = D2_MIN((unsigned int)pItemDrop->nMinDur, (unsigned int)pItemDrop->nMaxDur);
+         STATLIST_SetUnitStat(pItem, STAT_DURABILITY, pItemDrop->nMinDur, 0);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 14:15:40.465903819 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 14:15:40.554334193 -0800
+@@ -3818,6 +3818,225 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0292): the worn.item behaviours. Mods.cpp names the player and the other unit before it asks
++// one, and the behaviour's commands below are for them; IBLIS_WornValues lists the values of a stat on the items he wears (an
++// item broken gives none), for one behaviour to be asked about each
++static D2GameStrc* gpIblisItemGame;
++static D2UnitStrc* gpIblisItemPlayer;
++static D2UnitStrc* gpIblisItemTarget;
++static int gnIblisItemStat = -1;
++static int gnIblisItemValue;
++int __fastcall SKILLITEM_TimerCallback_ReanimateMonster(D2GameStrc* pGame, int nUnitEvent, D2UnitStrc* pUnit, D2UnitStrc* pEventSourceUnit, D2DamageStrc* pDamage, int nGUID1, int nGUID2);
++extern "C" int IBLIS_SkillIdByName(const char* szSkill);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_DropByBehaviour(D2GameStrc* pGame, D2UnitStrc* pMonster, D2UnitStrc* pPlayer, int nLevelId, int nItemLevel,
++    int nBaseLevel, int bUnique);   // ITEMS/Items.cpp
++
++static int IBLIS_WornStatId(const char* szStat)
++{
++    return szStat && *szStat ? IBLIS_SkillLink(sgptDataTables->pItemStatCostLinker, szStat) : -1;
++}
++
++static int IBLIS_WornValue(D2UnitStrc* pUnit, int nLoc, int nStat, D2UnitStrc** ppItem)
++{
++    D2UnitStrc* pItem = pUnit && pUnit->pInventory ? INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, nLoc) : 0;
++    if (ppItem)
++        *ppItem = pItem;
++    if (!pItem || (STATLIST_UnitGetStatValue(pItem, STAT_MAXDURABILITY, 0) > 0 && STATLIST_UnitGetStatValue(pItem, STAT_DURABILITY, 0) <= 0))
++        return 0;
++    return STATLIST_UnitGetStatValue(pItem, nStat, 0);
++}
++
++extern "C" int IBLIS_WornBegin(void* pGame, unsigned int nPlayerId, int nTargetType, unsigned int nTargetId, const char* szStat,
++    int* anValues, int nMax, int* pbUndead, int* pbDemon)
++{
++    gpIblisItemGame = (D2GameStrc*)pGame;
++    gpIblisItemPlayer = SUNIT_GetServerUnit(gpIblisItemGame, UNIT_PLAYER, nPlayerId);
++    gpIblisItemTarget = nTargetType >= 0 ? SUNIT_GetServerUnit(gpIblisItemGame, nTargetType, nTargetId) : 0;
++    gnIblisItemStat = IBLIS_WornStatId(szStat);
++    const int bMonster = gpIblisItemTarget && gpIblisItemTarget->dwUnitType == UNIT_MONSTER;
++    *pbUndead = bMonster && MONSTERS_IsUndead(gpIblisItemTarget);
++    *pbDemon = bMonster && MONSTERS_IsDemon(gpIblisItemTarget);
++    int nFound = 0;
++    for (int nLoc = 1; gnIblisItemStat >= 0 && nLoc <= 10; ++nLoc)
++    {
++        const int nValue = IBLIS_WornValue(gpIblisItemPlayer, nLoc, gnIblisItemStat, 0);
++        int bHave = !nValue;
++        for (int i = 0; i < nFound; ++i)
++            if (anValues[i] == nValue)
++                bHave = 1;   // two of the same item count once
++        if (!bHave && nFound < nMax)
++            anValues[nFound++] = nValue;
++    }
++    return nFound;
++}
++
++extern "C" void IBLIS_WornAbout(int nValue)
++{
++    gnIblisItemValue = nValue;
++}
++
++extern "C" void IBLIS_WornDone()
++{
++    gpIblisItemGame = 0;
++    gpIblisItemPlayer = 0;
++    gpIblisItemTarget = 0;
++    gnIblisItemStat = -1;
++}
++
++extern "C" int IBLIS_WornRandom(int nRange)
++{
++    return gpIblisItemPlayer && nRange > 0 ? ITEMS_RollLimitedRandomNumber(&gpIblisItemPlayer->pSeed, nRange) : 0;
++}
++
++extern "C" int IBLIS_WornStat(const char* szStat, int bTarget)
++{
++    D2UnitStrc* pUnit = bTarget ? gpIblisItemTarget : gpIblisItemPlayer;
++    const int nStat = IBLIS_WornStatId(szStat);
++    return pUnit && nStat >= 0 ? STATLIST_UnitGetStatValue(pUnit, nStat, 0) : 0;
++}
++
++// as Diablo II casts an item's own skill: nothing paid, at the other unit or round the player himself
++extern "C" int IBLIS_WornCast(const char* szSkill, int nLevel, int bAtTarget)
++{
++    const int nSkill = gpIblisItemPlayer ? IBLIS_SkillIdByName(szSkill) : -1;
++    if (nSkill < 0 || (bAtTarget && !gpIblisItemTarget))
++        return 0;
++    if (bAtTarget)
++        SKILLITEM_CastSkillOnTarget(gpIblisItemPlayer, nSkill, nLevel, gpIblisItemTarget, 1);
++    else
++        SKILLITEM_CastSkillOnPosition(gpIblisItemPlayer, nSkill, nLevel, CLIENTS_GetUnitX(gpIblisItemPlayer), CLIENTS_GetUnitY(gpIblisItemPlayer), 1);
++    return 1;
++}
++
++extern "C" int IBLIS_WornSpendMana(int nMana)
++{
++    const int nNow = gpIblisItemPlayer ? STATLIST_UnitGetStatValue(gpIblisItemPlayer, STAT_MANA, 0) : 0;
++    if (!gpIblisItemPlayer || nNow < nMana)
++        return 0;
++    STATLIST_SetUnitStat(gpIblisItemPlayer, STAT_MANA, nNow - nMana, 0);
++    return 1;
++}
++
++// nCharges back on each charged skill of the worn item asked about, up to its most, and its owner told
++extern "C" int IBLIS_WornRecharge(int nCharges)
++{
++    int nDone = 0;
++    for (int nLoc = 1; gpIblisItemPlayer && gnIblisItemStat >= 0 && nLoc <= 10; ++nLoc)
++    {
++        D2UnitStrc* pItem = 0;
++        if (IBLIS_WornValue(gpIblisItemPlayer, nLoc, gnIblisItemStat, &pItem) != gnIblisItemValue)
++            continue;
++        D2StatStrc aStats[8];
++        const int nFound = STATLIST_CopyStats(pItem, STAT_ITEM_CHARGED_SKILL, aStats, 8);
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40);
++        for (int i = 0; pStatList && i < nFound; ++i)
++        {
++            const int nNow = aStats[i].nValue & 0xFF, nMost = (aStats[i].nValue >> 8) & 0xFF;
++            if (nNow >= nMost)
++                continue;
++            const int nNew = nNow + nCharges > nMost ? nMost : nNow + nCharges;
++            const int nValue = nNew | (nMost << 8);
++            STATLIST_SetBaseStat2(pStatList, STAT_ITEM_CHARGED_SKILL, nValue, aStats[i].nLayer, pItem);
++            D2GAME_PACKETS_SendPacket0x3E(UnitGetClient(gpIblisItemPlayer, ".\\SKILLS\\Skills.cpp", __LINE__), pItem, 1, STAT_ITEM_CHARGED_SKILL,
++                (unsigned int)nValue, aStats[i].nLayer);
++            nDone += nNew - nNow;
++        }
++    }
++    return nDone;
++}
++
++// the monster just killed rises and fights for the player for a minute, as Diablo II's "Reanimate As" has it: not a champion or
++// a unique, and only one whose corpse can be used
++extern "C" int IBLIS_WornRaise()
++{
++    if (!gpIblisItemGame || !gpIblisItemPlayer || !gpIblisItemTarget || gpIblisItemTarget->dwUnitType != UNIT_MONSTER
++        || MONSTERUNIQUE_CheckMonTypeFlag(gpIblisItemTarget, 0xE))
++        return 0;
++    SUNITEVENT_Register(gpIblisItemGame, gpIblisItemTarget, 13, (int)gpIblisItemTarget->dwClassId, gpIblisItemPlayer->dwUnitId,
++        SKILLITEM_TimerCallback_ReanimateMonster, 0, gpIblisItemPlayer->dwUnitId);
++    return 1;
++}
++
++// the monster just killed drops once more, by its place's monster.drop behaviour
++extern "C" int IBLIS_WornDropAgain()
++{
++    D2ActiveRoomStrc* pRoom = gpIblisItemTarget && gpIblisItemTarget->dwUnitType == UNIT_MONSTER ? UNITS_GetRoom(gpIblisItemTarget) : 0;
++    if (!pRoom || !gpIblisItemPlayer || MONSTERUNIQUE_CheckMonTypeFlag(gpIblisItemTarget, 0xE))
++        return 0;
++    const int nLevel = STATLIST_UnitGetStatValue(gpIblisItemTarget, STAT_LEVEL, 0);
++    return IBLIS_DropByBehaviour(gpIblisItemGame, gpIblisItemTarget, gpIblisItemPlayer, DUNGEON_GetLevelIdFromRoom(pRoom), nLevel, nLevel, 0);
++}
++
++// life (256ths) taken from the player, never the last point
++extern "C" int IBLIS_WornLoseLife(int nLife)
++{
++    const int nNow = gpIblisItemPlayer ? STATLIST_UnitGetStatValue(gpIblisItemPlayer, STAT_HITPOINTS, 0) : 0;
++    if (nNow <= (1 << 8) || nLife <= 0)
++        return 0;
++    STATLIST_SetUnitStat(gpIblisItemPlayer, STAT_HITPOINTS, nNow - nLife < (1 << 8) ? (1 << 8) : nNow - nLife, 0);
++    return 1;
++}
++
++// 1 with a weapon in either hand, and 2 while the skill he uses is a weapon's (Attack, or one whose row asks for a kind of item)
++extern "C" int IBLIS_WornWeapon()
++{
++    if (!gpIblisItemPlayer || !gpIblisItemPlayer->pInventory)
++        return 0;
++    int nBits = 0;
++    for (int nLoc = 4; nLoc <= 5; ++nLoc)
++        if (D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(gpIblisItemPlayer->pInventory, nLoc))
++            if (ITEMSIsA(pItem, ITEMTYPE_WEAPON))
++                nBits |= 1;
++    D2SkillStrc* pSkill = UNITS_GetUsedSkill(gpIblisItemPlayer);
++    if (!pSkill)   // at rest, his arrow still on its way: the skill under his left button
++        pSkill = UNITS_GetLeftSkill(gpIblisItemPlayer);
++    const int nSkill = pSkill ? SKILLS_GetSkillIdFromSkill(pSkill, __FILE__, __LINE__) : -1;
++    if (nSkill == 0 || (nSkill > 0 && nSkill < sgptDataTables->nSkillsTxtRecordCount && sgptDataTables->pSkillsTxt[nSkill].nITypeA[0] > 0))
++        nBits |= 2;
++    return nBits;
++}
++
++// nAdd more (or less) enhanced damage on the worn weapon asked about, as 0362 keeps it there, up to nMost; one that comes to
++// nBreak or below crumbles. What it has then, or nBreak when it is gone
++extern "C" int IBLIS_ItemDestroyNotify(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // D2Game/ITEMS/ItemMode.cpp
++extern "C" int IBLIS_WornEnhance(int nAdd, int nMost, int nBreak)
++{
++    for (int nLoc = 4; gpIblisItemPlayer && gnIblisItemStat >= 0 && nLoc <= 5; ++nLoc)
++    {
++        D2UnitStrc* pItem = 0;
++        if (IBLIS_WornValue(gpIblisItemPlayer, nLoc, gnIblisItemStat, &pItem) != gnIblisItemValue || !ITEMSIsA(pItem, ITEMTYPE_WEAPON))
++            continue;
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40);
++        if (!pStatList)
++            continue;
++        const int nNow = STATLIST_GetStatValue(pStatList, STAT_ITEM_MAXDAMAGE_PERCENT, 0);
++        const int nNew = nAdd > 0 && nNow + nAdd > nMost ? (nNow > nMost ? nNow : nMost) : nNow + nAdd;
++        if (nNew <= nBreak)
++        {
++            IBLIS_ItemDestroyNotify(gpIblisItemGame, gpIblisItemPlayer, pItem);
++            return nBreak;
++        }
++        if (nNew != nNow)
++        {
++            STATLIST_SetBaseStat2(pStatList, STAT_ITEM_MAXDAMAGE_PERCENT, nNew, 0, pItem);
++            STATLIST_SetBaseStat2(pStatList, STAT_ITEM_MINDAMAGE_PERCENT, nNew, 0, pItem);
++            ITEMS_SetItemFlag(pItem, 0x1, 1);   // IFLAG_NEWITEM: the inventory sync sends the item's stats again
++        }
++        return nNew;
++    }
++    return 0;
++}
++
++// from a skill.cast or missile.move behaviour on the server: whether the caster wears an item whose szStat is nValue
++extern "C" int IBLIS_SkillWears(const char* szStat, int nValue)
++{
++    const int nStat = IBLIS_WornStatId(szStat);
++    for (int nLoc = 1; gpIblisSkillUnit && nStat >= 0 && nLoc <= 10; ++nLoc)
++        if (IBLIS_WornValue(gpIblisSkillUnit, nLoc, nStat, 0) == nValue)
++            return 1;
++    return 0;
++}
++
+ // Iblis Engine: the item a skill's cast was for, destroyed (Diablo's Repair at no durability left; engine/patches/0069)
+ extern "C" int IBLIS_ItemDestroyNotify(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // D2Game/ITEMS/ItemMode.cpp
+ extern "C" int IBLIS_SkillDestroyItem()

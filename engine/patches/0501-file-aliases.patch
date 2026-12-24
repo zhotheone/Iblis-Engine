@@ -1,0 +1,32 @@
+diff -ruN a/Source/Include/IblisPlatform.h b/Source/Include/IblisPlatform.h
+--- a/Source/Include/IblisPlatform.h
++++ b/Source/Include/IblisPlatform.h
+@@ -15,6 +15,7 @@
+ extern "C" void IBLIS_SDL_FrameToWindow(int* pX, int* pY);                // a frame position to the window's client pixels
+ extern "C" void IBLIS_SDL_Close();
+ extern "C" int IBLIS_ModFindFile(const char* szName, char* szOut, int nOutSize, void** phArchive);   // docs/MODDING.md: 1 a file on disk, 2 an .mpq mod's archive
++extern "C" const char* IBLIS_ModFileAlias(const char* szName);   // docs/MODDING.md: the file a mod's "fileAliases" reads for a game path, or szName
+ extern "C" void IBLIS_ModRecordCharacter(const char* szSavePath);   // after a .d2s is written: <name>.mods
+ extern "C" int IBLIS_ModCheckCharacter(const char* szSavePath);     // before one is read: 0 if the player cancels
+ extern "C" const char* IBLIS_ModProfile();
+diff -ruN a/Source/Storm/SOURCE/SFILE.CPP b/Source/Storm/SOURCE/SFILE.CPP
+--- a/Source/Storm/SOURCE/SFILE.CPP
++++ b/Source/Storm/SOURCE/SFILE.CPP
+@@ -2567,6 +2567,8 @@
+     InitCryptTable();
+     char szModPath[0x104];   // Iblis Engine: a file in the profile's mods exists (docs/MODDING.md)
+     void* hModArchive = 0;
++    if (!hArchive)
++        szFileName = IBLIS_ModFileAlias(szFileName);   // Iblis Engine: a mod's "fileAliases" (0501)
+     const int nMod = hArchive ? 0 : IBLIS_ModFindFile(szFileName, szModPath, sizeof(szModPath), &hModArchive);
+     int nResult = nMod == 1 ? 2 : nMod == 2 ? 1 : GetFileBlockEntry(hArchive, szFileName, nFlags, 0, 0, 0);
+     gBasePathLock_00779068.Leave();
+@@ -4110,6 +4112,8 @@
+     // file as a loose file, an .mpq mod's from that archive.
+     int nFound = 0;
+     void* hModArchive = 0;
++    if (!hMpq)
++        szFileName = IBLIS_ModFileAlias(szFileName);   // Iblis Engine: a mod's "fileAliases" (0501)
+     const int nMod = hMpq ? 0 : IBLIS_ModFindFile(szFileName, szPath, sizeof(szPath), &hModArchive);
+     if (nMod == 1)
+         nFound = 2;

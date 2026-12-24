@@ -1,0 +1,17 @@
+diff -ruN a/Source/Fog/Src/Calc.cpp b/Source/Fog/Src/Calc.cpp
+--- a/Source/Fog/Src/Calc.cpp	2026-12-22 18:48:38.344741815 -0800
++++ b/Source/Fog/Src/Calc.cpp	2026-12-22 18:48:56.558236425 -0800
+@@ -305,8 +305,12 @@
+         int nLinkNameSize = 0;
+         tLinkNameBuffer[nLinkNameSize++] = *szExpression;
+         szExpression += nLinkNameSize;
+-        while (*szExpression && *szExpression != '\'')
++        // Iblis Engine (engine/patches/0443): '' inside a quoted name is one apostrophe, so a formula can name a row whose
++        // name has one (Iblis: Scions' "Taskmaster's Blow" as 'Taskmaster''s Blow'). No 1.14d table has '' in a formula.
++        while (*szExpression && (*szExpression != '\'' || szExpression[1] == '\''))
+         {
++            if (*szExpression == '\'')
++                ++szExpression;
+             if (nLinkNameSize < 255) tLinkNameBuffer[nLinkNameSize++] = *szExpression;
+             ++szExpression;
+         }

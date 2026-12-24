@@ -1,0 +1,79 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-22 21:27:02.742882496 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-22 21:48:32.652875974 -0800
+@@ -869,6 +869,75 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0445): three item-event functions a mod's itemstatcost.txt can name for its `kill` event,
++// for a player in a shape (a state with states.txt `restrict`, as Werewolf's and Werebear's): 48 gives back the stat's
++// percent of his life, 47 of his mana, as 28 and 17 give flat amounts (and with their overlays, 151 and 152); 46 makes
++// each timed shape state he is in end the stat's number of frames later, as a renewed poison's list is lengthened
++// (STATLIST_SetListExpireFrame and a new event 12; SUnitDmg.cpp). Numbered from the top, as 49 (0300); D2R's own fill 33 up.
++// 1.14d's table stops at 31, so no stock row names them.
++int __fastcall STATES_CheckStateMaskRestrictOnUnit(D2UnitStrc* pUnit); // 0x0063A510
++static int SKILLITEM_IblisInShape(D2UnitStrc* pUnit)
++{
++    return pUnit && pUnit->dwUnitType == UNIT_PLAYER && STATES_CheckStateMaskRestrictOnUnit(pUnit);
++}
++
++static int SKILLITEM_IblisPercentBack(D2UnitStrc* pAttacker, int nSkillId, int nStat, int nMax, int nOverlay)
++{
++    const int nPercent = STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker, (unsigned int)nSkillId >> 16, nSkillId);
++    if (nPercent <= 0 || nMax <= 0)
++        return 0;
++    int nValue = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nValue >= nMax)
++        return 0;
++    nValue += (int)((long long)nMax * nPercent / 100);
++    STATLIST_SetUnitStat(pAttacker, nStat, nValue < nMax ? nValue : nMax, 0);
++    UNITS_SetOverlay(pAttacker, nOverlay, 0);
++    return 1;
++}
++
++int __fastcall SKILLITEM_IblisEventFunc48_LifePercentAfterShapeKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    if (!pUnit || !SKILLITEM_IblisInShape(pAttacker))
++        return 0;
++    return SKILLITEM_IblisPercentBack(pAttacker, nSkillId, STAT_HITPOINTS, STATLIST_GetMaxLifeFromUnit(pAttacker), 151);
++}
++
++int __fastcall SKILLITEM_IblisEventFunc47_ManaPercentAfterShapeKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    if (!pUnit || !SKILLITEM_IblisInShape(pAttacker))
++        return 0;
++    return SKILLITEM_IblisPercentBack(pAttacker, nSkillId, STAT_MANA, STATLIST_GetMaxManaFromUnit(pAttacker), 152);
++}
++
++int __stdcall STATLIST_GetExpireFrame(D2StatListStrc* pStatList); // 0x00625330
++int __fastcall SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    if (!pGame || !pUnit || !SKILLITEM_IblisInShape(pAttacker))
++        return 0;
++    const int nFrames = STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker, (unsigned int)nSkillId >> 16, nSkillId);
++    if (nFrames <= 0)
++        return 0;
++    int bDone = 0;
++    const unsigned int* pRestrict = sgptDataTables->fStateMasks[17];   // STATEMASK_RESTRICT (D2Common ITEMS/Items.cpp)
++    for (int nState = 0; nState < sgptDataTables->nStatesTxtRecordCount; ++nState)
++    {
++        if (!(pRestrict[nState >> 5] & gdwBitMasks[nState & 31]) || !STATES_CheckState(pAttacker, nState))
++            continue;
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pAttacker, nState);
++        const int nEnd = pStatList ? STATLIST_GetExpireFrame(pStatList) : 0;
++        if (nEnd <= 0)
++            continue;
++        STATLIST_SetListExpireFrame(pStatList, nEnd + nFrames);
++        EVENT_SetEvent(pGame, pAttacker, EVENTTYPE_REMOVESTATE, nEnd + nFrames, 0, 0);
++        bDone = 1;
++    }
++    return bDone;
++}
++void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);   // SKILLS/Skills.cpp
++static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterShapeKill), 1);
++static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterShapeKill), 1);
++static const int gbIblisEventFunc46 = (SKILLS_RegisterEventFunction(46, &SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill), 1);
++
+ // 0x005C0260
+ int __fastcall SKILLITEM_EventFunc18_HealAfterDemonKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
+ {

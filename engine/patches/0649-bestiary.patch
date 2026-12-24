@@ -14,7 +14,7 @@
              IBLIS_ChronicleFound(0), aTotal[0], IBLIS_ChronicleFound(2), aTotal[2]);
      (void)aszNames;
      IBLIS_ChronicleChatLine(szLine);
-+    if (IBLIS_HolyGrail())   // 0449
++    if (IBLIS_HolyGrail())   // 0649
 +    {
 +        const int nMinutes = IBLIS_BestiaryPlayed(0) / 60;
 +        sprintf(szLine, "Playtime %dh %02dm, monsters killed %d", nMinutes / 60, nMinutes % 60, IBLIS_BestiaryKills(-1, -1));
@@ -39,7 +39,7 @@
      }
 +    if (pPacket->nType == 118)
 +    {
-+        IBLIS_BestiaryRecord(pPacket->dwParam);   // Iblis Engine: a kill for the Chronicle's bestiary (Unknown_004A6460.cpp, 0449)
++        IBLIS_BestiaryRecord(pPacket->dwParam);   // Iblis Engine: a kill for the Chronicle's bestiary (Unknown_004A6460.cpp, 0649)
 +        return;
 +    }
      if (pPacket->nType == 113)
@@ -51,14 +51,14 @@
  
  static void IBLIS_ChrFreePicture();   // Iblis Engine: the Chronicle screen's picture, further down (0232)
  static void IBLIS_ChrFreeCels();      // Iblis Engine: the Chronicle screen's art (0244)
-+extern "C" void IBLIS_BestiarySave();   // Iblis Engine: engine/platform/Mods.cpp (0449)
++extern "C" void IBLIS_BestiarySave();   // Iblis Engine: engine/platform/Mods.cpp (0649)
  
  // 0x004A6480
  void __cdecl TEXT_FreeLevelCels()
  {
      IBLIS_ChrFreePicture();   // Iblis Engine: with the game's other cels (0232)
      IBLIS_ChrFreeCels();      // and the Chronicle screen's (0244)
-+    IBLIS_BestiarySave();     // the game is left: the kills and the playtime (0449)
++    IBLIS_BestiarySave();     // the game is left: the kills and the playtime (0649)
      if (gpLevelCel)
      {
          ARCHIVE_FreeClientCellFile(gpLevelCel);
@@ -88,7 +88,7 @@
  #define IBLIS_CHR_ENTRY_ROWS 7
  #define IBLIS_CHR_CAT_ROWS 9
 -#define IBLIS_CHR_MAX 1024
-+#define IBLIS_CHR_MAX 2048   // a monster's loot: its bases, uniques and set items (0449)
++#define IBLIS_CHR_MAX 2048   // a monster's loot: its bases, uniques and set items (0649)
  #define IBLIS_CHR_MAX_CATEGORIES 96
  
  struct IblisChrEntry
@@ -97,7 +97,7 @@
  static char gszIblisChrSearch[32];   // the search box's text, lower case (0231)
  static int gbIblisChrSearchFocus;    // 1 while the search box has the keys
 -static int gnIblisChrTab;          // 0 uniques, 1 sets, 2 runewords
-+static int gnIblisChrTab;          // 0 uniques, 1 sets, 2 runewords, 3 items, 4 bestiary, 5 a monster's loot (0449)
++static int gnIblisChrTab;          // 0 uniques, 1 sets, 2 runewords, 3 items, 4 bestiary, 5 a monster's loot (0649)
  static int gnIblisChrFilter;       // 0 all, 2 Remaining (D2R's box, 0244)
  static int gnIblisChrTiers = 7;    // the quality boxes: 1 normal, 2 exceptional, 4 elite
  static int gnIblisChrCategory;
@@ -106,7 +106,7 @@
  }
  
 -static const char* IBLIS_ChrKey(int nRow)
-+// Iblis Engine: the Chronicle's bestiary (engine/patches/0449), with the Holy Grail: the superuniques, the bosses and
++// Iblis Engine: the Chronicle's bestiary (engine/patches/0649), with the Holy Grail: the superuniques, the bosses and
 +// every other monster with treasure, with the player's kills (engine/platform/Mods.cpp's Bestiary.json), and a click on
 +// one shows its loot table in the difficulty chosen: every base item, unique and set item it can drop, with the chance that a kill
 +// drops one (D2Game ITEMS/Items.cpp, IBLIS_LootTable). The table's level is the monster's own from monstats.txt: past
@@ -393,7 +393,7 @@
      D2Win_10127_SetFont(nOldFont);
  }
  
-+// The three boxes: the qualities, or in the bestiary the difficulty (0449).
++// The three boxes: the qualities, or in the bestiary the difficulty (0649).
 +static const wchar_t* IBLIS_ChrBoxText(int nBox)
 +{
 +    static const wchar_t* const aDifficulty[3] = { L"Normal", L"Nightmare", L"Hell" };
@@ -574,7 +574,7 @@
  {
      const int bGrail = IBLIS_HolyGrail();
      static unsigned int nLastScan;
-+    static unsigned int nLastDraw;   // the playtime (0449): the time between two frames, a second or more left out (loading, away)
++    static unsigned int nLastDraw;   // the playtime (0649): the time between two frames, a second or more left out (loading, away)
 +    const unsigned int nNow = GetTickCount();
 +    if (bGrail && nNow - nLastDraw < 1000)
 +        IBLIS_BestiaryPlayed(nNow - nLastDraw);
@@ -716,7 +716,7 @@
      if (nX >= nRight - 22 && nX < nRight - 10 && nY >= nListTop && nY < nBottom - 10 && !gbIblisChrRewards)
 -        gnIblisChrTop = IBLIS_ChrScrollClick(nY, nListTop, nBottom - 10, gnIblisChrTop, gnIblisChrShown, IBLIS_CHR_ENTRY_ROWS);
 +        gnIblisChrTop = IBLIS_ChrScrollClick(nY, nListTop, nBottom - 10, gnIblisChrTop, gnIblisChrShown, IBLIS_ChrRows());
-+    // the bestiary (0449): a monster, or in its loot Back and the ranks
++    // the bestiary (0649): a monster, or in its loot Back and the ranks
 +    const int nEntX = nLeft + IBLIS_CHR_ENT_X, nEntRight = nRight - 28;
 +    if (!gbIblisChrRewards && gnIblisChrTab >= 4 && nX >= nEntX && nX < nEntRight && nY >= nListTop)
 +    {
@@ -750,7 +750,7 @@
  {
 +    if (nKey == 0x1B && gbIblisChr && gnIblisChrTab == 5 && !gbIblisChrRewards)
 +    {
-+        IBLIS_BstBack();   // a monster's loot: back to the bestiary (0449)
++        IBLIS_BstBack();   // a monster's loot: back to the bestiary (0649)
 +        return 1;
 +    }
      if (nKey == 0x1B && gbIblisChr)
@@ -771,7 +771,7 @@
      }
  }
  
-+// Iblis Engine: the Chronicle's bestiary (engine/patches/0449; UNIT/SUnitDmg.cpp, SUNITDMG_KillMonster): a kill by a player,
++// Iblis Engine: the Chronicle's bestiary (engine/patches/0649; UNIT/SUnitDmg.cpp, SUNITDMG_KillMonster): a kill by a player,
 +// his pets or his hireling is told to him and to his party (event 0x5A type 118: 1 << 31 | its superuniques.txt row for a
 +// superunique, else 0, 1 for a champion or 2 for a unique << 16 | its monstats.txt row).
 +extern "C" int IBLIS_HolyGrail();   // engine/platform/Mods.cpp
@@ -804,7 +804,7 @@
      }
  }
  
-+// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0449): the chance that one kill drops at least
++// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0649): the chance that one kill drops at least
 +// one of each item, worked out as ITEMS_DropTreasureClass above rolls it: the picks in order, NoDrop for the players in
 +// the game, the quality bonuses the classes pass down, and its limit of 6 items a kill. Not counted: Terror Zone
 +// treasure, a unique that already dropped in the game, and gear on a hireling who makes the kill.
@@ -1085,10 +1085,10 @@
  int __fastcall MONSTERUNIQUE_GetSuperUniqueBossHcIdx(D2GameStrc* pGame, D2UnitStrc* pUnit); // 0x005A03A0
  const char* __stdcall FOG_GetLinkNodeText(D2TxtLinkStrc* pLink, int nIndex, int bUseFallback);
  extern "C" void MONSTERUNIQUE_IblisHeraldKill(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);   // MonsterUnique.cpp (0143)
-+extern "C" void IBLIS_BestiaryKilled(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);   // GAME/Clients.cpp (0449)
++extern "C" void IBLIS_BestiaryKilled(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);   // GAME/Clients.cpp (0649)
  void __fastcall SUNITDMG_KillMonster(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker, int bPetKill)
  {
-+    int bIblisPet = 0;   // Iblis Engine: a player's own pet, no kill for the bestiary (0449)
++    int bIblisPet = 0;   // Iblis Engine: a player's own pet, no kill for the bestiary (0649)
      unsigned int nUnitType = UNIT_INVALID;
      if (pDefender)
      {
@@ -1105,14 +1105,14 @@
          }
          IBLIS_ColossalDeath(pGame, pDefender);   // Iblis Engine: a mod's Colossal Ancient falling (D2R); nothing for 1.14d's monsters
 +        if (!bIblisPet)
-+            IBLIS_BestiaryKilled(pGame, pDefender, pAttacker);   // Iblis Engine: the Chronicle's bestiary (0449)
++            IBLIS_BestiaryKilled(pGame, pDefender, pAttacker);   // Iblis Engine: the Chronicle's bestiary (0649)
          MONSTERUNIQUE_IblisHeraldKill(pGame, pDefender, pAttacker);   // Iblis Engine: the Herald trigger (0143); nothing without Herald tiers
          if (IBLIS_ModHasQuestEvents())   // Iblis Engine: the quest.event behaviours (0117)
          {
 --- /dev/null
 +++ b/Source/Include/IblisLoot.h
 @@ -0,0 +1,14 @@
-+// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0449): what D2Game ITEMS/Items.cpp's
++// Iblis Engine: a monster's loot table for the bestiary (engine/patches/0649): what D2Game ITEMS/Items.cpp's
 +// IBLIS_LootTable works out and the Chronicle screen (D2Client Unknown_004A6460.cpp) shows.
 +#pragma once
 +

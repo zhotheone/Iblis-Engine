@@ -1,0 +1,129 @@
+diff -ruN a/Source/D2Client/SKILLS/SkillsMon.cpp b/Source/D2Client/SKILLS/SkillsMon.cpp
+--- a/Source/D2Client/SKILLS/SkillsMon.cpp	2026-12-23 20:33:05.523970920 -0800
++++ b/Source/D2Client/SKILLS/SkillsMon.cpp	2026-12-23 20:33:05.564267700 -0800
+@@ -1610,6 +1610,8 @@
+ }
+ 
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine (0298): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x004F4610
+ int __fastcall SKILLSMON_MissileLine(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -1651,8 +1653,22 @@
+     int nDy = nY - CLIENTS_GetUnitY(pUnit);
+     SKILLS_ScaleUpDirection(&nDx, &nDy);
+     SKILLS_ScaleDownDirection(&nDx, &nDy);
+-    nX -= nDx * nCount / 2;
+-    nY -= nDy * nCount / 2;
++    // Iblis Engine (engine/patches/0298): a mod's skills.txt MissileSpread lays the line's places that many times as far apart, one
++    // of them always where the skill is aimed
++    static const int nSpreadColumn = IBLIS_ModColumnId("skills", "missilespread");
++    const int nSpread = nSpreadColumn < 0 ? 0 : IBLIS_ModColumnInt(nSpreadColumn, nSkillId, 0);
++    if (nSpread > 0)
++    {
++        nDx *= nSpread;
++        nDy *= nSpread;
++        nX -= nDx * ((nCount - 1) / 2);
++        nY -= nDy * ((nCount - 1) / 2);
++    }
++    else
++    {
++        nX -= nDx * nCount / 2;
++        nY -= nDy * nCount / 2;
++    }
+ 
+     D2MissileStrc tMissileParams;
+     memset(&tMissileParams, 0, sizeof(tMissileParams));
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 20:33:05.516126005 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 20:33:05.567314901 -0800
+@@ -4377,6 +4377,7 @@
+ extern "C" void* IBLIS_ModMissileHitBehaviour(const char* szMissile);   // engine/platform/Mods.cpp
+ extern "C" void IBLIS_ModMissileHit(void* pfn, const char* szMissile, int nX, int nY, int nOwnerType, unsigned int nOwnerId, int nOwnerLevel,
+     int nSkillLevel, int nTargetType, unsigned int nTargetId, int nTargetX, int nTargetY, int nDamage, int bKilled);
++extern "C" void IBLIS_ModMissileHitUnit(void* pMissile);   // engine/platform/Mods.cpp (0298)
+ void IBLIS_SrvMissileHitNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nDamage)
+ {
+     static void* apBehaviours[4096];
+@@ -4399,6 +4400,7 @@
+     int nSkillId = MISSILE_GetSkill(pMissile), nSkillLevel = MISSILE_GetLevel(pMissile);
+     const int nLevel = nSkillLevel;
+     IBLIS_SkillContextSwap(&pSkillGame, &pSkillUnit, &nSkillId, &nSkillLevel);
++    IBLIS_ModMissileHitUnit(pMissile);   // Iblis Engine (0298): its memory goes with the hit
+     IBLIS_ModMissileHit(apBehaviours[nClass], szName, CLIENTS_GetUnitX(pMissile), CLIENTS_GetUnitY(pMissile), pOwner->dwUnitType,
+         pOwner->dwUnitId, STATLIST_UnitGetStatValue(pOwner, STAT_LEVEL, 0), nLevel, pTarget->dwUnitType, pTarget->dwUnitId,
+         CLIENTS_GetUnitX(pTarget), CLIENTS_GetUnitY(pTarget), nDamage, SUNIT_IsDead(pTarget) ? 1 : 0);
+@@ -4414,17 +4416,21 @@
+ 
+ // the behaviour registered under the missile's name, looked up once per class (none without a mod profile); 1 when it
+ // ended the missile
+-static int IBLIS_SrvMissileNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner)
++// Iblis Engine (0298): bStopped, the missile.stop behaviour instead, once, as the missile's own function ends it (what it hit, a wall,
++// the end of its range)
++extern "C" void* IBLIS_ModMissileStopBehaviour(const char* szMissile);   // engine/platform/Mods.cpp
++static int IBLIS_SrvMissileNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, int bStopped)
+ {
+-    static void* apBehaviours[4096];
+-    static void* const pNone = (void*)&apBehaviours;
++    static void* aapBehaviours[2][4096];
++    void** const apBehaviours = aapBehaviours[bStopped ? 1 : 0];
++    static void* const pNone = (void*)&aapBehaviours;
+     const int nClass = pMissile ? pMissile->dwClassId : -1;
+     if (nClass < 0 || nClass >= 4096 || nClass >= sgptDataTables->nMissilesTxtRecordCount)
+         return 0;
+     if (!apBehaviours[nClass])
+     {
+         const char* szName = FOG_GetLinkNodeText(sgptDataTables->pMissilesLinker, nClass, 0);
+-        void* pfn = szName ? IBLIS_ModMissileBehaviour(szName) : 0;
++        void* pfn = !szName ? 0 : bStopped ? IBLIS_ModMissileStopBehaviour(szName) : IBLIS_ModMissileBehaviour(szName);
+         apBehaviours[nClass] = pfn ? pfn : pNone;
+     }
+     if (apBehaviours[nClass] == pNone)
+@@ -4483,7 +4489,8 @@
+         || pOwner && pOwner->dwUnitType == UNIT_PLAYER && IsUnitInTown(pOwner)
+         || !(pMissilesTxtRecord->nMissileFlags[MISSILESFLAGINDEX_TOWN >> 3] & gdwBitMasks[MISSILESFLAGINDEX_TOWN & 7]) && DUNGEON_IsRoomInTown(pRoom)
+         || gpfnMissileSrvDoFunctions[(short)pMissilesTxtRecord->wSrvDoFunc](pGame, pMissile) == 2
+-        || IBLIS_SrvMissileNative(pGame, pMissile, pOwner))   // Iblis Engine: a mod's missile.move behaviour
++            && (IBLIS_SrvMissileNative(pGame, pMissile, pOwner, 1), 1)   // Iblis Engine (0298): a mod's missile.stop behaviour
++        || IBLIS_SrvMissileNative(pGame, pMissile, pOwner, 0))   // Iblis Engine: a mod's missile.move behaviour
+     {
+         SUNIT_RemoveUnit(pGame, pMissile);
+     }
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 20:33:05.518249518 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 20:33:05.564007534 -0800
+@@ -603,6 +603,8 @@
+ extern "C" int IBLIS_EvaluateSkillCalc(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nCalc);   // Iblis Engine: SKILLS/SkillBar.cpp (0094)
+ void __fastcall SKILLS_AddDamagePercentBonus(D2UnitStrc* pUnit, D2_INTPTR nBonus);
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine (0298): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x005DB410
+ int __fastcall SKILLS_SrvDo008_MultipleShot_Teeth_ShockWave(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -647,8 +649,22 @@
+         int nDy = nY - nUnitY;
+         SKILLS_EnlargeVector(&nDx, &nDy);
+         SKILLS_MakeShortPerpendicularVector(&nDx, &nDy);
+-        nX += -(nDx * nTotal / 2);
+-        nY += -(nDy * nTotal / 2);
++        // Iblis Engine (engine/patches/0298): a mod's skills.txt MissileSpread lays the line's places that many times as far apart, one
++        // of them always where the skill is aimed
++        static const int nSpreadColumn = IBLIS_ModColumnId("skills", "missilespread");
++        const int nSpread = nSpreadColumn < 0 ? 0 : IBLIS_ModColumnInt(nSpreadColumn, nSkillId, 0);
++        if (nSpread > 0)
++        {
++            nDx *= nSpread;
++            nDy *= nSpread;
++            nX -= nDx * ((nTotal - 1) / 2);
++            nY -= nDy * ((nTotal - 1) / 2);
++        }
++        else
++        {
++            nX += -(nDx * nTotal / 2);
++            nY += -(nDy * nTotal / 2);
++        }
+         int nMissile = pSkillsTxtRecord->wSrvMissileA;
+         if (UNITS_GetWeaponClass(pUnit) != 1 && pSkillsTxtRecord->wSrvMissileB >= 0) nMissile = pSkillsTxtRecord->wSrvMissileB;
+         if (nMissile < 0 || nMissile >= sgptDataTables->nMissilesTxtRecordCount) goto ReturnZero;

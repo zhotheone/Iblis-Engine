@@ -1,0 +1,48 @@
+diff -ruN a/Source/D2Common/DRLG/Maze.cpp b/Source/D2Common/DRLG/Maze.cpp
+--- a/Source/D2Common/DRLG/Maze.cpp	2026-12-23 19:01:12.282359405 -0800
++++ b/Source/D2Common/DRLG/Maze.cpp	2026-12-23 18:47:21.003339220 -0800
+@@ -391,6 +391,7 @@
+     pDrlgRoom->pMaze->nPickedFile = nPickedFile;
+ }
+ 
++extern "C" int IBLIS_ModMazeRoom(int nLevelId, int nSides);   // Iblis Engine: engine/platform/Mods.cpp (0518)
+ // 0x006709B0
+ static D2DrlgRoomStrc* __stdcall sSetChamberPreset(int bResetFlag, D2DrlgRoomStrc* pDrlgRoom)
+ {
+@@ -423,6 +424,11 @@
+     }
+ 
+     D2DrlgLevelStrc* pLevel = pDrlgRoom->ptDrlgLevel;
++    if (const int nModRoom = IBLIS_ModMazeRoom(pLevel->eLevelId, nLevelPrest))   // Iblis Engine (0518): a mod's own rooms
++    {
++        DRLGMAZE_SetPickedFileAndPresetId(pDrlgRoom, nModRoom, nPickedFile, bResetFlag);
++        return pDrlgRoom;
++    }
+     switch (pLevel->nLevelType)
+     {
+     case 3:
+@@ -1634,6 +1640,24 @@
+                 pEntry = pRoom;
+         return pEntry;
+     }
++    if (IBLIS_ModMazeRoom(pLevel->eLevelId, 1) && IBLIS_ModMazeFill(pLevel->eLevelId))
++    {
++        // Iblis Engine (0518): a maze of a mod's own rooms with blank ones round it: the room farthest from the first one laid,
++        // never a blank one
++        D2DrlgRoomStrc* pFirst = 0;
++        D2DrlgRoomStrc* pEntry = 0;
++        for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom; pRoom = pRoom->pDrlgRoomNext)
++        {
++            if (pRoom->nType != 2 || pRoom->pMaze->nLevelPrest == IBLIS_ModMazeFill(pLevel->eLevelId) || !pRoom->pMaze->pMap
++                || pRoom->pDrlgCoord.nPosX != pRoom->pMaze->pMap->tCoords.nPosX + 8 || pRoom->pDrlgCoord.nPosY != pRoom->pMaze->pMap->tCoords.nPosY + 8)
++                continue;
++            if (!pFirst)
++                pFirst = pRoom;
++            if (!pEntry || IBLIS_RoomGap(pRoom, pFirst) > IBLIS_RoomGap(pEntry, pFirst))
++                pEntry = pRoom;
++        }
++        return pEntry;
++    }
+     return 0;
+ }
+ 

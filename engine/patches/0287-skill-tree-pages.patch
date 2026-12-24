@@ -1,0 +1,46 @@
+diff -ruN a/Source/D2Client/Unknown_004AA9C0.cpp b/Source/D2Client/Unknown_004AA9C0.cpp
+--- a/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-22 21:11:46.843612283 -0800
++++ b/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-22 21:11:46.197723124 -0800
+@@ -91,6 +91,15 @@
+ 
+ 
+ 
++// Iblis Engine (engine/patches/0287): whether a class has a skill page (1 to 3). A mod class that names some of its pages
++// ("skillTabs") and leaves one empty doesn't have that one: no tab, no clicks. Every other class has all three.
++static int IBLIS_HasTreePage(int nClass, int nPage)
++{
++    if (IBLIS_ModClassSkillTab(nClass, nPage)[0])
++        return 1;
++    return !IBLIS_ModClassSkillTab(nClass, 1)[0] && !IBLIS_ModClassSkillTab(nClass, 2)[0] && !IBLIS_ModClassSkillTab(nClass, 3)[0];
++}
++
+ // Iblis Engine: a mod class whose manifest entry says "skillPanel": "spellbook" (docs/MODDING.md, "Classes";
+ // engine/patches/0063) shows in its skill panel, as Diablo's spellbook does, the skills the player has that belong to no
+ // class and that skilldesc.txt puts on a page, each at its page, row and column, instead of its class's own list; every
+@@ -555,7 +564,7 @@
+     }
+ Done:
+     D2Win_10127_SetFont(1);
+-    if (!bHover)
++    if (!bHover || !IBLIS_HasTreePage(gnCharClass, bShow1080 ? 3 : bShow1081 ? 2 : 1))   // Iblis Engine (0287)
+     {
+         return;
+     }
+@@ -735,6 +744,8 @@
+                 gnSkillPage = 2;
+             if (nMouseY > gnScreenHeight + gnPanelOffsetY - 0x9C && nMouseY < gnScreenHeight - 0x31)
+                 gnSkillPage = 1;
++            if (!IBLIS_HasTreePage(nClassId, gnSkillPage))   // Iblis Engine (0287)
++                gnSkillPage = nOldPage;
+             if (gnSkillPage != nOldPage)
+                 SOUNDINST_PlaySound(6, 0, 0, 0, 0);
+         }
+@@ -1232,6 +1243,8 @@
+     gbSkillPanelDrawn = 1;
+     if (IBLIS_BookDraw())   // Iblis Engine: Diablo's spellbook for a spellbook class (engine/patches/0064)
+         return;
++    if (!IBLIS_HasTreePage(gnCharClass, gnSkillPage))   // Iblis Engine (0287): left open by another class
++        gnSkillPage = 1;
+     SKILLTREE_DrawPagedPanel((*SKILLTREE_PanelSlot(gnCharClass)).pCelFile, gnSkillPage);
+     SKILLTREE_DrawTexts();
+     if (STATLIST_GetUnitBaseStat(pPlayer, STAT_SKILLPTS, 0) > 0)

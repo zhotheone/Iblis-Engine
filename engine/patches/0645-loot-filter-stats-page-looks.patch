@@ -13,7 +13,7 @@
 +extern "C" int IBLIS_LootFilterStyle(const IblisLootItem* pItem, IblisLootStyle* pStyle);   // engine/platform/Mods.cpp
  
 -static int IBLIS_LootFilterLabels(D2UnitStrc* pItem)
-+// Whether the item is labelled, and how: the colour (-1 its own), sound and text ("" its own) its rule gives it (0445)
++// Whether the item is labelled, and how: the colour (-1 its own), sound and text ("" its own) its rule gives it (0645)
 +extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle)
  {
 +    *pStyle = IblisLootStyle();
@@ -29,7 +29,7 @@
 +    return IBLIS_LootFilterStyle(&tItem, pStyle);
 +}
 +
-+// A rule's color and text for the label (0445). The item's own colour codes would win over the rule's color, so they go;
++// A rule's color and text for the label (0645). The item's own colour codes would win over the rule's color, so they go;
 +// the text, with the item's own in place of %name%, takes the name's place: the last of its lines, drawn on top.
 +static void IBLIS_LootLabelText(const IblisLootStyle& tStyle, Unicode* wszText, int nText)
 +{
@@ -77,7 +77,7 @@
      DUNGEON_GetAdjacentRoomsListFromRoom(pRoom,&ppRooms,&nRoomCount);
      unsigned char nHighlight=PALETTE_FindPaletteIndex(0,64,128);
      gnItemLabelCount=0;
-+    if(IBLIS_ScreenOpen())return;   // Iblis Engine (0445)
++    if(IBLIS_ScreenOpen())return;   // Iblis Engine (0645)
      int bSelected=0;
      for(unsigned int nRoom=0;nRoom<nRoomCount;++nRoom)
      {
@@ -94,7 +94,7 @@
              if(nX<nMinX || nX>nMaxX || nY<-8 || nY>gnScreenHeight-16)continue;
              pLabel->wszText[0].wChar=0;
              UI_BuildItemHoverName(pItem,pLabel->wszText,256);
-+            if(tStyle.szLabel[0] || tStyle.nColor>=0)IBLIS_LootLabelText(tStyle,pLabel->wszText,128);   // Iblis Engine (0445)
++            if(tStyle.szLabel[0] || tStyle.nColor>=0)IBLIS_LootLabelText(tStyle,pLabel->wszText,128);   // Iblis Engine (0645)
              int nWidth,nTop;
              D2Win_10131_GetTextDimensions(pLabel->wszText,&nWidth,&nTop);
              nWidth+=8;
@@ -118,7 +118,7 @@
 +    int nColor;
 +    char szSound[64], szLabel[64];
 +};
-+extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle);   // UI/showitems.cpp (0445)
++extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle);   // UI/showitems.cpp (0645)
 +extern "C" int IBLIS_LootSoundRow(const char* szKey);                                // engine/platform/Mods.cpp
 +
  static void ITEM_PlayDropSound(D2UnitStrc* pItem)
@@ -126,7 +126,7 @@
      int nDelay = 0x0C;
      const int nSound = ITEM_GetDropSoundAndDelay(pItem, &nDelay);
      SOUNDINST_PlaySound(0xD8, pItem, 0, 0, 0);
-+    // Iblis Engine (0445): the sound the loot filter's rule gives the item, as loud wherever it drops
++    // Iblis Engine (0645): the sound the loot filter's rule gives the item, as loud wherever it drops
 +    IblisLootStyle tStyle;
 +    const int nLootSound = IBLIS_LootFilterLabels(pItem, &tStyle) && tStyle.szSound[0] ? IBLIS_LootSoundRow(tStyle.szSound) : 0;
 +    if (nLootSound > 0)
@@ -202,7 +202,7 @@
  }
  
 -// The page (UI/ui.cpp, after the panels): its unit's lines under their headings, a page at a time.
-+// The summary, the page's first (0445): what Project Diablo 2's stats page gathers, as one screen. The numbers are the
++// The summary, the page's first (0645): what Project Diablo 2's stats page gathers, as one screen. The numbers are the
 +// ones the game plays with, after the difficulty's penalty and the caps.
 +extern "C" int IBLIS_ActionFrames(D2UnitStrc* pUnit, int nAction, int nBonus, int* pBonus);   // D2Common/UNITS/Units.cpp
 +static int IBLIS_ResistPenaltyFor(D2UnitStrc* pUnit);
@@ -429,7 +429,7 @@
  // (engine/platform/Mods.cpp rewrites the profile's code in D2R's names). The profile being edited is the one in use.
 -// What the classic screen has no text box for: names (a new profile is "Profile N", renamed with /lootfilter rename;
 -// a rule is "Rule N") and single item codes (a rule's are kept and counted, imported with its profile).
-+// (0445) One rule at a time is shown whole: its name, what it tests, the categories beside the base items of the one
++// (0645) One rule at a time is shown whole: its name, what it tests, the categories beside the base items of the one
 +// chosen (normal, exceptional and elite in columns), and the colour, sound and text it gives what it labels.
  // D2R's screen in HD only, with art the classic look lacks, so it is the classic font on a dark box (Claude, 2026-12-10).
  struct IblisLootRuleView
@@ -448,7 +448,7 @@
 +    int nColor;
 +    char szSound[64], szLabel[64];
 +};
-+extern "C" int IBLIS_LootEdItemCategory(const IblisLootBase* pBase);   // (0445) and those below
++extern "C" int IBLIS_LootEdItemCategory(const IblisLootBase* pBase);   // (0645) and those below
 +extern "C" int IBLIS_LootEdItemOn(int nProfile, int nRule, const IblisLootBase* pBase);
 +extern "C" void IBLIS_LootEdToggleItem(int nProfile, int nRule, const IblisLootBase* pBase, const IblisLootBase* aAll, int nAll);
 +extern "C" void IBLIS_LootEdToggleCategory(int nProfile, int nRule, int nCategory, const IblisLootBase* aAll, int nAll);
@@ -1501,7 +1501,7 @@
  {
 -    if (gbIblisLf && gbIblisLfSearchFocus)   // the loot filter screen's item search box (0233)
 -        return IBLIS_SearchType(gszIblisLfSearch, sizeof(gszIblisLfSearch), &gbIblisLfSearchFocus, nKey);
-+    if (gbIblisLf && gnIblisLfFocus)   // the loot filter screen's text boxes (0233, 0445)
++    if (gbIblisLf && gnIblisLfFocus)   // the loot filter screen's text boxes (0233, 0645)
 +    {
 +        if (gnIblisLfFocus != IBLIS_LF_SEARCH)
 +            return IBLIS_LfType(nKey);
@@ -1537,7 +1537,7 @@
      }
  }
 +
-+// Iblis Engine: the character for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0452), the values as
++// Iblis Engine: the character for the touch interface (engine/platform/TouchUi.cpp; engine/patches/0652), the values as
 +// TEXT_DrawCharStats works them out
 +extern "C" void IBLIS_TouchUiInt(const char* szKey, int nIndex, int nValue);   // engine/platform/TouchUi.cpp
 +extern "C" void IBLIS_TouchUiText(const char* szKey, int nIndex, const void* pText);
@@ -1614,7 +1614,7 @@
      }
  }
  
-+// Iblis Engine: how many frames (25 a second) a unit's action takes, for the stats page's breakpoints (0445). nAction
++// Iblis Engine: how many frames (25 a second) a unit's action takes, for the stats page's breakpoints (0645). nAction
 +// is 0 a normal attack, 1 hit recovery, 2 casting, 3 blocking; nBonus the faster .. % to work it out for, or -1 for
 +// the unit's own, which *pBonus gets. The speeds are UnitUpdateAnimRateAndVel's, below. 0 when it has no such action.
 +#ifndef D2_MIN

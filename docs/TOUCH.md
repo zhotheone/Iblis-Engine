@@ -9,7 +9,7 @@ what was done for Android and why: docs/ANDROID.md.
 | In play: stick, skill medallions, context button, toolbar, portrait, belt, quest line | `engine/platform/TouchControls.cpp` |
 | The full screens | `engine/platform/TouchUi.cpp`, `TouchUi.h` |
 | `-testtouch` | `engine/platform/TouchScript.cpp` |
-| The game's side | `engine/patches/0452-android.patch`, with the rest of the Android build's changes to the game source |
+| The game's side | `engine/patches/0652-android.patch`, with the rest of the Android build's changes to the game source |
 
 ## How it works
 

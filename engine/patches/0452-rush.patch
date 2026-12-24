@@ -1,0 +1,201 @@
+diff -ruN a/Source/D2Client/SKILLS/SkillsBar.cpp b/Source/D2Client/SKILLS/SkillsBar.cpp
+--- a/Source/D2Client/SKILLS/SkillsBar.cpp	2026-12-23 10:09:39.015745765 -0800
++++ b/Source/D2Client/SKILLS/SkillsBar.cpp	2026-12-23 11:21:43.025007286 -0800
+@@ -852,7 +852,12 @@
+         D2CharStatsTxt* pCharStatsTxtRecord = INV_GetCharStatsTxtRecord(pUnit->dwClassId);
+         if (pCharStatsTxtRecord)
+         {
+-            PATH_SetVelocity(pPath, pCharStatsTxtRecord->nWalkSpeed << 8, gszSkillsBarSourceFile, 1177);
++            // Iblis Engine (engine/patches/0452): skills.txt `rushspeed`, as the server's Whirlwind start sets it
++            static const int nIblisRush = IBLIS_ModColumnId("skills", "rushspeed");
++            const int nRush = IBLIS_ModColumnInt(nIblisRush, nSkillId, 0);
++            const int nBonus = nRush > 0 ? STATLIST_UnitGetStatValue(pUnit, 67 /* velocitypercent */, 0) : 0;
++            PATH_SetVelocity(pPath, nRush > 0 ? DATATBLS_ApplyRatio(pCharStatsTxtRecord->nRunSpeed << 8, nRush - 100 + (nBonus > 50 ? nBonus : 50), 100)
++                : pCharStatsTxtRecord->nWalkSpeed << 8, gszSkillsBarSourceFile, 1177);
+         }
+     }
+     else
+@@ -876,6 +881,8 @@
+     SKILLS_SetFlags(pSkill, 1);
+     SKILLS_SetParam1(pSkill, nX);
+     SKILLS_SetParam2(pSkill, nY);
++    if (IBLIS_ModColumnInt(IBLIS_ModColumnId("skills", "rushspeed"), nSkillId, 0) > 0)
++        SKILLS_SetParam3(pSkill, 3);   // Iblis Engine (0452): the copies in the trail a rush leaves
+     SKILLS_AttachMoveSkillEndList(pUnit);
+     return 1;
+ }
+@@ -902,6 +909,16 @@
+         SKILLS_SetFlags(pSkill, 0);
+         SOUNDINST_StopSound(UNITSND_FindUnitSfxInRange(pUnit, 0x9E3));
+     }
++    else if ((nFlags & 1) && bPlayer && IBLIS_ModColumnInt(IBLIS_ModColumnId("skills", "rushspeed"), nSkillId, 0) > 0)
++    {
++        // Iblis Engine (0452): a rush runs on, as Charge's client function does
++        if ((pUnit->dwSeqFrame >> 8) >= SKILLS_FindEventFrame(pUnit))
++        {
++            UNITS_SetAnimationFrame(pUnit, 0);
++            pUnit->dwFrameCountPrecise = DATATBLS_GetSeqFrameCount(pUnit) << 8;
++        }
++        pUnit->dwFlags &= ~0x40;
++    }
+     else if (nFlags & 1)
+     {
+         UNITS_SetAnimationFrame(pUnit, 3);
+diff -ruN a/Source/D2Client/UNIT/PlrSkills.cpp b/Source/D2Client/UNIT/PlrSkills.cpp
+--- a/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-23 10:31:07.731775147 -0800
++++ b/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-23 11:21:43.037007287 -0800
+@@ -106,6 +106,9 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++
+ // 0x004D8520
+ void __fastcall PLRSKILLS_SkillSeqDoForward(D2UnitStrc* pUnit, int nArg)
+ {
+@@ -124,6 +127,12 @@
+     switch (pSkillsTxtRecord->wSrvDoFunc)
+     {
+     case 0x4C:
++        if (IBLIS_ModColumnInt(IBLIS_ModColumnId("skills", "rushspeed"), nSkillId, 0) > 0)   // Iblis Engine (0452): a rush leaves Charge's trail
++        {
++            if (SKILLS_GetFlags(pSkill) & 1)
++                SKILLSPAL_DrawMotionTrail(pUnit, nArg, 1);
++            break;
++        }
+         SKILLSBAR_RotateUnitDirection(pUnit, nArg, 1);
+         break;
+     case 0x43:
+@@ -157,6 +166,12 @@
+     switch (pSkillsTxtRecord->wSrvDoFunc)
+     {
+     case 0x4C:
++        if (IBLIS_ModColumnInt(IBLIS_ModColumnId("skills", "rushspeed"), nSkillId, 0) > 0)   // Iblis Engine (0452)
++        {
++            if (SKILLS_GetFlags(pSkill) & 1)
++                SKILLSPAL_DrawMotionTrail(pUnit, nArg, 0);
++            break;
++        }
+         SKILLSBAR_RotateUnitDirection(pUnit, nArg, 0);
+         break;
+     case 0x43:
+diff -ruN a/Source/D2Game/SKILLS/SkillBar.cpp b/Source/D2Game/SKILLS/SkillBar.cpp
+--- a/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-23 10:09:39.005592718 -0800
++++ b/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-23 11:21:43.053007287 -0800
+@@ -1104,6 +1104,24 @@
+ }
+ 
+ 
++// Iblis Engine (engine/patches/0452): a rush, a skill with Whirlwind's functions whose skills.txt `rushspeed` is above 0: a
++// player runs to his point (Charge's sequence, 4, repeats his run) instead of spinning there. The number is a percent of
++// his run speed, his faster run/walk added as Charge adds it. He hits every enemy in reach at each blow, pays the
++// skill's mana again for every second he runs, and stops when he can't.
++int __fastcall SKILLS_GetSequenceEventFrame(D2UnitStrc* pUnit); // 0x005CF8C0
++static int IBLIS_RushSpeed(D2UnitStrc* pUnit, int nSkillId)
++{
++    static const int nColumn = IBLIS_ModColumnId("skills", "rushspeed");
++    return pUnit && pUnit->dwUnitType == UNIT_PLAYER ? IBLIS_ModColumnInt(nColumn, nSkillId, 0) : 0;
++}
++
++static int IBLIS_RushVelocity(D2UnitStrc* pUnit, int nRush)
++{
++    D2CharStatsTxt* pRecord = INV_GetCharStatsTxtRecord(pUnit->dwClassId);
++    const int nBonus = STATLIST_UnitGetStatValue(pUnit, 67 /* velocitypercent */, 0);
++    return DATATBLS_ApplyRatio(pRecord ? pRecord->nRunSpeed << 8 : 256, nRush - 100 + (nBonus > 50 ? nBonus : 50), 100);
++}
++
+ // 0x005D8F50
+ int __fastcall SKILLS_SrvSt38_Whirlwind(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -1168,7 +1186,8 @@
+             return 0;
+         }
+ 
+-        PATH_SetVelocity(pPath, SKILLS_GetBaseWalkVelocity(pUnit), ".\\SKILLS\\SkillBar.cpp", 985);
++        const int nRush = IBLIS_RushSpeed(pUnit, nSkillId);   // Iblis Engine (0452)
++        PATH_SetVelocity(pPath, nRush > 0 ? IBLIS_RushVelocity(pUnit, nRush) : SKILLS_GetBaseWalkVelocity(pUnit), ".\\SKILLS\\SkillBar.cpp", 985);
+         PATH_SetMoveTestCollisionMask(pPath, 0x401);
+ 
+         D2PathPointStrc* ppPathPoints;
+@@ -1417,6 +1436,11 @@
+     if ((nSkillFlags & 3) == 3)
+     {
+         SKILLS_RemoveWhirlwindStats(pGame, pUnit, pSkill, nSkillId, nX, nY);
++        if (IBLIS_RushSpeed(pUnit, nSkillId) > 0)   // Iblis Engine (0452): there, without the swing Charge ends with
++        {
++            D2GAME_EVENTS_Delete(pGame, pUnit, 1, 0);
++            EVENT_SetEvent(pGame, pUnit, 1, pGame->dwGameFrame + 1, 0, 0);
++        }
+         return 1;
+     }
+ 
+@@ -1425,7 +1449,39 @@
+         return 0;
+     }
+ 
+-    if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)
++    const int nRush = IBLIS_RushSpeed(pUnit, nSkillId);   // Iblis Engine (0452): the run starts over as Charge's does
++    if (nRush > 0)
++    {
++        // the frame his next second of mana is due, above the flags' own bits
++        const int nDue = (int)((unsigned int)nSkillFlags >> 16);
++        const int nNow = pGame->dwGameFrame & 0xFFFF;
++        if (!nDue)
++        {
++            SKILLS_SetFlags(pSkill, (nSkillFlags & 0xFFFF) | (((nNow + 25) & 0xFFFF) | 1) << 16);
++        }
++        else if (((nNow - nDue) & 0xFFFF) < 0x8000)
++        {
++            if (!SKILLS_ConsumeSkillMana(pGame, pUnit, nSkillId, nSkillLevel))
++            {
++                SKILLS_RemoveWhirlwindStats(pGame, pUnit, pSkill, nSkillId, nX, nY);
++                STATES_ToggleState(pUnit, STATE_SKILL_MOVE, 0);
++                D2GAME_EVENTS_Delete(pGame, pUnit, 1, 0);
++                EVENT_SetEvent(pGame, pUnit, 1, pGame->dwGameFrame + 1, 0, 0);
++                return 1;
++            }
++            SKILLS_SetFlags(pSkill, (nSkillFlags & 0xFFFF) | (((nDue + 25) & 0xFFFF) | 1) << 16);
++        }
++
++        const int nRunFrames = SKILLS_GetSequenceEventFrame(pUnit);
++        if (pGame->dwGameFrame - (pUnit->nSeqCurrentFramePrecise >> 8) >= nRunFrames)
++        {
++            D2GAME_SKILLS_RewindSkillEx(pGame, pUnit, 0);
++        }
++        D2GAME_EVENTS_Delete(pGame, pUnit, 0, 0);
++        EVENT_SetEvent(pGame, pUnit, 0, pGame->dwGameFrame + 1, 1, 0);
++        pUnit->dwFlags &= ~0x40;
++    }
++    else if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)
+     {
+         D2GAME_SKILLS_RewindSkillEx(pGame, pUnit, 3);
+     }
+@@ -1436,6 +1492,13 @@
+     }
+ 
+     int nCount = SKILLS_GetWhirlwindHitCount(pGame, pSkill, pUnit);
++    int nIblisFirst = -1;
++    if (nRush > 0 && nCount > 0)   // Iblis Engine (0452): everything in reach, at least three times a second
++    {
++        nCount = 32;
++        if (SKILLS_GetParam4(pSkill) > (int)pGame->dwGameFrame + 8)
++            SKILLS_SetParam4(pSkill, pGame->dwGameFrame + 8);
++    }
+     for (int i = 0; i < nCount; ++i)
+     {
+         const int nParam3 = SKILLS_GetParam3(pSkill);
+@@ -1448,6 +1511,13 @@
+         else
+         {
+             SKILLS_SetParam3(pSkill, !pTarget ? -1 : pTarget->dwUnitId);
++            if (nRush > 0)   // Iblis Engine (0452): once round
++            {
++                if ((int)pTarget->dwUnitId == nIblisFirst)
++                    break;
++                if (nIblisFirst < 0)
++                    nIblisFirst = pTarget->dwUnitId;
++            }
+ 
+             D2DamageStrc damage;
+             memset(&damage, 0, sizeof(damage));

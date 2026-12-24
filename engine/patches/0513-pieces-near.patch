@@ -1,0 +1,137 @@
+diff -ruN a/Source/D2Common/DRLG/Preset.cpp b/Source/D2Common/DRLG/Preset.cpp
+--- a/Source/D2Common/DRLG/Preset.cpp	2026-12-23 15:24:42.600553226 -0800
++++ b/Source/D2Common/DRLG/Preset.cpp	2026-12-23 15:24:41.134905192 -0800
+@@ -1065,11 +1065,30 @@
+ static void IBLIS_TakeInsetLava(D2DrlgRoomStrc* pDrlgRoom, int nFloorLayers)
+ {
+     const IblisInset* pInset = IBLIS_InsetOf(pDrlgRoom->ptDrlgLevel->eLevelId, 1);
+-    if (!pInset || !pInset->bNoLava)
++    if (!pInset)
+         return;
+ 
+     const int nTileX = pDrlgRoom->pDrlgCoord.nPosX - pDrlgRoom->ptDrlgLevel->nPosX;
+     const int nTileY = pDrlgRoom->pDrlgCoord.nPosY - pDrlgRoom->ptDrlgLevel->nPosY;
++    for (int i = 0; i < pInset->nFloors; ++i)   // 0513: the uppermost floor there is
++    {
++        const int nX = pInset->pnFloors[4 * i] - nTileX;
++        const int nY = pInset->pnFloors[4 * i + 1] - nTileY;
++        if (nX < 0 || nY < 0 || nX > pDrlgRoom->pDrlgCoord.nWidth || nY > pDrlgRoom->pDrlgCoord.nHeight)
++            continue;
++        for (int nLayer = nFloorLayers - 1; nLayer >= 0; --nLayer)
++        {
++            const unsigned int nTile = DRLGGRID_GetGridEntry(&pDrlgRoom->pMaze->pFloorGrid[nLayer], nX, nY);
++            if (!(nTile & 2))
++                continue;
++            DRLGGRID_AlterGridFlag(&pDrlgRoom->pMaze->pFloorGrid[nLayer], nX, nY,
++                                   (nTile & ~0x83F0FF00) | pInset->pnFloors[4 * i + 2] << 20 | pInset->pnFloors[4 * i + 3] << 8, 3);
++            break;
++        }
++    }
++    if (!pInset->bNoLava)
++        return;
++
+     for (int i = 0; i < nFloorLayers; ++i)
+         for (int nY = 0; nY <= pDrlgRoom->pDrlgCoord.nHeight; ++nY)
+             for (int nX = 0; nX <= pDrlgRoom->pDrlgCoord.nWidth; ++nX)
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-23 15:24:42.597776024 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-23 15:24:41.134428180 -0800
+@@ -1409,8 +1409,8 @@
+ void __fastcall GAME_ActivateRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom); // 0x0052D0F0
+ unsigned char __stdcall UNITS_GetObjectPortalFlags(D2UnitStrc* pUnit); // 0x006222C0
+ void __stdcall UNITS_SetObjectPortalFlags(D2UnitStrc* pUnit, unsigned char nPortalFlag); // 0x00622300
+-extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnX, int* pnY);   // Iblis Engine (0509)
+-extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nX, int nY, int* pnX, int* pnY);   // Unknown_0054DAC0.cpp
++extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnNear, int* pnX, int* pnY);   // Iblis Engine (0509)
++extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nNear, int nX, int nY, int* pnX, int* pnY);   // Unknown_0054DAC0.cpp
+ static void CLIENTS_OpenModWaysIn(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nLevelId)
+ {
+     if (!IBLIS_ModWayIn(nLevelId, 0))
+@@ -1460,10 +1460,11 @@
+         }
+         // Iblis Engine (0509): or in one of the map pieces its "wayInPieces" names, wherever this game's map has it
+         const int* pnPieces;
+-        const int nPieces = IBLIS_ModWayInPieces(nPlace, &pnPieces, &nSpotX, &nSpotY);
++        int nNear = 0;
++        const int nPieces = IBLIS_ModWayInPieces(nPlace, &pnPieces, &nNear, &nSpotX, &nSpotY);
+         if (nPieces)
+         {
+-            if (D2ActiveRoomStrc* pActive = IBLIS_PieceSpot(pGame, pFromLevel, pnPieces, nPieces, nSpotX, nSpotY, &nAtX, &nAtY))
++            if (D2ActiveRoomStrc* pActive = IBLIS_PieceSpot(pGame, pFromLevel, pnPieces, nPieces, nNear, nSpotX, nSpotY, &nAtX, &nAtY))
+                 pRoom = pActive;
+         }
+         if (DRLG_GetActNoFromLevelId(nPlace) != DRLG_GetActNoFromLevelId(nLevelId))
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-23 15:24:42.592694109 -0800
++++ b/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-23 15:24:41.132928139 -0800
+@@ -970,6 +970,7 @@
+     int nGuards, nPacks;
+     const char* szState;   // 0509: a state its monster has
+     int bFarthest;         // 0509: the piece farthest from the level's middle, not the nth
++    int nNear;             // 0513: the piece nearest the level's first of this lvlprest.txt Def, or 0
+ };
+ unsigned short __stdcall COLLISION_CheckMask(D2ActiveRoomStrc* pRoom, int nX, int nY, unsigned short nMask); // 0x0064CB30
+ extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut);
+@@ -982,9 +983,10 @@
+ // every machine for a seed); a number past the last starts again from the first. 0 when the level has none.
+ static D2DrlgMapStrc* D2GAME_FixturePiece(D2DrlgLevelStrc* pLevel, const IblisFixtureSide* pFixture)
+ {
+-    D2DrlgMapStrc* apPieces[32];
++    enum { MAX_PIECES = 128 };   // 0513: 32 before; a mod's larger level may have more
++    D2DrlgMapStrc* apPieces[MAX_PIECES];
+     int nPieces = 0;
+-    for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom && nPieces < 32; pRoom = pRoom->pDrlgRoomNext)
++    for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom && nPieces < MAX_PIECES; pRoom = pRoom->pDrlgRoomNext)
+     {
+         if (pRoom->nType != 2 || !pRoom->pMaze || !pRoom->pMaze->pMap)
+             continue;
+@@ -996,6 +998,25 @@
+         if (bNamed && !bKnown)
+             apPieces[nPieces++] = pRoom->pMaze->pMap;
+     }
++    if (nPieces && pFixture->nNear)   // 0513
++    {
++        const D2DrlgMapStrc* pNear = 0;
++        for (D2DrlgRoomStrc* pRoom = pLevel->ptRoomFirst; pRoom && !pNear; pRoom = pRoom->pDrlgRoomNext)
++            if (pRoom->nType == 2 && pRoom->pMaze && pRoom->pMaze->nLevelPrest == pFixture->nNear)
++                pNear = pRoom->pMaze->pMap;
++        int nBest = 0, nLeast = 0x7FFFFFFF;
++        for (int i = 0; pNear && i < nPieces; ++i)
++        {
++            const int nDx = 2 * (apPieces[i]->tCoords.nPosX - pNear->tCoords.nPosX) + apPieces[i]->tCoords.nWidth - pNear->tCoords.nWidth;
++            const int nDy = 2 * (apPieces[i]->tCoords.nPosY - pNear->tCoords.nPosY) + apPieces[i]->tCoords.nHeight - pNear->tCoords.nHeight;
++            if (nDx * nDx + nDy * nDy < nLeast)
++            {
++                nLeast = nDx * nDx + nDy * nDy;
++                nBest = i;
++            }
++        }
++        return apPieces[nBest];
++    }
+     if (nPieces && pFixture->bFarthest)   // 0509
+     {
+         const D2DrlgRoomStrc* pEnd = IBLIS_LevelEndRoom(pLevel);
+@@ -1073,9 +1094,10 @@
+ // Iblis Engine (engine/patches/0509): the open spot nearest (nX, nY) sub-tiles into the first of these map pieces the level has
+ // (-1: its middle), its room brought into play: that room, or 0
+ D2ActiveRoomStrc* __stdcall DUNGEON_StreamRoomAtCoords(D2DrlgActStrc* pAct, int nX, int nY);
+-extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nX, int nY, int* pnX, int* pnY)
++extern "C" D2ActiveRoomStrc* IBLIS_PieceSpot(D2GameStrc* pGame, D2DrlgLevelStrc* pLevel, const int* pnPieces, int nPieces, int nNear, int nX, int nY, int* pnX, int* pnY)
+ {
+     IblisFixtureSide tFixture = {};
++    tFixture.nNear = nNear;
+     tFixture.pnPieces = pnPieces;
+     tFixture.nPieces = nPieces;
+     const D2DrlgMapStrc* pPiece = pLevel ? D2GAME_FixturePiece(pLevel, &tFixture) : 0;
+diff -ruN a/Source/Include/IblisInset.h b/Source/Include/IblisInset.h
+--- a/Source/Include/IblisInset.h	2026-12-23 15:24:42.601366105 -0800
++++ b/Source/Include/IblisInset.h	2026-12-23 15:24:41.134563896 -0800
+@@ -19,6 +19,8 @@
+     int nEarth;
+     const int* pnWalls;           // x, y (tiles), orientation, style, sequence each: wall tiles put over the seam
+     int nWalls;
++    const int* pnFloors;          // x, y (tiles), style, sequence each: floor tiles changed for others of the inner level's sets (0513)
++    int nFloors;
+     unsigned int dwOuterSets, dwInnerSets;   // the tile sets those need, as lvlprest.txt's Dt1Mask has them
+ };
+ 

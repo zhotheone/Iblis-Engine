@@ -1,0 +1,29 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 01:30:10.841809898 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 01:52:48.119417721 -0800
+@@ -957,6 +957,9 @@
+ 
+ struct D2StaticPathStrc;
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++extern D2UnitStrc* gpIblisChargeHitUnit;   // UNIT/SUnitDmg.cpp (0240)
+ // 0x005DBC60
+ int __fastcall SKILLS_SrvDo013_Fend_Zeal_Fury(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -986,7 +989,15 @@
+ 
+     D2DamageStrc damage;
+     memset(&damage, 0, sizeof(damage));
++    // Iblis Engine (engine/patches/0450): skills.txt `lasthitlands` 1: the last of the skill's blows lands without a
++    // to-hit roll and can't be blocked or dodged, as an `alwayshit` skill's every blow does (0220, 0240)
++    static const int nIblisLastHit = IBLIS_ModColumnId("skills", "lasthitlands");
++    const int bIblisLastHit = SKILLS_GetParam1(pSkill) == 1 && IBLIS_ModColumnInt(nIblisLastHit, nSkillId, 0) == 1;
++    if (bIblisLastHit)
++        gpIblisChargeHitUnit = pUnit;
+     damage.wResultFlags = SUNITDMG_GetResultFlags(pGame, pUnit, pTarget, SKILLS_GetToHitFactor(pUnit, nSkillId, nSkillLevel), 0);
++    if (bIblisLastHit)
++        gpIblisChargeHitUnit = 0;
+     if (damage.wResultFlags & 1)
+     {
+         damage.dwEnDmgPct = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwCalc[1], nSkillId, nSkillLevel);

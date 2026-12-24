@@ -1,4 +1,4 @@
-// Text and the cursor at the screen's resolution (docs/ENGINE_EFFECTS.md; engine/patches/0446).
+// Text and the cursor at the screen's resolution (docs/ENGINE_EFFECTS.md; engine/patches/0646).
 //
 // The game draws its text into its 8-bit frame, which is then enlarged to the screen. With "HD text" on, each letter
 // drawn is noted with what was under it (D2Gdi's gdiCore.cpp). When the frame is shown, a letter whose pixels are all

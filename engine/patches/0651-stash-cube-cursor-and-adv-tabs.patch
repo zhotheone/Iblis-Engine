@@ -12,7 +12,7 @@
      return INV_IsInNpcPanelRectInline(nX, nY);
  }
  
-+// Iblis Engine (0451): at high resolution, the world strip between the left Stash/Cube panel and the right
++// Iblis Engine (0651): at high resolution, the world strip between the left Stash/Cube panel and the right
 +// Inventory panel (and above/below the panel rows) is open game world. With Cube open, let world clicks pass
 +// through freely; with Stash open (ISBUSY), only allow dropping a cursor item or picking up a hovered ground item
 +// so clicking empty ground cannot walk away from the stash.
@@ -56,8 +56,8 @@
  static D2CelFileStrc* gapIblisAdvItemCel[IBLIS_ADV_MAX_SLOTS];
  static unsigned short gaIblisAdvCount[IBLIS_ADV_MAX_SLOTS];
  static int gbIblisAdvCube;                       // 0211: the player has the cube (event 0x5A type 113)
-+static int gbIblisAdvSyncing;                    // 0451: suppress deposit sounds while syncing tab counts
-+static D2CelFileStrc* gpIblisAdvBoxCel;          // 0451: the Horadric Cube's picture, where the cube isn't there
++static int gbIblisAdvSyncing;                    // 0651: suppress deposit sounds while syncing tab counts
++static D2CelFileStrc* gpIblisAdvBoxCel;          // 0651: the Horadric Cube's picture, where the cube isn't there
  static D2CelFileStrc* gpIblisAdvConvertCel;      // 0211: D2R's miniconvert, the Transmute button
  static int gbIblisAdvConvertDown;
  static D2InventoryGridInfoStrc gtIblisAdvCubeGrid;   // 0211: the cube's grid where these tabs show it
@@ -65,7 +65,7 @@
      return INV_IblisAdvTabs() && gnIblisStashTab > nPages ? gnIblisStashTab - nPages - 1 : -1;
  }
  
-+// (0451) whether an item has a slot on the gem, material or rune tabs
++// (0651) whether an item has a slot on the gem, material or rune tabs
 +static int INV_IblisHasAdvSlot(D2UnitStrc* pItem)
 +{
 +    if (!INV_IblisAdvTabs())
@@ -240,7 +240,7 @@
      const int nOldFont = D2Win_10127_SetFont(6);
 +    if (gbIblisPlainStash && !gbIblisAdvCube && IBLIS_ModAdvStashCube(&nCubeX, &nCubeY))
 +    {
-+        // 0451: no cube: its picture faded where its grid would be, and what brings it
++        // 0651: no cube: its picture faded where its grid would be, and what brings it
 +        const int nMiddle = gnPanelOffsetX + nCubeX + 43;
 +        if (gpIblisAdvBoxCel)
 +        {
@@ -281,7 +281,7 @@
 -                wszText[n] = wszName[n];
 +            if (gaIblisAdvCount[nOver])
 +            {
-+                // 0451: the framed text's lines go upwards, so the last line comes first
++                // 0651: the framed text's lines go upwards, so the last line comes first
 +                INV_IblisString("StashSlotHint", gbIblisAdvCube ? L"Click: take one, Shift: all, Ctrl+Shift: to the cube" : L"Click: take one, Shift-click: take all", wszText, 64);
 +                while (wszText[n].wChar)
 +                    ++n;
@@ -333,7 +333,7 @@
          pContext->pCelFile = gbIblisPlainStash ? GAME_GetBuySellButtonCells() : gpIblisStashNavCel;
          if (pContext->pCelFile)
          {
-+            // (0451) an arrow with no page beyond it is faded
++            // (0651) an arrow with no page beyond it is faded
              pContext->nFrame = 12;
 -            TEXTURE_CelDraw(pContext, gnPanelOffsetX + 15, nNavY + 32, -1, 5, 0);
 +            TEXTURE_CelDraw(pContext, gnPanelOffsetX + 15, nNavY + 32, -1, INV_IblisSharedTab() > 1 ? 5 : 0, 0);
@@ -376,7 +376,7 @@
          }
          else if (GAME_IsExpansion())
          {
-+            // Iblis Engine (0451): the shared pages' limit is too long for its box in the usual font
++            // Iblis Engine (0651): the shared pages' limit is too long for its box in the usual font
 +            const int bSmall = INV_IblisSharedTab() && D2Win_10121_GetTextWidth(wszGold) > 164;
 +            const int nGoldFont = bSmall ? D2Win_10127_SetFont(6) : 0;
              D2Win_10117_DrawText(wszGold, gnPanelOffsetX + 0x4E, gnScreenHeight + gnPanelOffsetY - 0x19F, 0, 0);
@@ -389,7 +389,7 @@
          if (pHit)
          {
              const int bIsPlayer = pUnit == CUNIT_GetPlayerUnit();
-+            // Iblis Engine (0451): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open, moves an item
++            // Iblis Engine (0651): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open, moves an item
 +            // into the cube, or from the cube to the backpack (IBLIS_STASH_CUBE_MOVE)
 +            const int bStashOpen = gnInvPanelMode == 12 || gnInvPanelMode == 13;
 +            if (bIsPlayer && nPage != 1 && nPage != 2 && (nFlags & 8) && INV_IblisSharedPages()
@@ -403,7 +403,7 @@
 +                }
 +                return 1;
 +            }
-+            // (0451) on the other tabs too: Ctrl-click puts a backpack item in its gem, material or rune slot, Shift-click
++            // (0651) on the other tabs too: Ctrl-click puts a backpack item in its gem, material or rune slot, Shift-click
 +            // all like it on the page
 +            if (bIsPlayer && bStashOpen && INV_IblisAdvTab() < 0 && INV_IblisHasAdvSlot(pHit)
 +                && (((nFlags & 8) && nPage == 0) || ((nFlags & 4) && (nPage == 0 || nPage == 4))))
@@ -424,7 +424,7 @@
 +            if (bIsPlayer && (nPage == 0 || nPage == 4 || nPage == 5) && (nFlags & 8) && (gnInvPanelMode == 12 || gnInvPanelMode == 13)
 +                && INV_IblisSharedPages() && INV_IblisAdvTab() < 0)
 +            {
-+                // Iblis Engine (0451): Ctrl-click moves it between the backpack and the page shown (IBLIS_STASH_QUICK_MOVE)
++                // Iblis Engine (0651): Ctrl-click moves it between the backpack and the page shown (IBLIS_STASH_QUICK_MOVE)
 +                if (!ITEM_IsItemActionBlocked(pHit) && INV_CheckTradeClickDelay())
 +                {
 +                    MSG_SendShorts(0x4F, 0x68, (short)(pHit->dwUnitId >> 16), (short)pHit->dwUnitId);
@@ -469,7 +469,7 @@
      if (INV_IsInStashRect(nX, nY))
      {
 -        INV_HandlePanelClick(pMsg);
-+        // Iblis Engine (0451): never let regular grid placement run on the Gems/Materials/Runes tabs.
++        // Iblis Engine (0651): never let regular grid placement run on the Gems/Materials/Runes tabs.
 +        if (INV_IblisAdvTab() >= 0)
 +        {
 +            D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
@@ -506,7 +506,7 @@
      }
 +    if (gaUIVarStates[0x19] || gaUIVarStates[0x1A])
 +    {
-+        // Iblis Engine (0451): at high resolution, allow world hover in the open strip between Stash/Cube and Inventory.
++        // Iblis Engine (0651): at high resolution, allow world hover in the open strip between Stash/Cube and Inventory.
 +        if (!IBLIS_IsHighResolution())
 +        {
 +            return 0;
@@ -541,7 +541,7 @@
          }
      }
 -    if (gaUIVarStates[13] && UI_GetPanelSlideMode() != 3)
-+    // Iblis Engine (0451): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
++    // Iblis Engine (0651): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
 +    if (gaUIVarStates[13] && (UI_GetPanelSlideMode() != 3 || IBLIS_IsHighResolution()))
      {
          SHOWITEMS_DrawUnitNames();
@@ -562,7 +562,7 @@
          {
 -            INVENTORY_SetCursorItem(hInventory, NULL);
 -            CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(hInventory));
-+            // Iblis Engine (0451): clear the cursor when placing the cursor item itself (or when
++            // Iblis Engine (0651): clear the cursor when placing the cursor item itself (or when
 +            // hInventory->pCursorItem was already cleared by CUNIT_RemoveClientSideUnit so the visual
 +            // cursor still needs to be synced), while preserving a *different* item held on the cursor
 +            // during stash tab switches.
@@ -580,7 +580,7 @@
              else
              {
 -                CURSOR_SetCursorItemState(0);
-+                // Iblis Engine (0451): preserve a different item held on the cursor when removing
++                // Iblis Engine (0651): preserve a different item held on the cursor when removing
 +                // stash grid items during a stash tab switch.
 +                CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(pInventory));
              }
@@ -592,7 +592,7 @@
          }
 +        else if (CURSOR_GetCursorItem() == pItem)
 +        {
-+            // Iblis Engine (0451): the filler came off the cursor; ITEM_PlaceItemAt no longer clears it for its parent.
++            // Iblis Engine (0651): the filler came off the cursor; ITEM_PlaceItemAt no longer clears it for its parent.
 +            CURSOR_SetCursorItemState(INVENTORY_GetCursorItem(CUNIT_GetPlayerUnit()->pInventory));
 +        }
  
@@ -604,7 +604,7 @@
      pCmd->pSkill = UNITS_GetLeftSkill(pCmd->pPlayer);
      if (CUNIT_CanUseSkill(pCmd->pPlayer, pCmd->pSkill))
      {
-+        // Iblis Engine (0451): while Stash is open (ISBUSY), block walking/casting on empty ground;
++        // Iblis Engine (0651): while Stash is open (ISBUSY), block walking/casting on empty ground;
 +        // only allow clicking a ground item to pick it up (cursor item drops run below when CanUseSkill is 0).
 +        if (GAME_GetUIVarState(0x19) && (!pCmd->pTarget || pCmd->pTarget->dwUnitType != 4))
 +            return 1;
@@ -645,7 +645,7 @@
  }
  
 -// Preserve both ends of the shop tab when fitting five across the stash.
-+// Preserve both ends of the shop tab when fitting five across the stash. Its lowest 7 rows are left out (0451): the
++// Preserve both ends of the shop tab when fitting five across the stash. Its lowest 7 rows are left out (0651): the
 +// stash's gold box starts there.
  D2CelFileStrc* IBLIS_StashTabPart(int nPart)
  {
@@ -663,7 +663,7 @@
  extern "C" int IBLIS_TakeDropTarget(void* pGame, unsigned int nUnitId, int* pnX, int* pnY);   // Iblis Engine: PLAYER/PlrTrade.cpp (0339)
  extern "C" void IBLIS_ModQuestSetTarget(int nX, int nY);   // Iblis Engine: engine/platform/Mods.cpp (0339)
  extern "C" int IBLIS_ModHasQuestEvents();   // Iblis Engine: engine/platform/Mods.cpp (0117)
-+// Iblis Engine (0451): allow picking up ground items while Horadric Cube (UNIT_ITEM) or Stash (OBJECT_STASH) is open.
++// Iblis Engine (0651): allow picking up ground items while Horadric Cube (UNIT_ITEM) or Stash (OBJECT_STASH) is open.
 +static int ITEMMODE_IblisIsBusyBlockingPickup(D2GameStrc* pGame, D2UnitStrc* pUnit)
 +{
 +    if (!PLAYER_IsBusy(pUnit))
@@ -709,8 +709,8 @@
          return nTo1;
      return nTo0 + (int)((long long)(nTo1 - nTo0) * (nValue - nMin) / (nMax - nMin));
  }
-+extern "C" int gnIblisGiveQuantity = 0;   // how many a stackable item given below holds, 0 for what it is made with (0451)
-+extern "C" int gnIblisGivePage = 0;   // (0451) 3: the item given goes in the cube
++extern "C" int gnIblisGiveQuantity = 0;   // how many a stackable item given below holds, 0 for what it is made with (0651)
++extern "C" int gnIblisGivePage = 0;   // (0651) 3: the item given goes in the cube
  extern "C" int IBLIS_GiveItemFlat(D2GameStrc* pGame, D2UnitStrc* pPlayer, const char* szItem, int nItemLevel, int nQuality,
      const char* szPrefix, const int* aPrefixRoll, const char* szSuffix, const int* aSuffixRoll, int bIdentified,
      const char* szChargedSkill, int nChargedLevel, int nCharges, int nMaxCharges)
@@ -766,7 +766,7 @@
      }
      fclose(pFile);
 +    if (bDamaged)
-+        IBLIS_ModKeepDamaged(szFile);   // the next save writes only what could be read (0451)
++        IBLIS_ModKeepDamaged(szFile);   // the next save writes only what could be read (0651)
      return pStash;
  }
  
@@ -796,12 +796,12 @@
 +        nOut += aHeader[4];
      }
 -    fclose(pFile);
-+    // (0451) written whole beside the old file, then put in its place: a crash or a full disk keeps the old one
++    // (0651) written whole beside the old file, then put in its place: a crash or a full disk keeps the old one
 +    if (!IBLIS_ModWriteStash(szFile, aOut, nOut))
 +        LOGMANAGER_WriteLogLine(gszSaveOpenError, szFile);
 +}
 +
-+// Iblis Engine (0451): an item picked up from the stash onto the cursor still keeps ITEMS_GetInvPage == INVPAGE_STASH
++// Iblis Engine (0651): an item picked up from the stash onto the cursor still keeps ITEMS_GetInvPage == INVPAGE_STASH
 +// while dwAnimMode == IMODE_ONCURSOR. Only stored (non-cursor) items belong to the stash grid page.
 +static int IBLIS_StashIsGridItem(D2InventoryStrc* pInventory, D2UnitStrc* pItem)
 +{
@@ -833,7 +833,7 @@
  static void IBLIS_StashFillGrid(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned char* pPage, int nSize)
  {
      D2UnitStrc* pCursor = INVENTORY_GetCursorItem(pPlayer->pInventory);
-+    // Iblis Engine (0451): temporarily clear cursor while PLRSAVE_ReadItems places the new page's items, then restore it.
++    // Iblis Engine (0651): temporarily clear cursor while PLRSAVE_ReadItems places the new page's items, then restore it.
 +    INVENTORY_SetCursorItem(pPlayer->pInventory, 0);
      int nRead = 0;
      PLRSAVE_ReadItems(pGame, pPlayer, pPage, 0x60, nSize, 0, &nRead);
@@ -869,7 +869,7 @@
  extern "C" int IBLIS_GiveItemFlat(D2GameStrc* pGame, D2UnitStrc* pPlayer, const char* szItem, int nItemLevel, int nQuality,
      const char* szPrefix, const int* aPrefixRoll, const char* szSuffix, const int* aSuffixRoll, int bIdentified,
      const char* szChargedSkill, int nChargedLevel, int nCharges, int nMaxCharges);   // ITEMS/Items.cpp (0181)
-+extern "C" int gnIblisGiveQuantity;   // ITEMS/Items.cpp (0451)
++extern "C" int gnIblisGiveQuantity;   // ITEMS/Items.cpp (0651)
 +extern "C" int gnIblisGivePage;
 +unsigned int __stdcall ITEMS_CheckIfStackable(D2UnitStrc* pItem);
 +D2ItemsTxt* __stdcall DATATBLS_GetItemRecordFromItemCode(unsigned int dwCode, int* pItemId);
@@ -882,7 +882,7 @@
  {
      int bLoaded;
      unsigned short aCount[IBLIS_ADV_MAX_SLOTS];
-+    int nOther;                                      // the file's entries no slot has (another mod's), kept in it (0451)
++    int nOther;                                      // the file's entries no slot has (another mod's), kept in it (0651)
 +    unsigned int aOther[IBLIS_ADV_MAX_SLOTS][2];
  };
  static IblisAdvStash gaIblisAdvStash[2];   // softcore, hardcore
@@ -988,7 +988,7 @@
  }
  
 -// Mode 0 takes the cursor, 1 the clicked backpack item, 2 all matching backpack items.
-+// (0451) A stack (Skeleton Keys) counts each of its items: puts in what the slot has room for, and leaves the rest of
++// (0651) A stack (Skeleton Keys) counts each of its items: puts in what the slot has room for, and leaves the rest of
 +// the stack where it is. 1 when the whole stack went in, and the caller takes the item away.
 +static int IBLIS_AdvPutIn(D2UnitStrc* pPlayer, D2UnitStrc* pItem, unsigned short* pCount, int nLimit)
 +{
@@ -1109,7 +1109,7 @@
      int nTab, aRect[4];
      if (!IBLIS_ModAdvStashSlot(nSlot, szCode, &nTab, aRect) || nTab != pEntry->nTab - IBLIS_StashPages(pGame) - 1)
          return 0;
-+    // (0451) "all" takes a stackable item out in full stacks
++    // (0651) "all" takes a stackable item out in full stacks
 +    int nItemId;
 +    const D2ItemsTxt* pTxt = DATATBLS_GetItemRecordFromItemCode(IBLIS_AdvSlotCode(nSlot), &nItemId);
 +    const int nStack = (nRequest & 0x10000) && pTxt && pTxt->nStackable && pTxt->dwMaxStack > 1 ? (int)pTxt->dwMaxStack : 1;
@@ -1135,9 +1135,9 @@
      IBLIS_SendStashEvent(pPlayer, 113, IBLIS_StashAdvCube(pGame, pPlayer) ? 1 : 0);
  }
 +
-+// Iblis Engine (0451): Ctrl-click with the stash open on its personal or a shared page, as in D2R: the item clicked goes
++// Iblis Engine (0651): Ctrl-click with the stash open on its personal or a shared page, as in D2R: the item clicked goes
 +// from the backpack to the page shown, or from the page to the backpack, where it fits.
-+extern "C" int IBLIS_BagPage(D2UnitStrc* pUnit, D2UnitStrc* pItem);   // ITEMS/ItemMode.cpp (0448)
++extern "C" int IBLIS_BagPage(D2UnitStrc* pUnit, D2UnitStrc* pItem);   // ITEMS/ItemMode.cpp (0648)
 +int __fastcall ITEMMODE_RemoveStoredItem(D2GameStrc* ptGame, D2UnitStrc* pUnit, int nItemGUID, int* pItemStatus, int nUpdateMode, int bSetQuantityFlag, D2InventoryStrc* pInventoryArg, int bAllowOccupiedCursor); // 0x00560420
 +
 +static D2UnitStrc* IBLIS_StashStoredItem(D2UnitStrc* pPlayer, unsigned int nId)
@@ -1181,7 +1181,7 @@
 +    IBLIS_StashMoveTo(pGame, pPlayer, pItem, nTo);
 +}
 +
-+// Iblis Engine (0451): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open: from the backpack or the
++// Iblis Engine (0651): Ctrl+Shift-click with the stash open, or Ctrl-click with the cube open: from the backpack or the
 +// stash page shown into the Horadric Cube, or from the cube to the backpack.
 +extern "C" void IBLIS_StashCubeMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId, int bCubeOpen)
 +{
@@ -1206,10 +1206,10 @@
  #define IBLIS_STASH_ADV_STACK 0x67
  #define IBLIS_STASH_ADV_WITHDRAW 0x63   // Iblis Engine: one of a slot's items out, nGold the slot (0210)
  #define IBLIS_STASH_ADV_TRANSMUTE 0x64  // Iblis Engine: the cube's Transmute on an advanced tab (0211)
-+#define IBLIS_STASH_QUICK_MOVE 0x68     // Iblis Engine: Ctrl-click, nGold the item (0451)
-+#define IBLIS_STASH_CUBE_MOVE 0x69     // Iblis Engine: into or out of the cube, nGold the item (0451)
-+extern "C" void IBLIS_StashCubeMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId, int bCubeOpen);   // PLAYER/PlrSave.cpp (0451)
-+extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId);   // PLAYER/PlrSave.cpp (0451)
++#define IBLIS_STASH_QUICK_MOVE 0x68     // Iblis Engine: Ctrl-click, nGold the item (0651)
++#define IBLIS_STASH_CUBE_MOVE 0x69     // Iblis Engine: into or out of the cube, nGold the item (0651)
++extern "C" void IBLIS_StashCubeMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId, int bCubeOpen);   // PLAYER/PlrSave.cpp (0651)
++extern "C" void IBLIS_StashQuickMove(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nId);   // PLAYER/PlrSave.cpp (0651)
  extern "C" int IBLIS_StashAdvCube(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // PLAYER/PlrSave.cpp (0211)
  extern "C" int IBLIS_StashSelectTab(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nTab);   // PLAYER/PlrSave.cpp
  extern "C" int IBLIS_StashAdvDeposit(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nMode, unsigned int nId);   // PLAYER/PlrSave.cpp (0210)

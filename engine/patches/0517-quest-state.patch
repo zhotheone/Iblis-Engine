@@ -1,0 +1,36 @@
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-23 17:32:49.042413345 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-23 17:16:24.470106776 -0800
+@@ -929,6 +929,8 @@
+     int (*pfnLeave)(void* pGame, int nLevelId, const char* szMonster, int nSound, int nFrames);
+     // since 0511: a mod's quest on the event's player's quest log (Diablo II's own)
+     int (*pfnPanel)(void* pGame, void* pPlayer, int nQuest, int nState, int nText, int nLast, int nLastSound, int bTell);
++    // since 0517: a state of one of Diablo II's own quests, for the event's player
++    int (*pfnState)(void* pGame, void* pPlayer, int nQuest, int nState);
+ };
+ extern "C" int IBLIS_QuestMissileAt(void* pG, void* pO, const char* szMissile, int nX, int nY);   // SKILLS/Skills.cpp (0346)
+ extern "C" void IBLIS_ModQuestSetSide(const void* pSide);
+@@ -1200,6 +1202,14 @@
+     IBLIS_SendEventWithText((D2UnitStrc*)pP, 118, (unsigned int)nText | ((unsigned int)nLast << 16), aBytes, 5);
+     return 1;
+ }
++// Iblis Engine: a state of one of Diablo II's own quests, for the event's player in the game's difficulty (0517)
++static int IBLIS_QuestStateSide(void* pG, void* pP, int nQuest, int nState)
++{
++    D2UnitStrc* pPlayer = (D2UnitStrc*)pP;
++    if (!pG || !pPlayer || !pPlayer->pPlayerData || !pPlayer->pPlayerData->pQuestData[((D2GameStrc*)pG)->nDifficulty])
++        return 0;
++    return QUESTRECORD_GetQuestState(pPlayer->pPlayerData->pQuestData[((D2GameStrc*)pG)->nDifficulty], nQuest, nState) ? 1 : 0;
++}
+ // Iblis Engine: a quest's character leaves (0510): his AI (NpcStationary, D2Game/Ai/AiThink4.cpp) is told to, in
+ // the two parameters it doesn't use: the frame from which he may go, and the sound to play
+ void __fastcall AITHINK_Fn054_NpcStationary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam); // 0x005E73A0
+@@ -1391,7 +1401,7 @@
+                              bPlayer ? (const void*)&tUserSide : 0, &IBLIS_QuestMenuTextSide,
+                              &IBLIS_QuestGiveItemSide, &IBLIS_QuestKillSide, &IBLIS_QuestStatSide, &IBLIS_ItemBytes,
+                              &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide,
+-                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide };
++                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide };
+     IBLIS_ModQuestSetSide(&tSide);   // the things it may make (0121)
+     IBLIS_ModQuestEventFlat(nEvent, bPlayer ? pPlayer->dwUnitId : 0, bPlayer && pPlayer->pPlayerData ? pPlayer->pPlayerData->szName : "",
+         pGame->nDifficulty, pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0, nPreviousLevelId, nExit, szMonster, bUnique, nSuperUnique,

@@ -43,7 +43,7 @@
 -    {
 -        D2_ASSERT(pRoom, 0x538);
 -    }
-+    // Iblis Engine (0442): CUNIT_SetUnitPosition returns early for dead/dying units
++    // Iblis Engine (0642): CUNIT_SetUnitPosition returns early for dead/dying units
 +    // (dwFlags & 0x10000, DEATH, DEAD) and accepts (0, 0) without a room. When a
 +    // level transition unloads the unit's old room (DUNGEON_FreeRoom clears pRoom)
 +    // before a stale packet 0x15 arrives (e.g. a dead/dying mercenary or pet when
@@ -217,7 +217,7 @@
      virtual int GetValue();
 -    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, int nArg8, int nArgC, int nArg10,
 -        int nArg14, int nData, int nArg1C, int nArg20, int nArg24);
-+    // Iblis Engine (0442): six texts, as ListBoxWrapper::AddLine takes them: as ints, x64 left the pointers' high halves
++    // Iblis Engine (0642): six texts, as ListBoxWrapper::AddLine takes them: as ints, x64 left the pointers' high halves
 +    // unset and the hire list crashed copying them
 +    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, const Unicode* wszText2,
 +        const Unicode* wszText3, const Unicode* wszText4, const Unicode* wszText5, int nData, int nArg1C, int nArg20,
@@ -247,30 +247,6 @@
      {
          SELECT_ClearSelection();
          D2Win_10129_DrawFramedText(0,0,0,0,0);
---- a/Source/D2Common/DUNGEON/Dungeon.cpp
-+++ b/Source/D2Common/DUNGEON/Dungeon.cpp
-@@ -116,7 +116,7 @@
- 
- 
- 
--int __fastcall DRLG_GetActNoFromLevelId(int nLevelId); // 0x00642740
-+int __cdecl D2COMMON_10018_Return0(); // 0x00642740
- 
- 
- D2RoomCoordListStrc* __fastcall DRLGLOGIC_GetRoomCoordListAtSubtile(D2DrlgRoomStrc* pDrlgRoom, int nX, int nY); // 0x0066CEB0
-@@ -1175,7 +1175,11 @@
- // 0x0061AB30
- int __stdcall DUNGEON_GetActNoFromRoom(D2ActiveRoomStrc* pRoom)
- {
--    return DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom));
-+    // Iblis Engine (0442): 1.14d calls the function that returns 0, not DRLG_GetActNoFromLevelId. The two were told
-+    // apart only by return type, which Linux's and Android's names leave out: there a player past act I halted.
-+    // The unused level id stays: this call is what makes MSVC emit the inline function other files link to.
-+    DUNGEON_GetLevelIdFromRoom(pRoom);
-+    return D2COMMON_10018_Return0();
- }
- 
- // 0x0061AB60
 --- a/Source/D2Game/Ai/AiThink4.cpp
 +++ b/Source/D2Game/Ai/AiThink4.cpp
 @@ -9604,10 +9604,10 @@
@@ -463,7 +439,7 @@
      tNode.nFrame = ITEMS_GetGroundRemovalTime(pGame, pItem);
  
 -    const int nNodeSize = tNode.nBitstreamSize + 15;
-+    // Iblis Engine (0442): on 64-bit, pNext is 8 bytes so pBitstream starts at offset 18 (not 14 as on x86).
++    // Iblis Engine (0642): on 64-bit, pNext is 8 bytes so pBitstream starts at offset 18 (not 14 as on x86).
 +    // Hardcoding + 15 truncated the last 3 bytes of every compressed ground item's bitstream (such as death gold
 +    // piles when respawning in town), causing restored gold to vanish or decode heap garbage as a huge value.
 +    const int nHeaderSize = (int)((const unsigned char*)tNode.pBitstream - (const unsigned char*)&tNode);
@@ -668,7 +644,7 @@
      D2UnitStrc* pTarget1;
      int nDistance1;
 -    D2UnitStrc* pTarget2;
-+    // Iblis Engine (0442): AIUTIL_TargetCallback_CountAndFindFriendlyMonster (callback 3)
++    // Iblis Engine (0642): AIUTIL_TargetCallback_CountAndFindFriendlyMonster (callback 3)
 +    // treats this slot as int nCount followed by int nMaxDistance (D2NearestRecord005DC870Strc).
 +    // On x64, declaring it as D2UnitStrc* inserted 4 bytes of padding and shifted nDistance2
 +    // past nMaxDistance, leaving nMaxDistance = 0 so Baal always saw 0 monsters in the throne

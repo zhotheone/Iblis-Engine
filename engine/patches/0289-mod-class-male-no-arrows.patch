@@ -1,0 +1,60 @@
+diff -ruN a/Source/D2Client/GAME/Roster.cpp b/Source/D2Client/GAME/Roster.cpp
+--- a/Source/D2Client/GAME/Roster.cpp	2026-12-23 02:28:22.518206589 -0800
++++ b/Source/D2Client/GAME/Roster.cpp	2026-12-23 02:28:22.552366505 -0800
+@@ -1324,6 +1324,7 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_ModClassMale(int nClass);   // Iblis Engine (0289): engine/platform/Mods.cpp
+ // 0x0047A670
+ int __fastcall ROSTER_IsMaleClass(D2StoredUnitRecordStrc* pEntry) {
+     if (pEntry) {
+@@ -1333,6 +1334,8 @@
+         case 6:
+             return 0;
+         }
++        if (pEntry->dwClassId > 6)
++            return IBLIS_ModClassMale((int)pEntry->dwClassId);   // Iblis Engine (0289)
+     }
+     return 1;
+ }
+diff -ruN a/Source/D2Client/UI/panel.cpp b/Source/D2Client/UI/panel.cpp
+--- a/Source/D2Client/UI/panel.cpp	2026-12-23 02:28:22.516814199 -0800
++++ b/Source/D2Client/UI/panel.cpp	2026-12-23 02:28:22.552912822 -0800
+@@ -1230,6 +1230,7 @@
+         TEXTURE_CelDraw(&tContext, gnScreenWidth - 0x3C, 0x6E, -1, 1, 0);
+ }
+ 
++extern "C" int IBLIS_ModClassNoArrows(int nClass);   // engine/platform/Mods.cpp
+ // 0x00497E00
+ void __cdecl PANEL_DrawQuantityWarningIcons()
+ {
+@@ -1239,7 +1240,11 @@
+     D2InventoryStrc* pInventory = pPlayer->pInventory;
+     D2UnitStrc* pRightArm = INVENTORY_GetItemFromBodyLoc(pInventory, 4);
+     D2UnitStrc* pLeftArm = INVENTORY_GetItemFromBodyLoc(pInventory, 5);
+-    if ((pRightArm && ITEMS_GetAmmoType(pRightArm) && (!pLeftArm || !ITEMSIsA(pLeftArm, ITEMS_GetAmmoType(pRightArm))))
++    if (IBLIS_ModClassNoArrows((int)pPlayer->dwClassId))
++    {
++        // Iblis Engine (0289): his bows need no arrows ("bowsNeedNoArrows", 0324), so none are missing
++    }
++    else if ((pRightArm && ITEMS_GetAmmoType(pRightArm) && (!pLeftArm || !ITEMSIsA(pLeftArm, ITEMS_GetAmmoType(pRightArm))))
+         || (pLeftArm && ITEMS_GetAmmoType(pLeftArm) && (!pRightArm || !ITEMSIsA(pRightArm, ITEMS_GetAmmoType(pLeftArm)))))
+     {
+         INV_DrawWarningIcon(2);
+diff -ruN a/Source/D2Win/Src/D2Comp.cpp b/Source/D2Win/Src/D2Comp.cpp
+--- a/Source/D2Win/Src/D2Comp.cpp	2026-12-23 02:28:22.511927843 -0800
++++ b/Source/D2Win/Src/D2Comp.cpp	2026-12-23 02:28:22.552106664 -0800
+@@ -1027,9 +1027,12 @@
+     return nCount;
+ }
+ 
++extern "C" int IBLIS_ModClassMale(int nClass);   // Iblis Engine (0289): engine/platform/Mods.cpp
+ // 0x00503F70
+ static inline int D2COMP_IsMaleClass(unsigned int nClass)
+ {
++    if (nClass > 6 && IBLIS_ModClassBase(nClass) != (int)nClass)   // Iblis Engine (0289): a mod's class says
++        return IBLIS_ModClassMale(nClass);
+     nClass = IBLIS_ModClassBase(nClass);
+     switch (nClass) {
+     case 0:

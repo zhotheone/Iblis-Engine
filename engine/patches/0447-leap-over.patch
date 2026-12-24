@@ -1,0 +1,73 @@
+diff -ruN a/Source/D2Client/SKILLS/SkillsBar.cpp b/Source/D2Client/SKILLS/SkillsBar.cpp
+--- a/Source/D2Client/SKILLS/SkillsBar.cpp	2026-12-23 00:50:33.944835864 -0800
++++ b/Source/D2Client/SKILLS/SkillsBar.cpp	2026-12-23 01:08:58.888829232 -0800
+@@ -14,6 +14,9 @@
+ #include "D2CommonApi3.h"
+ #include "D2LanguageNames.h"
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++
+ struct D2UnitStrc;
+ 
+ #define UNIT_MONSTER 1
+@@ -269,6 +272,18 @@
+     {
+         if (!ITEM_GetTargetPosition(pUnit, &nX, &nY))
+             return 0;
++        // Iblis Engine (engine/patches/0447): skills.txt `leapover` 1, aimed at a unit, lands as far past it as the
++        // player stands before it, as the monster branch above does (the server's Leap start does the same)
++        static const int nIblisLeapOver = IBLIS_ModColumnId("skills", "leapover");
++        if (IBLIS_ModColumnInt(nIblisLeapOver, nSkillId, 0) == 1)
++        {
++            D2UnitStrc* pIblisTarget = CUNIT_GetPathTargetUnit(pUnit);
++            if (pIblisTarget && pIblisTarget != pUnit)
++            {
++                nX = 2 * CLIENTS_GetUnitX(pIblisTarget) - CLIENTS_GetUnitX(pUnit);
++                nY = 2 * CLIENTS_GetUnitY(pIblisTarget) - CLIENTS_GetUnitY(pUnit);
++            }
++        }
+         if (!SKILLSBAR_CanTargetRoom(nSkillId, pUnit, nX, nY))
+             return 0;
+         if (!SKILLS_AdjustTargetPosition(nSkillId, pUnit, nSkillLevel, &nX, &nY))
+diff -ruN a/Source/D2Game/SKILLS/SkillBar.cpp b/Source/D2Game/SKILLS/SkillBar.cpp
+--- a/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-23 00:50:33.938944430 -0800
++++ b/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-23 01:08:58.885216663 -0800
+@@ -11,6 +11,8 @@
+ #include "D2Path.h"
+ #include "D2GameTypes.h"
+ #include "D2ItemsWorld.h"
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ #include "D2GameAux.h"
+ #include "D2UnitData.h"
+ #include "D2LanguageNames.h"
+@@ -1786,6 +1788,20 @@
+             return 0;
+         }
+ 
++        // Iblis Engine (engine/patches/0447): a skill with skills.txt `leapover` 1, aimed at a unit, takes the player
++        // as far past it as he stands before it, as the monster branch above lands a Sand Leaper (2 x target - self);
++        // the leap's range (aurarangecalc) and free ground are then found as for Leap's own point
++        static const int nIblisLeapOver = IBLIS_ModColumnId("skills", "leapover");
++        if (IBLIS_ModColumnInt(nIblisLeapOver, nSkillId, 0) == 1)
++        {
++            D2UnitStrc* pIblisTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++            if (pIblisTarget && pIblisTarget != pUnit)
++            {
++                nX = 2 * CLIENTS_GetUnitX(pIblisTarget) - CLIENTS_GetUnitX(pUnit);
++                nY = 2 * CLIENTS_GetUnitY(pIblisTarget) - CLIENTS_GetUnitY(pUnit);
++            }
++        }
++
+         if (!SKILLS_CanLeapToPosition(pUnit, nX, nY, nSkillId))
+         {
+             return 0;
+@@ -2347,6 +2363,7 @@
+ 
+ #include "D2StatIds.h"
+ 
++
+ // ---------------------------------------------------------------------------------------------------------------
+ // Iblis Engine: the skill do functions D2R added for the Colossal Ancients (docs/WARLOCK_PORT.md "The Colossal
+ // Ancients"), server do 168 to 171.

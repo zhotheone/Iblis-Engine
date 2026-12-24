@@ -564,7 +564,7 @@ engine column, and engine/patches/0212 adds the page.
   - Lines come under **headings**: Speed, Offense, Defense, Recovery, Find and Other, by stat (strings
     `IblisAdvStatsSpeed` and the like, else English).
   - With the **mercenary's inventory** open, the key shows the mercenary's stats.
-- **Since 0445** (the owner, 2026-12-22: as Project Diablo 2 does it) the first page is a summary, and D2R's lines
+- **Since 0645** (the owner, 2026-12-22: as Project Diablo 2 does it) the first page is a summary, and D2R's lines
   follow it on the next pages:
   - each element's resistance and cap, absorption, bonus skill damage, pierce and added attack damage, in its color;
   - defense, attack rating, weapon damage, damage taken off, crushing blow and the other chances, leech, life and mana

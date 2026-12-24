@@ -1,0 +1,30 @@
+diff -ruN a/Source/D2Common/DRLG/Maze.cpp b/Source/D2Common/DRLG/Maze.cpp
+--- a/Source/D2Common/DRLG/Maze.cpp	2026-12-23 17:32:49.041056204 -0800
++++ b/Source/D2Common/DRLG/Maze.cpp	2026-12-23 17:16:24.470566042 -0800
+@@ -1553,6 +1553,7 @@
+ // Iblis Engine (0514): the map pieces a mod adds to a maze ("mazePieces"; engine/platform/Mods.cpp, docs/MODDING.md): each
+ // joined to one of its rooms by a side, as the River of Flame's stairs are, and the blank rooms round it all.
+ extern "C" int IBLIS_ModMazePiece(int nLevelId, int nIndex, int* pnPiece, int* pnSide, int* pbFar);
++extern "C" int IBLIS_ModMazePieceThen(int nLevelId, int nIndex, int nThen);   // 0516
+ extern "C" int IBLIS_ModMazeFill(int nLevelId);
+ 
+ static int IBLIS_RoomGap(const D2DrlgRoomStrc* pRoom1, const D2DrlgRoomStrc* pRoom2)
+@@ -1570,6 +1571,18 @@
+     int bFar;
+     for (int nIndex = 0; IBLIS_ModMazePiece(pLevel->eLevelId, nIndex, &nPiece, &nSide, &bFar); ++nIndex)
+     {
++        if (IBLIS_ModMazePieceThen(pLevel->eLevelId, nIndex, 0))
++        {
++            // Iblis Engine (0516): a row of pieces goes on the room farthest out on its side, so nothing stands in its way,
++            // as the River's bridge to the Chaos Sanctuary does
++            D2DrlgRoomStrc* pAt = nSide == 0 ? DRLGMAZE_GetFreeLocationForRoomEast(pLevel) : nSide == 1 ? DRLGMAZE_GetFreeLocationForRoomSouth(pLevel)
++                : nSide == 2 ? DRLGMAZE_GetFreeLocationForRoomWest(pLevel) : DRLGMAZE_GetFreeLocationForRoomNorth(pLevel);
++            pAt = pAt ? DRLGMAZE_InitRoomFixedPreset(pAt, nSide, nPiece, -1, 1) : 0;
++            for (int nThen = 0; pAt && (nPiece = IBLIS_ModMazePieceThen(pLevel->eLevelId, nIndex, nThen)) != 0; ++nThen)
++                if ((pAt = DRLGMAZE_PlaceAdjacentPresetRoom(pAt, nSide, 0)) != 0)
++                    MAZE_SetPreset(pAt, nPiece, -1);
++            continue;
++        }
+         // the rooms in the level's own order, or from the one with the farthest neighbour in the maze on
+         D2DrlgRoomStrc* apRooms[MAX_ROOMS];
+         int anGap[MAX_ROOMS];

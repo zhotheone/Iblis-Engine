@@ -230,12 +230,12 @@ same calls, record fields and constants. "Not read" means not compared with 3.4.
 | start 54 | FetishInferno and others | `0x1401C3510` | submitted | 0204 | not read |
 | start 55 | Impale | `0x1401F8DA0` | submitted | 0204 (Param9 rate) | 2R's source: Param9 as the rate; matches |
 | start 56 | Consume | `0x1401FE190` | - | 0167 | read in part: the pet test by pet type or group; same shape |
-| start 57 | Mirrored Blades | `0x1401FE910` | - | 0278 | read: up to cltcalc2 (4) mirror images (calc5 less one) through D2R's client effect list with a seed bit picking the swing, then client start 27 (cltcalc1, clc3, as the attack rate). Ported in 0278 (2026-12-19): the count and swing kept by unit for the drawing (`mirrorModes`, components S5-S8), then start 27's function, the server's start 68 rate. The effect list and the unit check 0x1402D7410 are not ported |
+| start 57 | Mirrored Blades | `0x1401FE910` | - | 0278 | read: up to cltcalc2 (4) mirror images (calc5 less one) through D2R's client effect list with a seed bit picking the swing, then client start 27 (cltcalc1, clc3, as the attack rate). Ported in 0278 (2026-12-19): the count and swing kept by unit for the drawing (`mirrorModes`, components S5-S8), then start 27's function, the server's start 68 rate. The effect list is not ported; the unit check 0x1402D7410 (verified in 2R: the unit holds a bow or crossbow) is, in 0281 |
 | start 59 | Cleave, Goatman Cleave | `0x1401FE840` | - | 0255, 0261 | read: matches since 0261 (start 27's function); effect list not ported |
 | start 60 | Eldritch Blast | `0x1401BD640` | - | none | read: stamps the client's copy of the skill with the frame (for its periodic visual, client do 109); cancels the cast when the unit lacks the skill |
 | start 61 | Bind Demon | `0x1401FF960` | - | none | read: the server's bind test (`0x140296EC0`) on the client; a bindable target runs client start 58 (prgoverlay on the caster and a client copy of state 216), any other plays the can't sound (`0x140143630`, 0x14) and cancels the animation. Not ported (the server refuses, engine/patches/0257) |
 | do 97 | Volcano, Colossal Volcano | `0x1402008B0` | matched | ported | not compared in depth |
-| do 98 | Sigil Death Explosion | `0x1401FDBA0` | - | none | not read |
+| do 98 | Sigil Death Explosion | `0x1401FDBA0` | matched (2R) | 0281 | read from 2R's verified source: a monster path target gets the corpse explosion's client missiles (the body do 32 shares); ported in 0281 (2026-12-22) |
 | do 99 | Ring of Fire | `0x1401FDC50` | - | ported | not read |
 | do 100 | Flame Wave | `0x1401FDF20` | - | ported | not read |
 | do 101 | the Sigils | `0x1401FD9C0` | - | ported (parked) | not read |
@@ -245,7 +245,7 @@ same calls, record fields and constants. "Not read" means not compared with 3.4.
 | do 105 | Blood Boil | `0x1401FF520` | - | ported | not read |
 | do 106 | Bind Demon | `0x1401BD3E0` | - | none | not read |
 | do 108 | Charged Bolt Disk | `0x1401FC1E0` | - | ported | not read |
-| do 109 | Eldritch Blast | `0x1401FF7E0` | - | ported | not read |
+| do 109 | Eldritch Blast | `0x1401FF7E0` | matched (2R) | ported, 0284 | read from 2R's verified source (2026-12-22): on the periodic run, the cltmissilea ring (its velocity plus cltcalc1, as do 25), then the unit's flag 0x40 put back as it was (0284); matches |
 
 ### Missile functions
 

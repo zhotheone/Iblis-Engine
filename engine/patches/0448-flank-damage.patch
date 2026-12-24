@@ -1,0 +1,41 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 00:50:33.950045160 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 01:09:11.756832007 -0800
+@@ -1360,6 +1360,29 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0448): a mod's itemstatcost.txt stat `item_flankdamage_percent`: a blow on a monster by
++// a player or his ally, landed from its side or from behind (more than an eighth of a turn, 8 of 64 directions, from
++// where it faces: its path's direction against the direction from it to him) gets the stat's percent of enhanced
++// damage, as +damage to demons is added (Iblis: Scions' Flank Strike). Without such a stat nothing is looked at.
++static void SUNITDMG_IblisAddFlankDamagePercent(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("item_flankdamage_percent");
++    if (nStat < 0 || !pDefender->pDynamicPath)
++        return;
++    const int nBonus = STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker, nStat, 0);
++    if (nBonus <= 0)
++        return;
++    const int nFacing = PATH_GetDirection(pDefender->pDynamicPath) & 63;
++    const int nToAttacker = UNITS_GetDirectionToCoords(pDefender, CLIENTS_GetUnitX(pAttacker), CLIENTS_GetUnitY(pAttacker)) & 63;
++    int nTurn = nFacing > nToAttacker ? nFacing - nToAttacker : nToAttacker - nFacing;
++    if (nTurn > 32)
++        nTurn = 64 - nTurn;
++    if (nTurn > 8)
++        pDamage->dwEnDmgPct += nBonus;
++}
++
+ // 0x0057B7D0
+ void __fastcall SUNITDMG_FillDamageValues(D2GameStrc* pGame,D2UnitStrc* pAttacker,D2UnitStrc* pDefender,D2DamageStrc* pDamage,int nWeapon,unsigned char nSrcDam)
+ {
+@@ -1375,6 +1398,7 @@
+         SUNITDMG_AddDemonDamagePercent(pAttacker, pDefender, pDamage);
+         SUNITDMG_AddUndeadDamagePercent(pDamage,pAttacker,pDefender);
+         SUNITDMG_AddMonTypeDamagePercent(pAttacker,pDamage,pDefender);
++        SUNITDMG_IblisAddFlankDamagePercent(pAttacker, pDefender, pDamage);   // Iblis Engine (0448)
+     }
+     if(!(pDamage->dwHitFlags&1))
+     {

@@ -1,0 +1,130 @@
+diff -ruN a/Source/D2Common/ITEMS/Items.cpp b/Source/D2Common/ITEMS/Items.cpp
+--- a/Source/D2Common/ITEMS/Items.cpp	2026-12-23 12:31:59.190657347 -0800
++++ b/Source/D2Common/ITEMS/Items.cpp	2026-12-23 12:31:59.244236161 -0800
+@@ -5809,7 +5809,7 @@
+ static void __stdcall ITEMS_CalculateAdditionalCostsForItemSkill(D2UnitStrc* pItem, int* pSellCost, int* pBuyCost, int* pRepCost, unsigned int nDivisor)
+ {
+     D2StatStrc pStat[64];
+-    if (ITEMS_GetStaffMods(pItem) != 7)
++    if (ITEMS_GetStaffMods(pItem) != 7 || DATATBLS_GetPlayerClassCount() > 7)   // Iblis Engine (0291): 7 is a mod's first class
+     {
+         unsigned int nSell = 0;
+         unsigned int nBuy = 0;
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-23 12:31:59.190922879 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-23 12:31:59.244798962 -0800
+@@ -2062,7 +2062,12 @@
+     SKILLS_ASSERT(pPlayerClass, 3449);
+ 
+     *pPlayerClass = SKILLS_GetClassIdFromSkillId(nSkillId);
+-    return *pPlayerClass != 7;
++    if (*pPlayerClass == 7)   // Iblis Engine (0291): no class's skill, unless it is of a mod's first class ("(Warrior Only)")
++    {
++        D2SkillsTxt* pSkillsTxtRecord = DATATBLS_GetSkillsTxtRecord(nSkillId);
++        return pSkillsTxtRecord && pSkillsTxtRecord->nCharClass == 7;
++    }
++    return 1;
+ }
+ 
+ // 0x006450F0
+diff -ruN a/Source/D2Game/ITEMS/Items.cpp b/Source/D2Game/ITEMS/Items.cpp
+--- a/Source/D2Game/ITEMS/Items.cpp	2026-12-23 12:31:59.196003273 -0800
++++ b/Source/D2Game/ITEMS/Items.cpp	2026-12-23 12:31:59.243065775 -0800
+@@ -3628,6 +3628,7 @@
+ // Iblis Engine (0290): an item for a mod's trader (TradeAdd), made as a mod's drop is (IBLIS_DropFlatAt) but lying
+ // nowhere, and always the same one from the same seed, so a trader's stock is the same each time his window opens
+ static int gbIblisStock;
++D2ItemTypesTxt* __stdcall DATATBLS_GetItemTypesTxtRecord(int nItemType);   // 0291
+ static unsigned int gnIblisStockSeed;
+ static D2UnitStrc* gpIblisStockItem;
+ extern "C" D2UnitStrc* IBLIS_StockItem(D2GameStrc* pGame, D2UnitStrc* pNpc, const char* szItem, int nItemLevel, int nQuality,
+@@ -3653,6 +3654,15 @@
+         pItemDrop->dwItemSeed = gnIblisStockSeed * 0x6AC690C5 + 1;
+         bUseSeed = 1;
+     }
++    // Iblis Engine (0291): an item a mod's behaviour names has no staff skills (0326), unless it is of a class's own kind
++    // (itemtypes.txt Class), as Diablo II's are made with them
++    if (pItemDrop && (pItemDrop->dwFlags2 & 0x40000000))
++    {
++        D2ItemsTxt* pIblisItem = DATATBLS_GetItemsTxtRecord(pItemDrop->nId);
++        D2ItemTypesTxt* pIblisType = pIblisItem ? DATATBLS_GetItemTypesTxtRecord(pIblisItem->wType[0]) : 0;
++        if (pIblisType && pIblisType->nClass < DATATBLS_GetPlayerClassCount())
++            pItemDrop->dwFlags2 &= ~0x40000000;
++    }
+     if (!pGame->bExpansion)
+     {
+         D2ItemsTxt* pItemsTxtRecord = DATATBLS_GetItemsTxtRecord(pItemDrop->nId);
+diff -ruN a/Source/D2Game/ITEMS/ItemsMagic.cpp b/Source/D2Game/ITEMS/ItemsMagic.cpp
+--- a/Source/D2Game/ITEMS/ItemsMagic.cpp	2026-12-23 12:31:59.196141940 -0800
++++ b/Source/D2Game/ITEMS/ItemsMagic.cpp	2026-12-23 12:31:59.241291407 -0800
+@@ -485,6 +485,59 @@
+     }
+ }
+ 
++// Iblis Engine (0291): the staff mods of a class whose skills aren't Diablo II's thirty, five a tier in order: as
++// ITEMS_AssignModernStaffMods (one to three skills, the tier by the item's level, one to three levels), each skill one of
++// the class's own of the tier's level (1, 6, 12, 18, 24 or 30), or of the nearest tier below with one not picked yet
++static void ITEMS_IblisAssignClassStaffMods(D2UnitStrc* pUnit, int nItemLvl, int nClassId, int nItemDropLvl)
++{
++    D2SeedStrc* pSeed = ITEMS_GetItemSeed(pUnit);
++    const int nRand = nItemDropLvl + RollSeed(pSeed) % 100;
++    const int nCount = nRand > 90 ? 3 : nRand > 70 ? 2 : nRand > 30 || nItemDropLvl ? 1 : 0;
++    const int nBase = nItemLvl > 36 ? 5 : nItemLvl > 24 ? 4 : nItemLvl > 18 ? 3 : nItemLvl > 11 ? 2 : 1;
++    const int bLow = ITEMS_GetItemQuality(pUnit) == 1;
++    int anPicked[3] = { -1, -1, -1 };
++    for (int j = 0; j < nCount; ++j)
++    {
++        const int nRoll = RollSeed(pSeed) % 100;
++        int nTier = D2_MAX(nRoll > 80 ? nBase + 1 : nRoll > 30 ? nBase : nRoll > 10 ? nBase - 1 : nBase - 2, 1);
++        if (bLow && nTier > 4)
++            nTier = 4;
++        int anSkills[64];
++        int nSkills = 0;
++        for (; nTier >= 1 && !nSkills; --nTier)
++        {
++            for (int i = 0; i < SKILLS_GetPlayerSkillCount(nClassId) && nSkills < 64; ++i)
++            {
++                const int nSkill = SKILLS_GetClassSkillId(nClassId, i);
++                D2SkillsTxt* pRecord = GetSkillsRecord(nSkill);
++                if (!pRecord || nSkill == anPicked[0] || nSkill == anPicked[1] || nSkill == anPicked[2])
++                    continue;
++                const int nLevel = pRecord->wReqLevel;
++                const int nSkillTier = nLevel >= 30 ? 6 : nLevel >= 24 ? 5 : nLevel >= 18 ? 4 : nLevel >= 12 ? 3 : nLevel >= 6 ? 2 : 1;
++                if (nSkillTier == nTier && (pRecord->nITypeA[0] <= 0 || ITEMSIsA(pUnit, pRecord->nITypeA[0])))
++                    anSkills[nSkills++] = nSkill;
++            }
++        }
++        if (!nSkills)
++            return;
++        anPicked[j] = anSkills[RollSeed(pSeed) % (unsigned int)nSkills];
++        int nValue = 1;
++        if (!bLow)
++        {
++            const int nLevels = nItemDropLvl / 2 + RollSeed(pSeed) % 100;
++            nValue = nLevels >= 90 ? 3 : nLevels >= 60 ? 2 : 1;
++        }
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitStateAndFlag(pUnit, 0, 0x40u);
++        if (!pStatList)
++        {
++            pStatList = STATLIST_AllocStatList(GFXUTIL_GetNextRosterInfo(pUnit), 0x40u, 0, 4, GAME_GetUnitGUID(pUnit));
++            D2COMMON_10475_PostStatToStatList(pUnit, pStatList, 1);
++        }
++        if (pStatList)
++            STATLIST_SetStatIfListIsValid(pStatList, STAT_ITEM_SINGLESKILL, nValue, anPicked[j]);
++    }
++}
++
+ // Iblis Engine: D2R's staff mods in a Reign of the Warlock game (0x14058AF50, its branch on 0x1404040B0): as
+ // ITEMS_AssignModernStaffMods, but each skill comes from the class's skills whose reqlevel is the rolled tier's
+ // (1, 6, 12, 18, 24 or 30), not from the class's first skill + 5 per tier, which the Warlock's skill order breaks; a
+@@ -602,6 +655,10 @@
+     {
+         ITEMS_AssignLegacyStaffMods(pItem, nItemLevel, nSkillId);
+     }
++    else if (nClassId >= 7 && SKILLS_GetPlayerSkillCount(nClassId) != 30 && !IBLIS_ModRotw())   // Iblis Engine (0291)
++    {
++        ITEMS_IblisAssignClassStaffMods(pItem, nItemLevel, nClassId, pItemDrop->dwFlags2 & ITEMDROPFLAG_STAFFMODUSEILVL ? pItemDrop->nItemLvl : 0);
++    }
+     else if (IBLIS_ModRotw())
+     {
+         ITEMS_IblisAssignRotwStaffMods(pItem, nItemLevel, nSkillId, SKILLS_GetPlayerSkillCount(nClassId), pItemDrop->dwFlags2 & ITEMDROPFLAG_STAFFMODUSEILVL ? pItemDrop->nItemLvl : 0);

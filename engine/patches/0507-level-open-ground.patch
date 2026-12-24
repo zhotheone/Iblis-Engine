@@ -1,0 +1,57 @@
+diff -ruN a/Source/D2Common/DUNGEON/Dungeon.cpp b/Source/D2Common/DUNGEON/Dungeon.cpp
+--- a/Source/D2Common/DUNGEON/Dungeon.cpp
++++ b/Source/D2Common/DUNGEON/Dungeon.cpp
+@@ -593,6 +593,38 @@
+ extern "C" int IBLIS_ModLevelTownPortalAt(int nLevelId, int* pnX, int* pnY);   // Iblis Engine: engine/platform/Mods.cpp (0369)
+ 
+ // 0x0061B060
++// Iblis Engine (engine/patches/0507): the room of the level nearest nX, nY (sub-tiles) with a free spot at its middle, the
++// spot in *pCoord; 0 when none has one
++static D2ActiveRoomStrc* DUNGEON_IblisOpenRoom(D2DrlgActStrc* ptAct, int nLevelId, int nX, int nY, D2CoordStrc* pCoord, int nUnitSize)
++{
++    D2DrlgLevelStrc* pLevel = DRLG_GetLevel(ptAct->pDrlg, nLevelId);
++    int nPast = -1;
++    for (;;)
++    {
++        // the nearest room further than the last one tried
++        D2DrlgRoomStrc* pNearest = 0;
++        int nNearest = 0x7FFFFFFF;
++        for (D2DrlgRoomStrc* pRoomEx = pLevel->ptRoomFirst; pRoomEx; pRoomEx = pRoomEx->pDrlgRoomNext)
++        {
++            const int nDx = 5 * pRoomEx->pDrlgCoord.nPosX + 5 * pRoomEx->pDrlgCoord.nWidth / 2 - nX, nDy = 5 * pRoomEx->pDrlgCoord.nPosY + 5 * pRoomEx->pDrlgCoord.nHeight / 2 - nY;
++            const int nDistance = nDx * nDx + nDy * nDy;
++            if (nDistance > nPast && nDistance < nNearest)
++            {
++                nNearest = nDistance;
++                pNearest = pRoomEx;
++            }
++        }
++        if (!pNearest)
++            return 0;
++        nPast = nNearest;
++        D2ActiveRoomStrc* pRoom = DRLGACTIVATE_InitializeRoomEx(pNearest);
++        pCoord->nX = 5 * pNearest->pDrlgCoord.nPosX + 5 * pNearest->pDrlgCoord.nWidth / 2;
++        pCoord->nY = 5 * pNearest->pDrlgCoord.nPosY + 5 * pNearest->pDrlgCoord.nHeight / 2;
++        if (pRoom && COLLISION_GetFreeCoordinates(pRoom, pCoord, nUnitSize, 0x1C09, 0))
++            return pRoom;
++    }
++}
++
+ D2ActiveRoomStrc* __stdcall DUNGEON_FindActSpawnLocationEx(D2DrlgActStrc* ptAct, int nLevelId, int nTileIndex, int* pX, int* pY, int nUnitSize)
+ {
+     D2CoordStrc tCoord;
+@@ -612,7 +644,13 @@
+             tCoord.nX = 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosX + 2 * nSquareX + 1;
+             tCoord.nY = 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosY + 2 * nSquareY + 1;
+         }
+-        D2_ASSERT(COLLISION_GetFreeCoordinates(pRoom, &tCoord, nUnitSize, 0x1C09, 0), 568);
++        // Iblis Engine (0507): a mod's level may have no entrance of its own, and the middle of it no ground to stand on (a
++        // maze of the River of Flame's pieces): the nearest room that has some then
++        if (nLevelId > 136 && !COLLISION_GetFreeCoordinates(pRoom, &tCoord, nUnitSize, 0x1C09, 0))
++        {
++            pRoom = DUNGEON_IblisOpenRoom(ptAct, nLevelId, nX + 3, nY + 3, &tCoord, nUnitSize);
++        }
++        D2_ASSERT(pRoom && COLLISION_GetFreeCoordinates(pRoom, &tCoord, nUnitSize, 0x1C09, 0), 568);
+         *pX = tCoord.nX;
+         *pY = tCoord.nY;
+         return COLLISION_GetRoomBySubTileCoordinates(pRoom, *pX, *pY);

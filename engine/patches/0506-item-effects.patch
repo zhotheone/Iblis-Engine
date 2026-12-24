@@ -1,0 +1,179 @@
+diff -ruN a/Source/D2Common/ITEMS/Items.cpp b/Source/D2Common/ITEMS/Items.cpp
+--- a/Source/D2Common/ITEMS/Items.cpp
++++ b/Source/D2Common/ITEMS/Items.cpp
+@@ -6407,6 +6407,40 @@
+     return STATLIST_UnitGetStatValue(pUnit, tReq.nStat, 0) >= tReq.nValue;
+ }
+ 
++// Iblis Engine (engine/patches/0506): the stat a mod keeps an item's named effect in ("itemEffects"), -1 without one; an
++// item's effect; and, with the manifest's "once", 0 for an item with one while its player wears another such item (on
++// either weapon set)
++extern "C" const char* IBLIS_ModEffectStat();   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModEffectOnce();
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // DATATBLS/DataTbls.cpp
++extern "C" int IBLIS_EffectStatId()
++{
++    static int s_nStat = -2;
++    if (s_nStat == -2)
++    {
++        const char* szStat = IBLIS_ModEffectStat();
++        s_nStat = szStat ? IBLIS_StatIdByName(szStat) : -1;
++    }
++    return s_nStat;
++}
++extern "C" int IBLIS_ItemEffect(D2UnitStrc* pItem)
++{
++    const int nStat = IBLIS_EffectStatId();
++    return nStat >= 0 && pItem && pItem->dwUnitType == UNIT_ITEM ? STATLIST_UnitGetStatValue(pItem, nStat, 0) : 0;
++}
++static int IBLIS_EffectAllowed(D2UnitStrc* pItem, D2UnitStrc* pUnit)
++{
++    if (!pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pUnit->pInventory || !IBLIS_ItemEffect(pItem) || !IBLIS_ModEffectOnce())
++        return 1;
++    for (int nLoc = 1; nLoc < NUM_BODYLOC; ++nLoc)
++    {
++        D2UnitStrc* pWorn = INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, nLoc);
++        if (pWorn && pWorn != pItem && pWorn->dwUnitId != pItem->dwUnitId && IBLIS_ItemEffect(pWorn))
++            return 0;
++    }
++    return 1;
++}
++
+ // 0x0062EAF0
+ extern "C" int IBLIS_HirelingEquivalentClass(D2UnitStrc* pUnit);   // D2Common/DATATBLS/MonsterTbls.cpp (engine/patches/0205)
+ int __stdcall ITEMS_CheckRequirements(D2UnitStrc* pItem, D2UnitStrc* pUnit, int bEquipping, int* pStrength, int* pDexterity, int* pLevel)
+@@ -6548,6 +6582,11 @@
+ 
+     if (bStrReqMet && bDexReqMet && bLevelReqMet && bIdentified)
+     {
++        if (!IBLIS_EffectAllowed(pItem, pUnit))   // Iblis Engine (engine/patches/0506)
++        {
++            return 0;
++        }
++
+         if (!IBLIS_ModRequirementMet(pItem, pUnit))   // Iblis Engine (engine/patches/0357)
+         {
+             return 0;
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -2927,6 +2927,9 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_ItemEffect(D2UnitStrc* pItem);   // D2Common ITEMS/Items.cpp (0506)
++extern "C" int IBLIS_ModTemperedColor();
++extern "C" const wchar_t* IBLIS_ModEffectString(int nEffect, int bText);   // engine/platform/Mods.cpp
+ static void IBLIS_AppendItemInfo(D2UnitStrc* pItem, Unicode* pText)
+ {
+     pText->wChar = 0;
+@@ -8082,6 +8085,15 @@
+                 sub_005267E0(WSZ(aName), D2LANG_GetStringFromTblIndex(pItemsTxt->wNameStr));
+                 sub_005267E0(WSZ(aLine), INV_SkipBracketTag(WSZ(aName)));
+                 sub_00526700(WSZ(aLine), pNewLine);
++                // Iblis Engine (0506): the item's named effect on a line of its own under its name (the text runs upward)
++                if (const wchar_t* pEffect = ITEMS_CheckItemFlag(pItem, 0x10, __LINE__, __FILE__) && IBLIS_ItemEffect(pItem) ? IBLIS_ModEffectString(IBLIS_ItemEffect(pItem), 0) : 0)
++                {
++                    int nAt = UNICODE_StrLen(WSZ(aLine));
++                    for (int i = 0; pEffect[i] && i < 64; ++i)
++                        WSZ(aLine)[nAt++].wChar = (unsigned short)pEffect[i];
++                    WSZ(aLine)[nAt].wChar = 0;
++                    sub_00526700(WSZ(aLine), pNewLine);
++                }
+                 Unicode aFormat[200] = { 0 };
+                 INV_FormatArgs(WSZ(aFormat), D2LANG_GetStringFromTblIndex(0x6B6), WSZ(aPrefix), WSZ(aSuffix), 0);
+                 Unicode aEar[0x200];
+@@ -8967,7 +8979,7 @@
+                 nColor = 8;
+                 break;
+             case 9:
+-                nColor = 10;
++                nColor = IBLIS_ModTemperedColor();   // Iblis Engine (0506): 10 without a mod's
+                 break;
+             case 5:
+                 nColor = 2;
+diff -ruN a/Source/D2Client/UI/ui.cpp b/Source/D2Client/UI/ui.cpp
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -45,6 +45,7 @@
+ #include "D2GfxApi.h"
+ #include "D2ClientDecls.h"
+ #include "D2ClientApi.h"
++extern "C" int IBLIS_ModTemperedColor();   // Iblis Engine: engine/platform/Mods.cpp (0506)
+ 
+ struct D2CelFileStrc;
+ 
+@@ -668,7 +669,7 @@
+         nColor = 8;
+         break;
+     case ITEMQUAL_TEMPERED:
+-        nColor = 10;
++        nColor = IBLIS_ModTemperedColor();   // Iblis Engine (0506): 10 without a mod's
+         break;
+     case ITEMQUAL_MAGIC:
+         nColor = 3;
+diff -ruN a/Source/D2Client/UI/showitems.cpp b/Source/D2Client/UI/showitems.cpp
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -15,6 +15,7 @@
+ #include "D2ClientDecls.h"
+ #include "D2DataTbls.h"
+ #include "D2TxtTables.h"
++extern "C" int IBLIS_ModTemperedColor();   // Iblis Engine: engine/platform/Mods.cpp (0506)
+ 
+ extern "C" const char gszEmptyAssertText;                                                                   // 0x006CC837
+ 
+@@ -271,7 +272,7 @@
+                 case ITEMQUAL_MAGIC:nColor=3;break;
+                 case ITEMQUAL_RARE:nColor=9;break;
+                 case ITEMQUAL_CRAFT:nColor=8;break;
+-                case ITEMQUAL_TEMPERED:nColor=10;break;
++                case ITEMQUAL_TEMPERED:nColor=IBLIS_ModTemperedColor();break;   // Iblis Engine (0506)
+                 case ITEMQUAL_UNIQUE:nColor=4;break;
+                 case ITEMQUAL_SET:nColor=2;break;
+                 default:
+diff -ruN a/Source/D2Client/Unknown_004E4670.cpp b/Source/D2Client/Unknown_004E4670.cpp
+--- a/Source/D2Client/Unknown_004E4670.cpp
++++ b/Source/D2Client/Unknown_004E4670.cpp
+@@ -383,6 +383,8 @@
+     pOut[nAt].wChar = 0;
+ }
+ 
++extern "C" int IBLIS_EffectStatId();   // Iblis Engine: D2Common ITEMS/Items.cpp (0506)
++extern "C" const wchar_t* IBLIS_ModEffectString(int nEffect, int bText);   // engine/platform/Mods.cpp
+ // 0x004E4D80
+ static int __stdcall SKILLDESC_BuildStatText(D2UnitStrc* pUnit, D2StatListStrc* pStatList, int nStatId, int nLayer, int nValue, Unicode* pOut)
+ {
+@@ -392,6 +394,32 @@
+     if (!pRecord)
+         return 0;
+ 
++    // Iblis Engine (engine/patches/0506): the stat of an item's named effect reads as the effect's own text, or not at all;
++    // its lines are put in last first, as the tooltip runs upward
++    if (nStatId == IBLIS_EffectStatId())
++    {
++        const wchar_t* pEffect = IBLIS_ModEffectString(nValue, 1);
++        if (!pEffect || !pEffect[0])
++            return 0;
++        int nEnd = 0;
++        while (pEffect[nEnd])
++            ++nEnd;
++        int nAt = 0;
++        while (nEnd >= 0)
++        {
++            int nStart = nEnd;
++            while (nStart > 0 && pEffect[nStart - 1] != L'\n')
++                --nStart;
++            for (int i = nStart; i < nEnd && nAt < 254; ++i)
++                pOut[nAt++].wChar = (unsigned short)pEffect[i];
++            nEnd = nStart - 1;
++            if (nEnd >= 0 && nAt < 254)
++                pOut[nAt++].wChar = L'\n';
++        }
++        pOut[nAt].wChar = 0;
++        return 1;
++    }
++
+     int nDisplay = SKILLDESC_GetStatDisplayValue(nValue, pRecord, pUnit, nStatId);
+     int bIsSame = 1;
+     const int bUniform = SKILLDESC_IsStatGroupUniform(pUnit, pStatList, nStatId, nDisplay, pRecord, &bIsSame);

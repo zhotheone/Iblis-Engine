@@ -14,6 +14,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include "WideText.h"
+#ifdef __linux__
+#include <dlfcn.h>   // a mod's native library
+#endif
 
 #include <cstdint>
 #include <cstdlib>
@@ -126,6 +129,7 @@ struct ModClass
     std::vector<unsigned char> aHexOutlineFrom;   // "hexOutline" "indices": the weapon art's outline colours (0280)
     std::vector<HexOutline> aHexOutline;          // per state, the colours they become while the unit has it (0280)
     bool bChargesOwnLevel = false;   // "chargesAtOwnLevel": true: its charged skills cast at its own level in them (Diablo's staves) (0325)
+    int nMale = -1;                // "male": true or false, for its titles and the lines about a player; -1 as its base (0289)
     bool bNoArrows = false;        // "bowsNeedNoArrows": true: its bows shoot with no arrows, none spent (Diablo's bows) (0324)
     int nSpellManaPercent = 100;   // "spellManaPercent": the part of a skill's mana cost it pays, before the row's minmana (0312)
     int nManaAdd = 0;              // "manaAdd": mana a new character has on top of its Energy, in 256ths (0091)
@@ -201,6 +205,7 @@ struct ModPlace
     std::string sDrop;                           // "drop": the monster.drop behaviour its monsters drop by (0089)
     bool bDiabloUi = false;                      // "ui": "diablo": its mod's "uiArt" screens for every class (0075)
     bool bExitsAsStairs = false;                 // "exitsAs": "stairs": its Diablo I exits are walked onto, not drawn (0134)
+    bool bDarkLava = false;                      // "lavaGlow": false: its lava takes the level's light (0508)
     int nPlayerLight = 0;                        // "playerLight": the player's light radius there, in squares (0336)
     bool bUnlitMissiles = false;                 // "unlitMissiles": missiles there drawn unlit, as Diablo's (0352)
     bool bLightThroughWalls = false;             // "lightThroughWalls": light there by distance alone, as Diablo's (0353)
@@ -216,11 +221,73 @@ struct ModPlace
     std::string sTownPortal;                     // "townPortal": the place (levels.txt Name) its town portals lead to and
                                                  // its dead come back in, not its act's town (0369)
     int nTownPortalX = -1, nTownPortalY = -1;    // "townPortalAt": in a town place, the square portals to it stand on (0369)
+    std::string sWayInShut;                      // "wayInShut": the objects.txt row that stands where its way in will, while a
+                                                 // quest keeps it shut but showing (WayInSet 2; 0515)
     std::string sWayInArt;                       // "wayInArt": the objects.txt row its way in is drawn as, in "from" only (0433)
+    int nWayInNear = 0;                          // "wayInPieceNear": the one nearest this piece (0513)
+    std::vector<std::string> aWayInPieceNames;   // those given by their Name (0518), put in aWayInPieces when first asked for
+    std::vector<int> aWayInPieces;               // "wayInPieces": its way in stands in one of these map pieces of "from" (0509),
+    int nWayInX = -1, nWayInY = -1;              // "wayInPieceAt": near that spot of it, in sub-tiles
     std::vector<std::pair<int, int>> aWayInAt;   // "wayInAt": its way in's spot in "from", per map "from" may pick, in
                                                  // sub-tiles from that level's corner (0434)
     std::string sHitRule;                        // "hitRule": its combat.hit behaviour, the chance an attack lands there (0316)
     std::string sSoundEnviron;                   // "soundEnviron": its soundenviron.txt row by Handle (0310): music, ambience
+};
+
+// "questLog": a quest of the mod's in Diablo II's own quest log, or where one of the shipped ones stands (0511)
+struct ModPanelQuest
+{
+    std::string sId, sIcon, sTitle;     // the mod's: its name to QuestPanelSet, its picture in data\\global\\ui\\menu, a string key
+    std::string sShipped;               // or "quest": a shipped one, by its picture (a4q3)
+    int nAct = 1, nSlot = 1;            // the page, and the place on it (1 to 6)
+};
+
+// "insets": one of Diablo II's own levels set inside another (docs/MODDING.md, "Insets"; engine/patches/0512). What the game's
+// side reads is IblisInset, below
+struct ModInset
+{
+    std::string sLevel, sIn;
+    int nX = 0, nY = 0, nWide = 0, nHigh = 0;      // in cells of 8 x 8 tiles
+    std::vector<unsigned char> aCells;
+    std::vector<int> aPieces, aPlaza, aEarth, aWalls, aFloors;
+    int nGateX = 0, nGateY = 0, nRuins = 1;
+    bool bNoLava = false;
+    int aKeep[3] = { -9999, 0, 0 };
+    int nOuterSets = 0, nInnerSets = 0;
+};
+// "mazePieces": map pieces a mod adds to a maze (0514): "piece" by its lvlprest.txt Name or Def
+struct ModMazePiece
+{
+    std::string sLevel, sPiece;
+    std::vector<std::string> aThen;     // "then": more pieces past it, each on the same side of the one before (0516)
+    int nSide = 0;
+    bool bFar = false;
+    int nFill = 0;
+};
+// "mazeRooms": the rooms a mod's maze is made of (0518): the lvlprest.txt Name of the room open on sides s (W, E, EW, S ...
+// NSEW, as the River of Flame's are named) is sRooms + s
+struct ModMazeRooms
+{
+    std::string sLevel, sRooms;
+    int nFill = 0;      // "fill": the Def of the blank piece laid round them
+};
+// "fixtures": an object, a townsperson or guards a mod puts in one of Diablo II's own levels (docs/MODDING.md, "Fixtures";
+// engine/patches/0500), once a game, as the room it stands in fills
+struct ModFixture
+{
+    std::string sId;                    // its name in the log and for its "ask"
+    std::string sLevel;                 // levels.txt Name
+    std::vector<int> aPieces;           // "pieces": lvlprest.txt Defs; it stands in the middle of one of the level's pieces
+    std::vector<std::string> aPieceNames;   // those given by their Name (0516), put in aPieces when the fixture is first asked for
+    int nNth = 0;                       // "nth": which of them, in the level's own order (0 the first; past the last wraps)
+    int nX = -1, nY = -1;               // "at": a spot, in sub-tiles from the piece's corner, or without pieces the level's
+    std::string sObject, sMonster;      // objects.txt Name; monstats.txt Id (a townsperson)
+    std::string sGuard, sGuardSuper;    // "guards": { "monster": Id or "superUnique": superuniques.txt Superunique,
+    int nGuards = 0, nPacks = 1;        //             "count": in a pack, "packs": packs }
+    std::string sState;                 // "state": a states.txt state its monster has (0509)
+    bool bFarthest = false;             // "farthest": the piece farthest from the level's middle (0509)
+    int nNear = 0;                                 // "near": the piece nearest one of this Def (0513)
+    std::string sAsk;                   // "ask": a level.fixture behaviour that says how many packs, or leaves it out
 };
 
 // "forms": a shape-shift skill whose form follows the weapons in hand (D2Game SKILLS/SkillDruid.cpp, engine/patches/0162)
@@ -281,6 +348,15 @@ struct Mod
     std::vector<std::string> aOptional, aLoadAfter, aLoadBefore, aIncompatible;
     std::vector<ModClass> aClasses;
     std::vector<ModPlace> aPlaces;
+    std::vector<ModFixture> aFixtures;                    // "fixtures" (0500)
+    std::vector<ModMazePiece> aMazePieces;                // "mazePieces" (0514)
+    std::vector<ModMazeRooms> aMazeRooms;                 // "mazeRooms" (0518)
+    std::vector<ModInset> aInsets;                        // "insets" (0512)
+    std::vector<ModPanelQuest> aPanelQuests;              // "questLog" (0511)
+    std::string sEffectStat, sEffectStrings;              // "itemEffects" (0506): the stat, its strings' first letters
+    bool bEffectOnce = false;                             // "itemEffects" "once": one such item worn at a time
+    int nTemperedColor = 0;                               // "itemEffects" "color": a tempered item's name
+    std::map<std::string, std::string> aFileAliases;      // "fileAliases": a game path, lower case -> the file read for it (0501)
     std::string sNativeLibrary;   // "native": its library, inside the mod (docs/MODDING.md, "Native mods")
     int nNativeInterface = 0;
     // "convert" (docs/MODDING.md, "Converted files"; engine/include/IblisModApi.h, IblisConvertHost): its converter
@@ -307,7 +383,7 @@ struct Mod
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
     struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; int nNoImmune; };
-    std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0454)
+    std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0654)
     std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
     int aMapChance[4] = {};             // a unique's or minion's, a superunique's
     int nMapAtlas = 0;                  // its "atlasBonus": percent for each map whose boss the character has killed
@@ -318,9 +394,9 @@ struct Mod
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
     bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
-    bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0448)
-    bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0453)
-    bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0455)
+    bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0648)
+    bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
+    bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
@@ -1204,7 +1280,7 @@ void ReadManifest(Mod& tMod)
             tMod.nAdvCubeY = (int)pCube->aItems[1].fValue;
         }
     }
-    if (const Json* pMaps = tManifest.Get("maps"))   // 0454
+    if (const Json* pMaps = tManifest.Get("maps"))   // 0654
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"maps\" in manifest.json is {\"list\": [{\"item\": item code, "
             "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name, \"noImmune\": physical, magic, fire, lightning, cold or poison}, ...], "
@@ -1572,6 +1648,316 @@ void ReadManifest(Mod& tMod)
             Fail("The mod \"" + tMod.sId + "\": \"cinematicsTab\" in manifest.json is a string key, the tab's name.");
         tMod.sCinematicsTab = pTab->sValue;
     }
+    if (const Json* pQuests = tManifest.Get("questLog"))   // 0511
+    {
+        const auto Text = [](const Json* p) { return p && p->eType == Json::String && !p->sValue.empty() && p->sValue.size() < 64; };
+        const auto Whole = [](const Json* p, int nMin, int nMax) {
+            return p && p->eType == Json::Number && p->fValue >= nMin && p->fValue <= nMax && p->fValue == (int)p->fValue; };
+        if (pQuests->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + "\": \"questLog\" in manifest.json is a list.");
+        for (const Json& tItem : pQuests->aItems)
+        {
+            const auto Get = [&](const char* szKey) { return tItem.eType == Json::Object ? tItem.Get(szKey) : nullptr; };
+            const bool bShipped = Get("quest") != nullptr;
+            if (!Whole(Get("act"), 1, 5) || !Whole(Get("slot"), 1, 6)
+                || (bShipped ? !Text(Get("quest")) : !Text(Get("id")) || !Text(Get("icon")) || !Text(Get("title"))))
+                Fail("The mod \"" + tMod.sId + "\": each \"questLog\" entry has an \"act\" (1 to 5) and a \"slot\" (1 to 6), and an "
+                     "\"id\", an \"icon\" and a \"title\" (a string key), or a shipped \"quest\" (its picture's name, a1q1 to a5q6).");
+            ModPanelQuest tQuest;
+            tQuest.nAct = (int)Get("act")->fValue;
+            tQuest.nSlot = (int)Get("slot")->fValue;
+            if (bShipped)
+                tQuest.sShipped = Lower(Get("quest")->sValue);
+            else
+            {
+                tQuest.sId = Get("id")->sValue;
+                tQuest.sIcon = Get("icon")->sValue;
+                tQuest.sTitle = Get("title")->sValue;
+            }
+            tMod.aPanelQuests.push_back(tQuest);
+        }
+    }
+    if (const Json* pMazes = tManifest.Get("mazePieces"))   // 0514
+    {
+        const std::string sWho = "The mod \"" + tMod.sId + "\": \"mazePieces\"";
+        if (pMazes->eType != Json::Array)
+            Fail(sWho + " in manifest.json is a list.");
+        for (const Json& tItem : pMazes->aItems)
+        {
+            const auto Of = [&tItem](const char* szName, int eType) -> const Json* {
+                const Json* p = tItem.eType == Json::Object ? tItem.Get(szName) : nullptr;
+                return p && (int)p->eType == eType ? p : nullptr; };
+            static const char* const aszSides[4] = { "west", "north", "east", "south" };   // as the maze code numbers them
+            const Json* pLevel = Of("level", Json::String);
+            const Json* pPiece = Of("piece", Json::String);
+            const Json* pSide = Of("side", Json::String);
+            ModMazePiece tPiece;
+            int nSide = 0;
+            while (pSide && nSide < 4 && pSide->sValue != aszSides[nSide])
+                ++nSide;
+            if (!pLevel || !pPiece || !pSide || nSide == 4)
+                Fail(sWho + ": each has a \"level\" (levels.txt Name), a \"piece\" (lvlprest.txt Name) and a \"side\": north, east, south or west.");
+            tPiece.sLevel = pLevel->sValue;
+            tPiece.sPiece = pPiece->sValue;
+            tPiece.nSide = nSide;
+            if (const Json* pFar = tItem.Get("wayOut"))
+            {
+                if (pFar->eType != Json::Bool)
+                    Fail(sWho + ": \"wayOut\" is true or false.");
+                tPiece.bFar = pFar->bValue;
+            }
+            if (const Json* pThen = tItem.Get("then"))   // 0516
+            {
+                if (pThen->eType != Json::Array || pThen->aItems.empty() || pThen->aItems.size() > 8)
+                    Fail(sWho + ": \"then\" is a list of 1 to 8 lvlprest.txt Names.");
+                for (const Json& tNext : pThen->aItems)
+                {
+                    if (tNext.eType != Json::String)
+                        Fail(sWho + ": \"then\" is a list of 1 to 8 lvlprest.txt Names.");
+                    tPiece.aThen.push_back(tNext.sValue);
+                }
+            }
+            if (const Json* pFill = tItem.Get("fill"))
+            {
+                if (pFill->eType != Json::Number || pFill->fValue < 1 || pFill->fValue > 65535)
+                    Fail(sWho + ": \"fill\" is a lvlprest.txt Def.");
+                tPiece.nFill = (int)pFill->fValue;
+            }
+            tMod.aMazePieces.push_back(tPiece);
+        }
+    }
+    if (const Json* pRooms = tManifest.Get("mazeRooms"))   // 0518
+    {
+        if (pRooms->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + "\": \"mazeRooms\" in manifest.json is a list.");
+        for (const Json& tItem : pRooms->aItems)
+        {
+            const Json* pLevel = tItem.eType == Json::Object ? tItem.Get("level") : nullptr;
+            const Json* pNames = tItem.eType == Json::Object ? tItem.Get("rooms") : nullptr;
+            if (!pLevel || pLevel->eType != Json::String || !pNames || pNames->eType != Json::String)
+                Fail("The mod \"" + tMod.sId + "\": \"mazeRooms\": each has a \"level\" (levels.txt Name) and \"rooms\", what the lvlprest.txt Names of its 15 rooms start with.");
+            const Json* pFill = tItem.Get("fill");
+            if (pFill && (pFill->eType != Json::Number || pFill->fValue < 1 || pFill->fValue > 65535))
+                Fail("The mod \"" + tMod.sId + "\": \"mazeRooms\": \"fill\" is a lvlprest.txt Def.");
+            tMod.aMazeRooms.push_back({ pLevel->sValue, pNames->sValue, pFill ? (int)pFill->fValue : 0 });
+        }
+    }
+    if (const Json* pInsets = tManifest.Get("insets"))   // 0512
+    {
+        const std::string sWho = "The mod \"" + tMod.sId + "\": \"insets\"";
+        // the whole numbers of a list of nEach-number rows (nEach 0: of a list of numbers), each nMin to nMax
+        const auto Rows = [&sWho](const Json* p, int nEach, int nMin, int nMax, const char* szWhat) {
+            std::vector<int> aOut;
+            const auto Add = [&](const Json& t) {
+                if (t.eType != Json::Number || t.fValue < nMin || t.fValue > nMax || t.fValue != (int)t.fValue)
+                    Fail(sWho + ": " + szWhat);
+                aOut.push_back((int)t.fValue); };
+            if (!p || p->eType != Json::Array)
+                Fail(sWho + ": " + szWhat);
+            for (const Json& tRow : p->aItems)
+            {
+                if (!nEach)
+                {
+                    Add(tRow);
+                    continue;
+                }
+                if (tRow.eType != Json::Array || (int)tRow.aItems.size() != nEach)
+                    Fail(sWho + ": " + szWhat);
+                for (const Json& tNumber : tRow.aItems)
+                    Add(tNumber);
+            }
+            return aOut; };
+        if (pInsets->eType != Json::Array)
+            Fail(sWho + " in manifest.json is a list.");
+        for (const Json& tItem : pInsets->aItems)
+        {
+            const Json* pLevel = tItem.eType == Json::Object ? tItem.Get("level") : nullptr;
+            const Json* pIn = tItem.eType == Json::Object ? tItem.Get("in") : nullptr;
+            if (!pLevel || pLevel->eType != Json::String || !pIn || pIn->eType != Json::String)
+                Fail(sWho + ": each has a \"level\" and the level it stands \"in\" (levels.txt Names).");
+            ModInset tInset;
+            tInset.sLevel = pLevel->sValue;
+            tInset.sIn = pIn->sValue;
+            const std::vector<int> aAt = Rows(tItem.Get("at"), 0, 1, 30, "\"at\" is [x, y], the cell of its corner, 1 to 30.");
+            const Json* pPieces = tItem.Get("pieces");
+            const size_t nAcross = pPieces && pPieces->eType == Json::Array && !pPieces->aItems.empty() ? pPieces->aItems[0].aItems.size() : 0;
+            if (aAt.size() != 2 || nAcross < 1 || nAcross > 9 || pPieces->aItems.size() > 9)
+                Fail(sWho + ": \"at\" is a cell [x, y], and \"pieces\" rows of 24 x 24 lvlprest.txt Defs, 0 for none, 9 x 9 at most.");
+            tInset.nX = aAt[0];
+            tInset.nY = aAt[1];
+            tInset.aPieces = Rows(pPieces, (int)nAcross, 0, 65535, "\"pieces\" is rows of as many lvlprest.txt Defs each, 0 for none.");
+            tInset.nWide = 3 * (int)nAcross;
+            tInset.nHigh = 3 * (int)pPieces->aItems.size();
+            tInset.aCells.resize(tInset.nWide * tInset.nHigh);
+            for (int i = 0; i < (int)tInset.aCells.size(); ++i)
+                tInset.aCells[i] = tInset.aPieces[i / tInset.nWide / 3 * nAcross + i % tInset.nWide / 3] != 0;
+            if (tItem.Get("leave"))
+            {
+                const std::vector<int> aLeave = Rows(tItem.Get("leave"), 2, 0, 26, "\"leave\" is a list of cells [x, y] given back to the level around it.");
+                for (size_t i = 0; i < aLeave.size(); i += 2)
+                    if (aLeave[i] < tInset.nWide && aLeave[i + 1] < tInset.nHigh)
+                        tInset.aCells[aLeave[i + 1] * tInset.nWide + aLeave[i]] = 0;
+            }
+            const std::vector<int> aGate = Rows(tItem.Get("gate"), 0, 0, 26, "\"gate\" is the cell [x, y] by which it is entered.");
+            if (aGate.size() != 2 || aGate[0] >= tInset.nWide || aGate[1] >= tInset.nHigh || !tInset.aCells[aGate[1] * tInset.nWide + aGate[0]])
+                Fail(sWho + ": \"gate\" is one of the inner level's own cells.");
+            tInset.nGateX = aGate[0];
+            tInset.nGateY = aGate[1];
+            if (tItem.Get("plaza"))
+                tInset.aPlaza = Rows(tItem.Get("plaza"), 2, -1, 27, "\"plaza\" is a list of cells [x, y] of the level around it, kept open.");
+            if (const Json* pRuins = tItem.Get("ruins"))
+            {
+                if (pRuins->eType != Json::Number || pRuins->fValue < 1 || pRuins->fValue > 16 || pRuins->fValue != (int)pRuins->fValue)
+                    Fail(sWho + ": \"ruins\" is how many times over the level around it has its ruins, 1 to 16.");
+                tInset.nRuins = (int)pRuins->fValue;
+            }
+            if (const Json* pLava = tItem.Get("noLava"))
+            {
+                if (pLava->eType != Json::Object)
+                    Fail(sWho + ": \"noLava\" is { \"keep\": [x, y, radius], \"earth\": [[x, y, width, height], ...] }, in tiles.");
+                tInset.bNoLava = true;
+                if (pLava->Get("keep"))
+                {
+                    const std::vector<int> aKeep = Rows(pLava->Get("keep"), 0, 0, 255, "\"keep\" is [x, y, radius], in tiles.");
+                    if (aKeep.size() != 3)
+                        Fail(sWho + ": \"keep\" is [x, y, radius], in tiles.");
+                    std::copy(aKeep.begin(), aKeep.end(), tInset.aKeep);
+                }
+                if (pLava->Get("earth"))
+                    tInset.aEarth = Rows(pLava->Get("earth"), 4, 0, 255, "\"earth\" is a list of [x, y, width, height], in tiles.");
+            }
+            if (const Json* pWalls = tItem.Get("walls"))
+            {
+                const std::vector<int> aSets = pWalls->eType == Json::Object
+                    ? Rows(pWalls->Get("tileSets"), 0, 0, 0x7FFFFFFF, "\"walls\" has \"tileSets\": [the outer level's, the inner one's], as Dt1Mask.") : std::vector<int>();
+                if (aSets.size() != 2)
+                    Fail(sWho + ": \"walls\" has \"tileSets\", two Dt1Masks, and \"tiles\".");
+                tInset.nOuterSets = aSets[0];
+                tInset.nInnerSets = aSets[1];
+                tInset.aWalls = Rows(pWalls->Get("tiles"), 5, 0, 255, "\"walls\"'s \"tiles\" is a list of [x, y, orientation, style, sequence], x and y in tiles.");
+            }
+            if (tItem.Get("floors"))   // 0513
+                tInset.aFloors = Rows(tItem.Get("floors"), 4, 0, 255, "\"floors\" is a list of [x, y, style, sequence], x and y in tiles.");
+            tMod.aInsets.push_back(tInset);
+        }
+    }
+    if (const Json* pFixtures = tManifest.Get("fixtures"))   // 0500
+    {
+        const auto Text = [](const Json* p) { return p && p->eType == Json::String && !p->sValue.empty(); };
+        const auto Whole = [](const Json* p, int nMin, int nMax) {
+            return p && p->eType == Json::Number && p->fValue >= nMin && p->fValue <= nMax && p->fValue == (int)p->fValue; };
+        if (pFixtures->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + "\": \"fixtures\" in manifest.json is a list.");
+        for (const Json& tItem : pFixtures->aItems)
+        {
+            const Json* pId = tItem.eType == Json::Object ? tItem.Get("id") : nullptr;
+            const Json* pLevel = tItem.eType == Json::Object ? tItem.Get("level") : nullptr;
+            if (!Text(pId) || !Text(pLevel))
+                Fail("The mod \"" + tMod.sId + "\": each \"fixtures\" entry has an \"id\" and a \"level\" (a levels.txt Name).");
+            const std::string sWho = "The mod \"" + tMod.sId + "\": the fixture \"" + pId->sValue + "\"";
+            ModFixture tFixture;
+            tFixture.sId = pId->sValue;
+            tFixture.sLevel = pLevel->sValue;
+            const Json* pPieces = tItem.Get("pieces");
+            const Json* pAt = tItem.Get("at");
+            if (!pPieces && !pAt)
+                Fail(sWho + " needs \"pieces\" to stand in, \"at\" a spot, or both (a spot in the piece).");
+            if (pPieces)
+            {
+                if (pPieces->eType != Json::Array || pPieces->aItems.empty())
+                    Fail(sWho + "'s \"pieces\" is a list of lvlprest.txt Defs.");
+                for (const Json& tPiece : pPieces->aItems)
+                {
+                    if (Text(&tPiece))   // 0516
+                    {
+                        tFixture.aPieceNames.push_back(tPiece.sValue);
+                        continue;
+                    }
+                    if (!Whole(&tPiece, 1, 65535))
+                        Fail(sWho + "'s \"pieces\" is a list of lvlprest.txt Defs or Names.");
+                    tFixture.aPieces.push_back((int)tPiece.fValue);
+                }
+            }
+            if (pAt)
+            {
+                if (pAt->eType != Json::Array || pAt->aItems.size() != 2 || !Whole(&pAt->aItems[0], 0, 4095) || !Whole(&pAt->aItems[1], 0, 4095))
+                    Fail(sWho + "'s \"at\" is [x, y], in sub-tiles from the level's corner, or from its piece's.");
+                tFixture.nX = (int)pAt->aItems[0].fValue;
+                tFixture.nY = (int)pAt->aItems[1].fValue;
+            }
+            if (const Json* pFarthest = tItem.Get("farthest"))
+            {
+                if (pFarthest->eType != Json::Bool || !pPieces)
+                    Fail(sWho + "'s \"farthest\" is true or false, for a fixture with \"pieces\".");
+                tFixture.bFarthest = pFarthest->bValue;
+            }
+            if (const Json* pNear = tItem.Get("near"))   // 0513
+            {
+                if (!Whole(pNear, 1, 65535) || !pPieces)
+                    Fail(sWho + "'s \"near\" is the lvlprest.txt Def of a piece, for a fixture with \"pieces\".");
+                tFixture.nNear = (int)pNear->fValue;
+            }
+            if (const Json* pNth = tItem.Get("nth"))
+            {
+                if (!Whole(pNth, 0, 255))
+                    Fail(sWho + "'s \"nth\" is a whole number from 0.");
+                tFixture.nNth = (int)pNth->fValue;
+            }
+            for (const auto& tWhat : { std::make_pair("object", &tFixture.sObject), std::make_pair("monster", &tFixture.sMonster),
+                                       std::make_pair("ask", &tFixture.sAsk), std::make_pair("state", &tFixture.sState) })
+                if (const Json* pWhat = tItem.Get(tWhat.first))
+                {
+                    if (!Text(pWhat))
+                        Fail(sWho + "'s \"" + tWhat.first + "\" is a name.");
+                    *tWhat.second = pWhat->sValue;
+                }
+            if (const Json* pGuards = tItem.Get("guards"))
+            {
+                const Json* pMonster = pGuards->eType == Json::Object ? pGuards->Get("monster") : nullptr;
+                const Json* pSuper = pGuards->eType == Json::Object ? pGuards->Get("superUnique") : nullptr;
+                const Json* pCount = pGuards->eType == Json::Object ? pGuards->Get("count") : nullptr;
+                const Json* pPacks = pGuards->eType == Json::Object ? pGuards->Get("packs") : nullptr;
+                if (Text(pMonster) == Text(pSuper) || (Text(pMonster) && !Whole(pCount, 1, 16)) || (pPacks && !Whole(pPacks, 1, 16)))
+                    Fail(sWho + "'s \"guards\" is { \"monster\": a monstats Id, \"count\": 1 to 16, \"packs\": 1 to 16 } or { \"superUnique\": a superuniques.txt name }.");
+                if (Text(pMonster))
+                    tFixture.sGuard = pMonster->sValue;
+                else
+                    tFixture.sGuardSuper = pSuper->sValue;
+                tFixture.nGuards = pCount ? (int)pCount->fValue : 1;
+                tFixture.nPacks = pPacks ? (int)pPacks->fValue : 1;
+            }
+            if (tFixture.sObject.empty() && tFixture.sMonster.empty() && tFixture.nGuards == 0)
+                Fail(sWho + " puts nothing there: it needs an \"object\", a \"monster\" or \"guards\".");
+            tMod.aFixtures.push_back(tFixture);
+        }
+    }
+    if (const Json* pEffects = tManifest.Get("itemEffects"))   // 0506
+    {
+        const Json* pStat = pEffects->eType == Json::Object ? pEffects->Get("stat") : nullptr;
+        const Json* pStrings = pEffects->eType == Json::Object ? pEffects->Get("strings") : nullptr;
+        const Json* pOnce = pEffects->eType == Json::Object ? pEffects->Get("once") : nullptr;
+        const Json* pColor = pEffects->eType == Json::Object ? pEffects->Get("temperedColor") : nullptr;
+        if (!pStat || pStat->eType != Json::String || pStat->sValue.empty() || !pStrings || pStrings->eType != Json::String
+            || pStrings->sValue.empty() || (pOnce && pOnce->eType != Json::Bool)
+            || (pColor && (pColor->eType != Json::Number || pColor->fValue < 1 || pColor->fValue > 12)))
+            Fail("The mod \"" + tMod.sId + "\": \"itemEffects\" in manifest.json is { \"stat\": an itemstatcost.txt Stat, \"strings\": what its string keys start with, \"once\": true or false, \"temperedColor\": 1 to 12 }.");
+        tMod.sEffectStat = pStat->sValue;
+        tMod.sEffectStrings = pStrings->sValue;
+        tMod.bEffectOnce = pOnce && pOnce->bValue;
+        tMod.nTemperedColor = pColor ? (int)pColor->fValue : 0;
+    }
+    if (const Json* pAliases = tManifest.Get("fileAliases"))   // 0501
+    {
+        if (pAliases->eType != Json::Object)
+            Fail("The mod \"" + tMod.sId + "\": \"fileAliases\" in manifest.json is { a game path: the game's file read for it }.");
+        for (const auto& tAlias : pAliases->aMembers)
+        {
+            if (tAlias.second.eType != Json::String || tAlias.first.empty() || tAlias.second.sValue.empty())
+                Fail("The mod \"" + tMod.sId + "\": \"fileAliases\" in manifest.json is { a game path: the game's file read for it }.");
+            const auto Path = [](std::string sPath) { for (char& c : sPath) if (c == '/') c = '\\'; return sPath; };
+            tMod.aFileAliases[Lower(Path(tAlias.first))] = Path(tAlias.second.sValue);
+        }
+    }
     if (const Json* pPlaces = tManifest.Get("places"))
     {
         if (pPlaces->eType != Json::Array)
@@ -1606,6 +1992,12 @@ void ReadManifest(Mod& tMod)
                 if (pExitsAs->eType != Json::String || (pExitsAs->sValue != "stairs" && pExitsAs->sValue != "portals"))
                     Fail("The mod \"" + tMod.sId + "\": the place \"" + tPlace.sLevel + "\" has an \"exitsAs\" that isn't \"stairs\" or \"portals\".");
                 tPlace.bExitsAsStairs = pExitsAs->sValue == "stairs";
+            }
+            if (const Json* pGlow = tItem.Get("lavaGlow"))   // 0508
+            {
+                if (pGlow->eType != Json::Bool)
+                    Fail("The mod \"" + tMod.sId + "\": the place \"" + tPlace.sLevel + "\" has a \"lavaGlow\" that isn't true or false.");
+                tPlace.bDarkLava = !pGlow->bValue;
             }
             if (const Json* pLight = tItem.Get("playerLight"))
             {
@@ -1787,6 +2179,27 @@ void ReadManifest(Mod& tMod)
                 tPlace.nTownPortalX = (int)pAt->aItems[0].fValue;
                 tPlace.nTownPortalY = (int)pAt->aItems[1].fValue;
             }
+            if (const Json* pPieces = tItem.Get("wayInPieces"))   // 0509
+            {
+                const auto Whole = [](const Json& t, int nMin) { return t.eType == Json::Number && t.fValue >= nMin && t.fValue <= 65535 && t.fValue == (int)t.fValue; };
+                bool bGood = pPieces->eType == Json::Array && !pPieces->aItems.empty();
+                for (size_t i = 0; bGood && i < pPieces->aItems.size(); ++i)
+                    if (pPieces->aItems[i].eType == Json::String)   // 0518
+                        tPlace.aWayInPieceNames.push_back(pPieces->aItems[i].sValue);
+                    else if ((bGood = Whole(pPieces->aItems[i], 1)))
+                        tPlace.aWayInPieces.push_back((int)pPieces->aItems[i].fValue);
+                const Json* pNear = tItem.Get("wayInPieceNear");   // 0513
+                if (pNear && bGood && (bGood = Whole(*pNear, 1)))
+                    tPlace.nWayInNear = (int)pNear->fValue;
+                const Json* pPieceAt = tItem.Get("wayInPieceAt");
+                if (pPieceAt && bGood && (bGood = pPieceAt->eType == Json::Array && pPieceAt->aItems.size() == 2 && Whole(pPieceAt->aItems[0], 0) && Whole(pPieceAt->aItems[1], 0)))
+                {
+                    tPlace.nWayInX = (int)pPieceAt->aItems[0].fValue;
+                    tPlace.nWayInY = (int)pPieceAt->aItems[1].fValue;
+                }
+                if (!bGood)
+                    Fail("The mod \"" + tMod.sId + "\": the place \"" + tPlace.sLevel + "\": \"wayInPieces\" is a list of lvlprest.txt Defs or Names, \"wayInPieceAt\" [x, y] in sub-tiles from the piece's corner, \"wayInPieceNear\" the Def of a piece.");
+            }
             if (const Json* pWayAt = tItem.Get("wayInAt"))   // 0434
             {
                 if (pWayAt->eType != Json::Array || pWayAt->aItems.empty())
@@ -1798,6 +2211,12 @@ void ReadManifest(Mod& tMod)
                         Fail("The mod \"" + tMod.sId + "\": the place \"" + tPlace.sLevel + "\" has a \"wayInAt\" entry that isn't a sub-tile's [x, y].");
                     tPlace.aWayInAt.push_back(std::make_pair((int)tAt.aItems[0].fValue, (int)tAt.aItems[1].fValue));
                 }
+            }
+            if (const Json* pWayShut = tItem.Get("wayInShut"))   // 0515
+            {
+                if (pWayShut->eType != Json::String || pWayShut->sValue.empty())
+                    Fail("The mod \"" + tMod.sId + "\": the place \"" + tPlace.sLevel + "\" has a \"wayInShut\" that isn't an objects.txt row's Name.");
+                tPlace.sWayInShut = pWayShut->sValue;
             }
             if (const Json* pWayArt = tItem.Get("wayInArt"))   // 0433
             {
@@ -2049,6 +2468,12 @@ void ReadManifest(Mod& tMod)
                 if (pOwnLevel->eType != Json::Bool)
                     Fail("The mod \"" + tMod.sId + "\": the class \"" + tClass.sName + "\" has a \"chargesAtOwnLevel\" that isn't true or false.");
                 tClass.bChargesOwnLevel = pOwnLevel->bValue;
+            }
+            if (const Json* pMale = tItem.Get("male"))   // 0289
+            {
+                if (pMale->eType != Json::Bool)
+                    Fail("The mod \"" + tMod.sId + "\": the class \"" + tClass.sName + "\" has a \"male\" that isn't true or false.");
+                tClass.nMale = pMale->bValue ? 1 : 0;
             }
             if (const Json* pNoArrows = tItem.Get("bowsNeedNoArrows"))
             {
@@ -2604,6 +3029,41 @@ extern "C" int IBLIS_UserTeleport(int nSquareX, int nSquareY);
 extern "C" int IBLIS_UserCastSkill(int nSkillId, int nSkillLevel);
 extern "C" int IBLIS_UserGold(int nGold);
 extern "C" int IBLIS_UserItemInfo(unsigned int nItemId, IblisUserItemInfo* pInfo);   // D2Game/SKILLS/Skills.cpp (0198)
+extern "C" int IBLIS_CubeItemIsA(unsigned int nItemId, const char* szTypeCode);   // D2Game/PLAYER/PlrTrade.cpp (0504)
+extern "C" int IBLIS_CubeTemper(const IblisTemper* pTemper);
+extern "C" int IBLIS_WornHeal(int nLife, int nMana);   // D2Game/UNIT/SUnitDmg.cpp (0505)
+extern "C" int IBLIS_WornStun(int nFrames);
+extern "C" int IBLIS_WornDestroy(void);
+extern "C" int IBLIS_WornBegin(void* pGame, unsigned int nPlayerId, int nTargetType, unsigned int nTargetId, const char* szStat,
+    int* anValues, int nMax, int* pbUndead, int* pbDemon);   // D2Game/SKILLS/Skills.cpp (0292), to IBLIS_SkillWears
+extern "C" void IBLIS_WornAbout(int nValue);
+extern "C" void IBLIS_WornDone();
+extern "C" int IBLIS_WornRandom(int nRange);
+extern "C" int IBLIS_WornStat(const char* szStat, int bTarget);
+extern "C" int IBLIS_WornCast(const char* szSkill, int nLevel, int bAtTarget);
+extern "C" int IBLIS_WornSpendMana(int nMana);
+extern "C" int IBLIS_WornRecharge(int nCharges);
+extern "C" int IBLIS_WornRaise();
+extern "C" int IBLIS_WornDropAgain();
+extern "C" int IBLIS_WornLoseLife(int nLife);
+extern "C" int IBLIS_WornWeapon();
+extern "C" int IBLIS_WornEnhance(int nAdd, int nMost, int nBreak);
+extern "C" int IBLIS_SkillWears(const char* szStat, int nValue);
+extern "C" int IBLIS_SkillCharges(const char* szState, const char* szSkill, int nAdd, int nMost, int nFrames);   // 0294
+extern "C" int IBLIS_CltMissileOwnerWears(void* pUnit, const char* szStat, int nValue);   // D2Client/UNIT/Missile.cpp (0292)
+extern "C" int IBLIS_MissileOwnerWears(const char* szStat, int nValue);   // below
+extern "C" int IBLIS_MissileFindMissile(const char* szMissile, int nRadius, int* pnTargetX, int* pnTargetY);
+extern "C" int IBLIS_TradeBegin(unsigned int nNpcId);   // 0290, D2Game UNIT/SUNITNPC.CPP
+extern "C" int IBLIS_TradeAddFlat(const char* szItem, int nItemLevel, int nQuality, const char* szPrefix, const char* szSuffix,
+    const char* szUnique, const char* szChargedSkill, int nChargedLevel, int nCharges, unsigned int nSeed, int nTag, int nFlags);
+extern "C" int IBLIS_TradeOpen(int nFlags);
+static int TradeAdd(const IblisMonsterDrop* pItem, unsigned int nSeed, int nTag, int nFlags)
+{
+    return pItem && pItem->szItem && *pItem->szItem
+        && IBLIS_TradeAddFlat(pItem->szItem, pItem->nItemLevel > 0 ? pItem->nItemLevel : 1, pItem->nQuality, pItem->szPrefix, pItem->szSuffix,
+                              pItem->szUnique, pItem->szChargedSkill, pItem->nChargedLevel, pItem->nCharges, nSeed, nTag, nFlags);
+}
+extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
 extern "C" int IBLIS_UserGoldRoom();
 extern "C" int IBLIS_UserRechargeItem(unsigned int nItemId);   // D2Game/SKILLS/Skills.cpp (0301)
 extern "C" int IBLIS_ObjectReset(int nSquareX, int nSquareY);   // 0116
@@ -2638,6 +3098,9 @@ static std::string& ItemSaveFolder();
 static int QuestMissile(const char* szMissile, int nSquareX, int nSquareY);   // 0346
 static int QuestPicture(const char* szKey);   // 0347
 static int QuestObjectAdd(const char* szObject, int nSquareX, int nSquareY);   // 0348
+static int QuestMonsterLeave(int nLevelId, const char* szMonster, const char* szSound, int nFrames);   // 0510
+static int QuestPanelSet(const char* szQuest, int nState, const char* szTextKey, const char* szLastKey, const char* szLastSound, int bTell);   // 0511
+static int QuestStateRead(int nQuest, int nState);   // 0517
 static unsigned int QuestItemLaid(const char* szKey);   // 0351
 extern "C" int IBLIS_HitAttackerStat(const char* szStat);   // D2Game/UNIT/SUnitDmg.cpp (0359)
 extern "C" int IBLIS_HitAttackerLoseLife(int nLife);   // D2Game/UNIT/SUnitDmg.cpp (0360)
@@ -2681,11 +3144,43 @@ std::string& BehaviourReport()
     return s;
 }
 
-const char* const kBehaviourKinds[] = { "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move", "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit", "object.label", "skill.summon" };
+// A mod's native library. On Linux it is the .so of the same name beside the .dll the manifest names (the Win32 layer
+// there loads no Windows library), so one mod can carry both.
+#ifdef __linux__
+std::string NativeFile(const std::string& sDll)
+{
+    std::string sPath = sDll;
+    if (sPath.size() > 4 && Lower(sPath.substr(sPath.size() - 4)) == ".dll")
+        sPath.replace(sPath.size() - 4, 4, ".so");
+    if (sPath.size() > 2 && sPath[1] == ':')   // Z:\ is the root
+        sPath.erase(0, 2);
+    for (char& c : sPath)
+        if (c == '\\')
+            c = '/';
+    return sPath;
+}
+HMODULE OpenNative(const std::string& sPath)
+{
+    void* pLibrary = dlopen(NativeFile(sPath).c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!pLibrary)
+        std::fprintf(stderr, "%s\n", dlerror());
+    return static_cast<HMODULE>(pLibrary);
+}
+void* NativeSymbol(HMODULE hLibrary, const char* szName) { return dlsym(hLibrary, szName); }
+#else
+HMODULE OpenNative(const std::string& sPath) { return LoadLibraryA(sPath.c_str()); }
+void* NativeSymbol(HMODULE hLibrary, const char* szName) { return reinterpret_cast<void*>(GetProcAddress(hLibrary, szName)); }
+#endif
+const char* const kBehaviourKinds[] = { "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move", "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit", "object.label", "skill.summon", "level.fixture", "cube.transmute", "worn.effect", "worn.item", "missile.hit", "missile.stop" };
 
 void NativeLog(const char* szLine);
 void AppendFile(const std::string& sPath, const std::string& sText);
 void WriteLockReport(ModState& tState);   // E6, at the end of the file
+// a missile may have one behaviour of each of its kinds (engine/patches/0298): its hit and its stop are kept under names of their own
+std::string BehaviourKey(const char* szKind, const char* szName)
+{
+    return std::strcmp(szKind, "missile.hit") == 0 || std::strcmp(szKind, "missile.stop") == 0 ? std::string(szKind) + ":" + szName : szName;
+}
 int NativeRegister(const char* szKind, const char* szName, void* pfnBehaviour)
 {
     if (!szKind || !szName || !*szName || !pfnBehaviour)
@@ -2698,13 +3193,14 @@ int NativeRegister(const char* szKind, const char* szName, void* pfnBehaviour)
         BehaviourReport() += "  " + Initialising() + ": the kind \"" + szKind + "\" (of " + szName + ") isn't one this engine has\r\n";
         return 0;
     }
-    const auto it = Behaviours().find(szName);
+    const std::string sKey = BehaviourKey(szKind, szName);
+    const auto it = Behaviours().find(sKey);
     if (it != Behaviours().end())
     {
         BehaviourReport() += "  " + std::string(szName) + " (" + szKind + "): registered by " + it->second.sMod + ", and again by " + Initialising() + ", which is refused\r\n";
         return 0;
     }
-    Behaviours()[szName] = Behaviour{ szKind, Initialising(), pfnBehaviour };
+    Behaviours()[sKey] = Behaviour{ szKind, Initialising(), pfnBehaviour };
     BehaviourReport() += "  " + std::string(szName) + " (" + szKind + "): " + Initialising() + "\r\n";
     return 1;
 }
@@ -2743,11 +3239,11 @@ void LoadNatives(ModState& tState)
             Fail(sWho + " is an .mpq with a native library: native libraries load from a folder or a .zip mod.");
         if (sPath.empty() || !IsFile(sPath))
             Fail(sWho + " names the native library " + pMod->sNativeLibrary + ", which isn't in the mod.");
-        HMODULE hLibrary = LoadLibraryA(sPath.c_str());
+        HMODULE hLibrary = OpenNative(sPath);
         if (!hLibrary)
             Fail(sWho + ": its native library " + pMod->sNativeLibrary + " didn't load (Windows error " + std::to_string(GetLastError())
                 + "): it may be built for another platform (the engine is 64-bit) or need a library that's missing.");
-        const IblisModInitFn pfnInit = reinterpret_cast<IblisModInitFn>(GetProcAddress(hLibrary, "IblisModInit"));
+        const IblisModInitFn pfnInit = reinterpret_cast<IblisModInitFn>(NativeSymbol(hLibrary, "IblisModInit"));
         if (!pfnInit)
             Fail(sWho + ": its native library " + pMod->sNativeLibrary + " has no IblisModInit (engine/include/IblisModApi.h).");
         static const std::string sVersion = kEngineVersion;
@@ -2849,6 +3345,9 @@ void LoadNatives(ModState& tState)
         tEngine.QuestMissile = &QuestMissile;   // 0346
         tEngine.QuestPicture = &QuestPicture;   // 0347
         tEngine.QuestObjectAdd = &QuestObjectAdd;   // 0348
+        tEngine.QuestMonsterLeave = &QuestMonsterLeave;   // 0510
+        tEngine.QuestPanelSet = &QuestPanelSet;   // 0511
+        tEngine.QuestStateRead = &QuestStateRead;   // 0517
         tEngine.QuestItemLaid = &QuestItemLaid;   // 0351
         tEngine.HitAttackerStat = &IBLIS_HitAttackerStat;   // 0359
         tEngine.HitAttackerLoseLife = &IBLIS_HitAttackerLoseLife;   // 0360
@@ -2866,6 +3365,28 @@ void LoadNatives(ModState& tState)
         tEngine.AiState = &IBLIS_AiState;
         tEngine.ModSetting = &IBLIS_ModSetting;   // 0435
         tEngine.UserItemInfo = &IBLIS_UserItemInfo;   // 0198
+        tEngine.CubeItemIsA = &IBLIS_CubeItemIsA;     // 0504
+        tEngine.CubeTemper = &IBLIS_CubeTemper;
+        tEngine.WornHeal = &IBLIS_WornHeal;           // 0505
+        tEngine.WornStun = &IBLIS_WornStun;
+        tEngine.WornDestroy = &IBLIS_WornDestroy;
+        tEngine.TradeBegin = &IBLIS_TradeBegin;   // 0290
+        tEngine.TradeAdd = &TradeAdd;
+        tEngine.TradeOpen = &IBLIS_TradeOpen;
+        tEngine.WornRandom = &IBLIS_WornRandom;   // 0292
+        tEngine.WornStat = &IBLIS_WornStat;
+        tEngine.WornCast = &IBLIS_WornCast;
+        tEngine.WornSpendMana = &IBLIS_WornSpendMana;
+        tEngine.WornRecharge = &IBLIS_WornRecharge;
+        tEngine.WornRaise = &IBLIS_WornRaise;
+        tEngine.WornDropAgain = &IBLIS_WornDropAgain;
+        tEngine.WornLoseLife = &IBLIS_WornLoseLife;
+        tEngine.WornWeapon = &IBLIS_WornWeapon;
+        tEngine.WornEnhance = &IBLIS_WornEnhance;
+        tEngine.SkillWears = &IBLIS_SkillWears;
+        tEngine.MissileOwnerWears = &IBLIS_MissileOwnerWears;
+        tEngine.MissileFindMissile = &IBLIS_MissileFindMissile;   // 0293
+        tEngine.SkillCharges = &IBLIS_SkillCharges;   // 0294
         tEngine.UserGoldRoom = &IBLIS_UserGoldRoom;
         tEngine.UserRechargeItem = &IBLIS_UserRechargeItem;   // 0301
         tEngine.QuestPlayerItem = &QuestPlayerItem;
@@ -3594,7 +4115,7 @@ extern "C" int IBLIS_ModEvent(const char* szEvent)
     return 0;
 }
 
-// Whether a mod in the profile gives charms an inventory tab of their own ("charmInventory"; engine/patches/0448).
+// Whether a mod in the profile gives charms an inventory tab of their own ("charmInventory"; engine/patches/0648).
 extern "C" int IBLIS_ModCharmInventory()
 {
     for (const auto& pMod : State().aMods)
@@ -3603,7 +4124,7 @@ extern "C" int IBLIS_ModCharmInventory()
     return 0;
 }
 
-// Whether a mod in the profile lets mercenaries wear gloves, boots and a belt ("mercenaryGear"; engine/patches/0453).
+// Whether a mod in the profile lets mercenaries wear gloves, boots and a belt ("mercenaryGear"; engine/patches/0653).
 extern "C" int IBLIS_ModMercenaryGear()
 {
     for (const auto& pMod : State().aMods)
@@ -3612,7 +4133,7 @@ extern "C" int IBLIS_ModMercenaryGear()
     return 0;
 }
 
-// Whether a mod in the profile shows damage numbers over monsters ("damageNumbers"; engine/patches/0455).
+// Whether a mod in the profile shows damage numbers over monsters ("damageNumbers"; engine/patches/0655).
 extern "C" int IBLIS_ModDamageNumbers()
 {
     for (const auto& pMod : State().aMods)
@@ -3637,7 +4158,7 @@ namespace
 int LevelIdByName(const std::string& sName);
 }
 
-// Maps (engine/patches/0454, docs/MODDING.md "Maps"): the first mod in the profile with a manifest "maps" gives the items
+// Maps (engine/patches/0654, docs/MODDING.md "Maps"): the first mod in the profile with a manifest "maps" gives the items
 // that open a level of their own, each map's levels (one a run) and boss, and how they drop. D2Game MONSTER/MonsterUnique.cpp.
 static const Mod* MapsMod()
 {
@@ -3879,6 +4400,17 @@ extern "C" void IBLIS_ModCheckClassCount(int nRows)
         + " new ones in manifest.json (\"classes\"). Each class a mod adds needs both: a charstats.txt row and a manifest entry, in the same order.");
 }
 
+// Whether a class's characters are men, for their titles and the lines about them ("male"; without it, as its base class).
+// D2Win/Src/D2Comp.cpp, D2Client/GAME/Roster.cpp (0289)
+extern "C" int IBLIS_ModClassMale(int nClass)
+{
+    const ModClass* pClass = ModClassAt(nClass);
+    if (pClass && pClass->nMale >= 0)
+        return pClass->nMale;
+    const int nBase = pClass ? pClass->nBase : nClass;
+    return nBase != 0 && nBase != 1 && nBase != 6;
+}
+
 extern "C" const char* IBLIS_ModClassName(int nClass)
 {
     const ModClass* pClass = ModClassAt(nClass);
@@ -4095,7 +4627,7 @@ std::map<std::pair<int, int>, int> gaClassSounds;               // (class, base 
 }
 
 // The client's sound table as it loads (its text, the mods' patches merged): the rows' names, for soundPrefix.
-std::vector<std::string> gaLootSoundFiles;                      // LootSounds\\*.wav beside the game (0445)
+std::vector<std::string> gaLootSoundFiles;                      // LootSounds\\*.wav beside the game (0645)
 
 extern "C" void IBLIS_ModSoundNames(const char* pText, int nSize)
 {
@@ -4197,7 +4729,7 @@ extern "C" int IBLIS_ModFindFile(const char* szName, char* szOut, int nOutSize, 
     }
     if (sName[0] == '\\' || sName.find(':') != std::string::npos || sName.find("..") != std::string::npos || NotContent(Lower(sName)))
         return 0;
-    // the loot filter's own sounds (LootSoundRows, 0445)
+    // the loot filter's own sounds (LootSoundRows, 0645)
     const size_t nLootSound = Lower(sName).find("\\sfx\\lootsounds\\");
     if (nLootSound != std::string::npos)
     {
@@ -4273,6 +4805,39 @@ extern "C" int IBLIS_ModFindFile(const char* szName, char* szOut, int nOutSize, 
     return 0;
 }
 
+// The file a game path is read from when a mod's "fileAliases" names another (engine/patches/0501), the last mod first;
+// szName itself when none does. The name returned stays while the game runs. Under Storm's file lock.
+extern "C" const char* IBLIS_ModFileAlias(const char* szName)
+{
+    const ModState& tState = State();
+    static int nAny = -1;
+    if (!tState.bActive || !szName || nAny == 0)
+        return szName;
+    if (nAny < 0)
+    {
+        nAny = 0;
+        for (const auto& pMod : tState.aMods)
+            nAny |= !pMod->aFileAliases.empty();
+        if (!nAny)
+            return szName;
+    }
+    std::string sKey = Lower(szName);
+    for (char& c : sKey)
+        if (c == '/')
+            c = '\\';
+    for (auto it = tState.aMods.rbegin(); it != tState.aMods.rend(); ++it)
+    {
+        const auto itAlias = (*it)->aFileAliases.find(sKey);
+        if (itAlias != (*it)->aFileAliases.end())
+        {
+            if (tState.bLog)
+                LogServed(szName, "the game's own " + itAlias->second);
+            return itAlias->second.c_str();
+        }
+    }
+    return szName;
+}
+
 // A unit's sprite file (the .dcc path Diablo II asks for) that a mod brings as a .dc6 and no mod brings as a .dcc:
 // 1, and the game reads the .dc6 (whole-body sprites, docs/MODDING.md). Answers are kept per path.
 extern "C" int IBLIS_ModPrefersDc6(const char* szDccPath)
@@ -4293,6 +4858,9 @@ extern "C" int IBLIS_ModPrefersDc6(const char* szDccPath)
         char szPath[MAX_PATH];
         void* hArchive = nullptr;
         nResult = IBLIS_ModFindFile(sDc6.c_str(), szPath, sizeof(szPath), &hArchive) && !IBLIS_ModFindFile(sDcc.c_str(), szPath, sizeof(szPath), &hArchive);
+        // or that a mod's "fileAliases" gives one of the game's own .dc6 files, as the Hell Gate's are (0516)
+        if (!nResult && IBLIS_ModFileAlias(sDcc.c_str()) == sDcc.c_str() && IBLIS_ModFileAlias(sDc6.c_str()) != sDc6.c_str())
+            nResult = 1;
     }
     aKnown[sDcc] = nResult;
     return nResult;
@@ -4350,6 +4918,20 @@ extern "C" int IBLIS_ModPlacePlayerLight(int nLevelId)
                 if (tPlace.nPlayerLight > 0 && LevelIdByName(tPlace.sLevel) == nLevelId)
                     snLight = 2 * tPlace.nPlayerLight;
     return snLight;
+}
+
+// Whether level nLevelId's place has lava that doesn't glow ("lavaGlow": false; 0508). Asked for every lava tile drawn:
+// kept for the last level.
+extern "C" int IBLIS_ModPlaceDarkLava(int nLevelId)
+{
+    static int snLevel = -1, snDark = 0;
+    if (nLevelId != snLevel)
+    {
+        const ModPlace* pPlace = nLevelId > 136 ? PlaceOfLevel(nLevelId) : nullptr;
+        snLevel = nLevelId;
+        snDark = pPlace && pPlace->bDarkLava;
+    }
+    return snDark;
 }
 
 // Whether a missile of row szMissile (missiles.txt's Missile) is drawn unlit in level nLevelId's place: the place says
@@ -5212,6 +5794,14 @@ extern "C" const char* IBLIS_ModTownPortalArt(void)
     return nullptr;
 }
 
+// The objects.txt row (its Name) that stands where place nPlace's way in will while it is shut but showing ("wayInShut",
+// WayInSet 2; 0515), or null.
+extern "C" const char* IBLIS_ModWayInShut(int nPlace)
+{
+    const ModPlace* pPlace = PlaceOfLevel(nPlace);
+    return pPlace && !pPlace->sWayInShut.empty() ? pPlace->sWayInShut.c_str() : nullptr;
+}
+
 // The objects.txt row (its Name) place nPlace's way in is drawn as in its "from" level ("wayInArt"; 0433), or null.
 extern "C" const char* IBLIS_ModWayInArt(int nPlace)
 {
@@ -5229,6 +5819,34 @@ extern "C" int IBLIS_ModWayInAt(int nPlace, int nMap, int* pnX, int* pnY)
     *pnX = pPlace->aWayInAt[nMap].first;
     *pnY = pPlace->aWayInAt[nMap].second;
     return 1;
+}
+
+static std::map<std::string, int> gaPresetIds;   // lvlprest.txt's Def by Name (0514)
+
+// The map pieces place nPlace's way in may stand in ("wayInPieces"; 0509), and the spot in it, -1 for its middle: how many
+extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnNear, int* pnX, int* pnY)
+{
+    const ModPlace* pPlace = nPlace > 136 ? PlaceOfLevel(nPlace) : nullptr;
+    if (!pPlace)
+        return 0;
+    static std::mutex tNames;
+    {
+        std::lock_guard<std::mutex> tGuard(tNames);   // the names are worked out once (0518)
+        ModPlace& tNamed = *const_cast<ModPlace*>(pPlace);
+        for (const std::string& sName : tNamed.aWayInPieceNames)
+        {
+            const auto it = gaPresetIds.find(Lower(sName));
+            if (it == gaPresetIds.end())
+                Fail("The place \"" + pPlace->sLevel + "\": \"wayInPieces\": lvlprest.txt has no row \"" + sName + "\".");
+            tNamed.aWayInPieces.push_back(it->second);
+        }
+        tNamed.aWayInPieceNames.clear();
+    }
+    *ppnPieces = pPlace->aWayInPieces.data();
+    *pnNear = pPlace->nWayInNear;
+    *pnX = pPlace->nWayInX;
+    *pnY = pPlace->nWayInY;
+    return (int)pPlace->aWayInPieces.size();
 }
 
 // The places whose way in stands in level nLevelId: the nIndex-th one's level id, or 0 after the last.
@@ -5250,12 +5868,13 @@ extern "C" int IBLIS_ModWayIn(int nLevelId, int nIndex)
     return 0;
 }
 
+
 // The tables a place needs numbers in: levels.txt rows a mod adds get their Id (their row's number, the
-// "Expansion" line not counted), lvlprest.txt rows their Def, and lvlprest.txt's LevelId may name a level; and
-// monstats.txt rows a mod adds their hcIdx. lvlmaze.txt's Level may name a level too (0454).
+// "Expansion" line not counted), lvlprest.txt rows their Def, and lvlprest.txt's LevelId and lvlmaze.txt's Level may name a level; and
+// monstats.txt rows a mod adds their hcIdx.
 static void NumberAddedRows(const std::string& sTable, const std::vector<std::string>& aHeader, std::vector<std::vector<std::string>>& aRows)
 {
-    const bool bLevels = sTable == "levels", bPresets = sTable == "lvlprest", bMazes = sTable == "lvlmaze";
+    const bool bLevels = sTable == "levels", bPresets = sTable == "lvlprest", bMazes = sTable == "lvlmaze";   // 0507: a maze's too
     if (sTable == "monstats")
     {
         // monstats.txt rows a mod adds with hcIdx blank get the number after the row before them
@@ -5293,6 +5912,8 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
             aRow[nNumber] = std::to_string(nIndex);
         if (bLevels && nNumber >= 0 && static_cast<int>(aRow.size()) > nNumber)
             gaLevelIds[Lower(aRow[0])] = std::atoi(aRow[nNumber].c_str());
+        if (bPresets && nNumber >= 0 && static_cast<int>(aRow.size()) > nNumber)
+            gaPresetIds[Lower(aRow[0])] = std::atoi(aRow[nNumber].c_str());   // 0514
         if (nLevel >= 0 && static_cast<int>(aRow.size()) > nLevel && !aRow[nLevel].empty()
             && aRow[nLevel].find_first_not_of("-0123456789") != std::string::npos)
         {
@@ -5302,6 +5923,20 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
             aRow[nLevel] = std::to_string(nId);
         }
         ++nIndex;
+    }
+    // a level's Vis0 to Vis7 may name a level too (0514), one further down included
+    for (int nVis = 0; bLevels && nVis < 8; ++nVis)
+    {
+        const int nColumn = Column(("Vis" + std::to_string(nVis)).c_str());
+        for (auto& aRow : aRows)
+            if (nColumn >= 0 && static_cast<int>(aRow.size()) > nColumn
+                && aRow[nColumn].find_first_not_of("-0123456789 ") != std::string::npos)
+            {
+                const int nId = LevelIdByName(aRow[nColumn]);
+                if (nId < 0)
+                    Fail("levels.txt: the row \"" + aRow[0] + "\" leads to the level \"" + aRow[nColumn] + "\", which it has no row for.");
+                aRow[nColumn] = std::to_string(nId);
+            }
     }
     if (bLevels && nIndex > 255)
         Fail("levels.txt has " + std::to_string(nIndex) + " levels; the game has room for 255.");
@@ -5759,6 +6394,7 @@ static const char* const kIntColumns[][2] = {
     { "skills", "localdelay" },               // 0220: the skill's own cooldown, in frames
     { "charstats", "minimumcastingdelay" },   // 0220: the least a class's delay or cooldown lasts, in frames
     { "skills", "alwayshit" },                // 0220: no to-hit roll, block or dodge
+    { "skills", "noblock" },                  // 0282: the skill's melee hits can't be blocked (to-hit and dodges stay)
     { "skills", "prgchargesconsumed" },       // 0220: the charges a finishing skill takes
     { "skills", "srvstopfunc" },              // 0222: what stops the skill when it goes mid-use (1: the Whirlwind end)
     { "charstats", "healthpotionpercent" },   // 0223: the percent of a healing potion the class gets
@@ -5766,6 +6402,9 @@ static const char* const kIntColumns[][2] = {
     { "levels", "preventtownportal" },        // 0224: no Town Portal from the level
     { "skills", "continuecastunselected" },   // 0238: with no target, the skill in use goes on at the cursor
     { "skills", "clearselectedonhold" },      // 0238: a press lets the hover go while the skill is in use
+    { "skills", "onetarget" },    // 0297: a string of shots (Strafe's do 12) keeps at one target
+    { "skills", "manacut" },      // 0297: percent off its mana for each of ManaCutStat the caster has
+    { "skills", "missilespread" },   // 0298: how far apart a line of missiles is laid, one where the skill is aimed
     { "skills", "keepcursorstateonkill" },    // 0236: a kill while the button is held keeps the button's state
     { "monstats2", "spawnuniquestate" },      // 0230: a state every monster of the class gets when it spawns (D2R's SpawnUniqueMod hidedead)
     { "monstats", "numunderlings" },          // 0242: a bound summoner's underlings, at most (monpet numunderlingcalc)
@@ -5778,6 +6417,9 @@ static const char* const kIntColumns[][2] = {
     { "superuniques", "bindhpdiv" },          // 0267: and what its missing life percent is divided by for the bind chance (monpet calc4)
     { "skills", "manawhole" },               // 0312: 1: the row's cost at a level in whole points, the fraction dropped (Diablo's Fire Bolt)
     { "skills", "manacharlevel" },           // 0312: whole points of mana each character level adds (Diablo's Healing: 2)
+    { "skills", "leapover" },                // 0447: 1: a Leap-start skill aimed at a unit lands as far past it as he stood before it
+    { "skills", "lasthitlands" },            // 0450: 1: a repeat-attack skill's (Zeal's do 13) last blow always lands
+    { "skills", "rushspeed" },               // 0452: above 0: a Whirlwind-function skill runs, at this percent of run speed
     { "belts", "iblisbelttype1" },            // 0249: D2R's belts' default columns: the item type (its code, packed)
     { "belts", "iblisbelttype2" },
     { "belts", "iblisbelttype3" },
@@ -6033,6 +6675,7 @@ extern "C" int IBLIS_ShowItemsToggle()
 // D2R's text columns the engine keeps beside a table, by record, as kIntColumns (engine/patches/0225): monpet.txt's
 // Consume bonuses, which resurrected_tables.py writes as monstats.txt columns by the monster they belong to.
 static const char* const kStrColumns[][2] = {
+    { "skills", "manacutstat" },    // 0297
     { "monstats", "consumestat1" }, { "monstats", "consumepar1" }, { "monstats", "consumecalc1" },
     { "monstats", "consumestat2" }, { "monstats", "consumepar2" }, { "monstats", "consumecalc2" },
     { "monstats", "consumestat3" }, { "monstats", "consumepar3" }, { "monstats", "consumecalc3" },
@@ -8325,6 +8968,8 @@ struct QuestGame
         std::string sObject;
     };
     std::vector<ObjectLater> aObjectsLater;
+    std::set<int> aFixturesSeen;                 // the fixtures whose spots were logged (-modlog; 0500)
+    std::set<std::string> aFixturesMade;         // "<mod>:<fixture>" put in this game already (0500)
     int nGeneration = 0;                         // counts the changes: an exit the game found closed is looked at again
 };
 static std::mutex& QuestLock()   // a server's games run in their own threads
@@ -8371,14 +9016,17 @@ static int QuestWayInSet(int nPlaceLevelId, int nOpen)
     if (!QuestCurrentGame().first || !pPlace || pPlace->sFrom.empty())
         return 0;
     QuestGame& tGame = QuestGames()[QuestCurrentGame()];
+    const auto itWay = tGame.aWaysIn.find(nPlaceLevelId);
+    if (nOpen == 2 && itWay != tGame.aWaysIn.end() && itWay->second == 1)
+        return 1;   // open already in this game (0515)
     if (nOpen < 0)
         tGame.aWaysIn.erase(nPlaceLevelId);
     else
-        tGame.aWaysIn[nPlaceLevelId] = nOpen ? 1 : 0;
+        tGame.aWaysIn[nPlaceLevelId] = nOpen == 2 ? 2 : nOpen ? 1 : 0;   // 2: shut but showing (0515)
     ++tGame.nGeneration;
     if (State().bLog)
         AppendFile(State().sBase + "ModLog.txt", "  quest: place " + std::to_string(nPlaceLevelId) + "'s way in "
-            + (nOpen < 0 ? "as the manifest says" : nOpen ? "open" : "shut") + "\r\n");
+            + (nOpen < 0 ? "as the manifest says" : nOpen == 2 ? "shut, showing" : nOpen ? "open" : "shut") + "\r\n");
     return 1;
 }
 // The game side of a quest.event behaviour's things (QuestDrop, QuestSpawnMonster, QuestSound; engine/patches/0121),
@@ -8436,6 +9084,12 @@ struct IblisQuestSide
     int (*pfnPicture)(void* pGame, void* pPlayer, const char* szKey);
     // since 0348: an object made on a sub-tile near the event (-1 out of play)
     int (*pfnObject)(void* pGame, void* pAt, int nX, int nY, const char* szObject);
+    // since 0510: a character of one monstats Id in a level of the game goes once nobody is talking with him, with a sound
+    int (*pfnLeave)(void* pGame, int nLevelId, const char* szMonster, int nSound, int nFrames);
+    // since 0511: a mod's quest on the event's player's quest log (Diablo II's own)
+    int (*pfnPanel)(void* pGame, void* pPlayer, int nQuest, int nState, int nText, int nLast, int nLastSound, int bTell);
+    // since 0517: a state of one of Diablo II's own quests, for the event's player
+    int (*pfnState)(void* pGame, void* pPlayer, int nQuest, int nState);
 };
 static thread_local const IblisQuestSide* gpQuestSide = nullptr;
 static thread_local int gbQuestTalkTaken = 0;   // a talk event's behaviour took the talk (0130)
@@ -8738,12 +9392,82 @@ static int QuestLogSet(const char* szQuestKey, int nOrder, int bShown, const cha
     return gpQuestSide->pfnLog(gpQuestSide->pGame, gpQuestSide->pPlayer, nQuest, nOrder & 0xFF, bShown ? 1 : 0,
                                nText > 0 && nText <= 0xFFFF ? nText : 0, nSound, nSpeed >= 1 && nSpeed <= 9 ? nSpeed : 0);
 }
+// Entry nEntry of the mods' "questLog" lists (0511), in load order: its page and place (0 up), and its picture and title's
+// string index, or the shipped quest it places. 0 past the last.
+extern "C" int IBLIS_ModPanelQuest(int nEntry, int* pnAct, int* pnSlot, const char** pszShipped, const char** pszIcon, int* pnTitle)
+{
+    if (!State().bActive)
+        return 0;
+    for (const auto& pMod : State().aMods)
+    {
+        if (nEntry >= (int)pMod->aPanelQuests.size())
+        {
+            nEntry -= (int)pMod->aPanelQuests.size();
+            continue;
+        }
+        const ModPanelQuest& tQuest = pMod->aPanelQuests[nEntry];
+        const wchar_t* pText = nullptr;
+        *pnAct = tQuest.nAct - 1;
+        *pnSlot = tQuest.nSlot - 1;
+        *pszShipped = tQuest.sShipped.empty() ? nullptr : tQuest.sShipped.c_str();
+        *pszIcon = tQuest.sIcon.c_str();
+        *pnTitle = tQuest.sTitle.empty() ? 0 : IBLIS_ModStringByKey(tQuest.sTitle.c_str(), &pText);
+        return 1;
+    }
+    return 0;
+}
+// A mod's quest on the event's player's quest log, Diablo II's own (0511): its state, what the page says of it, and what
+// the page's last message button says again
+static int QuestStateRead(int nQuest, int nState)   // 0517
+{
+    return gpQuestSide && gpQuestSide->pPlayer && gpQuestSide->pfnState && nQuest >= 0 && nQuest <= 40 && nState >= 0 && nState <= 15
+        ? gpQuestSide->pfnState(gpQuestSide->pGame, gpQuestSide->pPlayer, nQuest, nState) : 0;
+}
+static int QuestPanelSet(const char* szQuest, int nState, const char* szTextKey, const char* szLastKey, const char* szLastSound, int bTell)
+{
+    if (!gpQuestSide || !gpQuestSide->pPlayer || !gpQuestSide->pfnPanel || !szQuest || nState < 0 || nState > 3)
+        return 0;
+    int nQuest = 0;
+    for (const auto& pMod : State().aMods)
+        for (const ModPanelQuest& tQuest : pMod->aPanelQuests)
+        {
+            if (tQuest.sId.empty() || tQuest.sId != szQuest)
+            {
+                ++nQuest;
+                continue;
+            }
+            const wchar_t* pText = nullptr;
+            const int nText = szTextKey && *szTextKey ? IBLIS_ModStringByKey(szTextKey, &pText) : 0;
+            const int nLast = szLastKey && *szLastKey ? IBLIS_ModStringByKey(szLastKey, &pText) : 0;
+            const auto it = szLastSound ? gaSoundByName.find(Lower(szLastSound)) : gaSoundByName.end();
+            if (State().bLog)
+                AppendFile(State().sBase + "ModLog.txt", std::string("  quest log: ") + szQuest + " state " + std::to_string(nState)
+                    + (szTextKey ? std::string(", ") + szTextKey : std::string()) + "\r\n");
+            return gpQuestSide->pfnPanel(gpQuestSide->pGame, gpQuestSide->pPlayer, nQuest, nState, nText & 0xFFFF, nLast & 0xFFFF,
+                                         it != gaSoundByName.end() ? it->second & 0xFFFF : 0, bTell ? 1 : 0);
+        }
+    return 0;
+}
 static int QuestSound(const char* szSound)
 {
     if (!gpQuestSide || !szSound || !gpQuestSide->pPlayer || !gpQuestSide->pfnSound)
         return 0;
     const auto it = gaSoundByName.find(Lower(szSound));   // sounds.txt as the client loaded it
     return it != gaSoundByName.end() && it->second > 0 ? gpQuestSide->pfnSound(gpQuestSide->pGame, gpQuestSide->pPlayer, it->second) : 0;
+}
+// A quest's character leaves (engine/patches/0510): from a quest.event behaviour, every NpcStationary character of
+// monstats Id szMonster in level nLevelId of the event's game goes as 1.14d's Izual's spirit does: after nFrames (25 a second), once nobody
+// is talking with him, he plays his death mode, his art's own fading, and the level's players hear szSound (or null)
+static int QuestMonsterLeave(int nLevelId, const char* szMonster, const char* szSound, int nFrames)
+{
+    if (!szMonster || !*szMonster || nLevelId <= 0 || !gpQuestSide || !gpQuestSide->pfnLeave)
+        return 0;
+    const auto it = szSound ? gaSoundByName.find(Lower(szSound)) : gaSoundByName.end();
+    const int nGoing = gpQuestSide->pfnLeave(gpQuestSide->pGame, nLevelId, szMonster, it != gaSoundByName.end() ? it->second : 0, nFrames);
+    if (State().bLog)
+        AppendFile(State().sBase + "ModLog.txt", "  quest: level " + std::to_string(nLevelId) + "'s " + szMonster + ": "
+            + std::to_string(nGoing) + " to leave\r\n");
+    return nGoing;
 }
 // QuestSound after nTicks of Diablo's game ticks (50 ms; 1 to 0xFFFF), as Diablo's sfxdelay (0344): the client holds it.
 static int QuestSoundLater(const char* szSound, int nTicks)
@@ -9197,8 +9921,423 @@ extern "C" int IBLIS_ModQuestGeneration(const void* pGame, int nGameId)
     return itGame == QuestGames().end() ? 0 : itGame->second.nGeneration;
 }
 // A game ended: its quest changes go (D2Game/GAME/Game.cpp; 0118).
+// The Def of lvlprest.txt's row szName, for "mazePieces" and "fixtures"
+static int PresetByName(const Mod& tMod, const char* szKey, const std::string& sName)
+{
+    const auto it = gaPresetIds.find(Lower(sName));
+    if (it == gaPresetIds.end())
+        Fail("The mod \"" + tMod.sId + "\": \"" + szKey + "\": lvlprest.txt has no row \"" + sName + "\".");
+    return it->second;
+}
+
+// The nIndex-th piece the mods add to maze nLevelId ("mazePieces"; engine/patches/0514): 1 with its lvlprest.txt Def, the side of
+// a room it goes on (0 west, 1 north, 2 east, 3 south) and whether it is the level's way out; 0 past the last
+extern "C" int IBLIS_ModMazePiece(int nLevelId, int nIndex, int* pnPiece, int* pnSide, int* pbFar)
+{
+    if (!State().bActive)
+        return 0;
+    for (const auto& pMod : State().aMods)
+        for (const ModMazePiece& tPiece : pMod->aMazePieces)
+            if (LevelIdByName(tPiece.sLevel) == nLevelId && nIndex-- == 0)
+            {
+                *pnPiece = PresetByName(*pMod, "mazePieces", tPiece.sPiece);
+                *pnSide = tPiece.nSide;
+                *pbFar = tPiece.bFar;
+                return 1;
+            }
+    return 0;
+}
+
+// The Def of the room a mod's maze nLevelId has for its sides ("mazeRooms"; engine/patches/0518): nSides as 1.14d adds them
+// up, 1 west, 2 east, 4 south, 8 north; 0 for a maze with Diablo II's own rooms
+extern "C" int IBLIS_ModMazeRoom(int nLevelId, int nSides)
+{
+    static const char* const aszSides[16] = { "", "W", "E", "EW", "S", "SW", "SE", "SEW", "N", "NW", "NE", "NEW", "NS", "NSW", "NSE", "NSEW" };
+    if (!State().bActive || nSides < 1 || nSides > 15)
+        return 0;
+    for (const auto& pMod : State().aMods)
+        for (const ModMazeRooms& tRooms : pMod->aMazeRooms)
+            if (LevelIdByName(tRooms.sLevel) == nLevelId)
+                return PresetByName(*pMod, "mazeRooms", tRooms.sRooms + aszSides[nSides]);
+    return 0;
+}
+
+// The Def of the nThen-th piece past that one ("then"; engine/patches/0516), 0 past the last
+extern "C" int IBLIS_ModMazePieceThen(int nLevelId, int nIndex, int nThen)
+{
+    if (!State().bActive)
+        return 0;
+    for (const auto& pMod : State().aMods)
+        for (const ModMazePiece& tPiece : pMod->aMazePieces)
+            if (LevelIdByName(tPiece.sLevel) == nLevelId && nIndex-- == 0)
+                return nThen < (int)tPiece.aThen.size() ? PresetByName(*pMod, "mazePieces", tPiece.aThen[nThen]) : 0;
+    return 0;
+}
+
+// The blank piece laid round the rooms of maze nLevelId (a mod's "fill"), or 0
+extern "C" int IBLIS_ModMazeFill(int nLevelId)
+{
+    if (State().bActive)
+        for (const auto& pMod : State().aMods)
+            for (const ModMazePiece& tPiece : pMod->aMazePieces)
+                if (tPiece.nFill && LevelIdByName(tPiece.sLevel) == nLevelId)
+                    return tPiece.nFill;
+    if (State().bActive)
+        for (const auto& pMod : State().aMods)
+            for (const ModMazeRooms& tRooms : pMod->aMazeRooms)   // 0518
+                if (tRooms.nFill && LevelIdByName(tRooms.sLevel) == nLevelId)
+                    return tRooms.nFill;
+    return 0;
+}
+
+// Insets (engine/patches/0512; docs/MODDING.md, "Insets"): the levels the mods set inside others. The map's code asks for them
+// room by room, so they are worked out once, when the levels' names are known.
+struct IblisInset   // the same as the struct in x64/tree/Source/Include/IblisInset.h
+{
+    int nLevel, nIn;
+    int nX, nY;
+    int nWide, nHigh;
+    const unsigned char* pCells;
+    const int* pnPieces;
+    int nGateX, nGateY;
+    const int* pnPlaza;
+    int nPlaza;
+    int nRuins;
+    int bNoLava;
+    int nKeepX, nKeepY, nKeepR;
+    const int* pnEarth;
+    int nEarth;
+    const int* pnWalls;
+    int nWalls;
+    const int* pnFloors;
+    int nFloors;
+    unsigned int dwOuterSets, dwInnerSets;
+};
+extern "C" const IblisInset* IBLIS_ModInset(int nIndex)
+{
+    static bool s_bRead = false;
+    static std::vector<IblisInset> s_aInsets;
+    if (!s_bRead)
+    {
+        if (!State().bActive)
+            return nullptr;
+        s_bRead = true;
+        for (const auto& pMod : State().aMods)
+            for (const ModInset& tMod : pMod->aInsets)
+            {
+                IblisInset tInset = {};
+                tInset.nLevel = LevelIdByName(tMod.sLevel);
+                tInset.nIn = LevelIdByName(tMod.sIn);
+                if (tInset.nLevel != 108 || tInset.nIn < 104 || tInset.nIn > 106)
+                    Fail("The mod \"" + pMod->sId + "\": \"insets\": only the Chaos Sanctuary (Act 4 - Diablo 1) can stand inside another level, one of Act 4 - Mesa 1 to 3.");
+                for (const IblisInset& tOther : s_aInsets)
+                    if (tOther.nLevel == tInset.nLevel)
+                        Fail("The mod \"" + pMod->sId + "\": \"insets\": \"" + tMod.sLevel + "\" stands inside another level already.");
+                tInset.nX = tMod.nX;
+                tInset.nY = tMod.nY;
+                tInset.nWide = tMod.nWide;
+                tInset.nHigh = tMod.nHigh;
+                tInset.pCells = tMod.aCells.data();
+                tInset.pnPieces = tMod.aPieces.data();
+                tInset.nGateX = tMod.nGateX;
+                tInset.nGateY = tMod.nGateY;
+                tInset.pnPlaza = tMod.aPlaza.data();
+                tInset.nPlaza = (int)tMod.aPlaza.size() / 2;
+                tInset.nRuins = tMod.nRuins;
+                tInset.bNoLava = tMod.bNoLava;
+                tInset.nKeepX = tMod.aKeep[0];
+                tInset.nKeepY = tMod.aKeep[1];
+                tInset.nKeepR = tMod.aKeep[2];
+                tInset.pnEarth = tMod.aEarth.data();
+                tInset.nEarth = (int)tMod.aEarth.size() / 4;
+                tInset.pnWalls = tMod.aWalls.data();
+                tInset.nWalls = (int)tMod.aWalls.size() / 5;
+                tInset.pnFloors = tMod.aFloors.data();
+                tInset.nFloors = (int)tMod.aFloors.size() / 4;
+                tInset.dwOuterSets = (unsigned)tMod.nOuterSets;
+                tInset.dwInnerSets = (unsigned)tMod.nInnerSets;
+                s_aInsets.push_back(tInset);
+            }
+    }
+    return nIndex < (int)s_aInsets.size() ? &s_aInsets[nIndex] : nullptr;
+}
+
+// Fixtures (engine/patches/0500; docs/MODDING.md, "Fixtures"): what the mods put in Diablo II's own levels. The game side
+// (D2Game/Unknown_0054DAC0.cpp) walks a level's fixtures as each of its rooms fills, finds whether one stands in that room,
+// and takes it, once a game.
+struct IblisFixtureSide   // the same as the struct there
+{
+    const char* szId;
+    const int* pnPieces;
+    int nPieces, nNth, nX, nY;
+    const char* szObject;
+    const char* szMonster;
+    const char* szGuard;
+    const char* szGuardSuper;
+    int nGuards, nPacks;
+    const char* szState;   // 0509
+    int bFarthest;
+    int nNear;             // 0513
+};
+static const ModFixture* FixtureAt(int nFixture, const Mod** ppMod)
+{
+    for (const auto& pMod : State().aMods)
+    {
+        if (nFixture < (int)pMod->aFixtures.size())
+        {
+            *ppMod = pMod.get();
+            return &pMod->aFixtures[nFixture];
+        }
+        nFixture -= (int)pMod->aFixtures.size();
+    }
+    return nullptr;
+}
+// Fixture nFixture (0 up, over every mod): 1 and what it is when it belongs to level nLevelId and isn't put in this game
+// yet, 0 when it is another level's or done, -1 past the last
+extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut)
+{
+    const Mod* pMod = nullptr;
+    const ModFixture* pFixture = State().bActive ? FixtureAt(nFixture, &pMod) : nullptr;
+    if (!pFixture)
+        return -1;
+    if (LevelIdByName(pFixture->sLevel) != nLevelId)
+        return 0;
+    {
+        std::lock_guard<std::mutex> tGuard(QuestLock());
+        const auto itGame = QuestGames().find(std::make_pair(pGame, nGameId));
+        if (itGame != QuestGames().end() && itGame->second.aFixturesMade.count(pMod->sId + ":" + pFixture->sId))
+            return 0;
+        ModFixture& tNamed = *const_cast<ModFixture*>(pFixture);   // under the lock: the names are worked out once (0516)
+        for (const std::string& sName : tNamed.aPieceNames)
+            tNamed.aPieces.push_back(PresetByName(*pMod, "fixtures", sName));
+        tNamed.aPieceNames.clear();
+    }
+    IblisFixtureSide& tOut = *static_cast<IblisFixtureSide*>(pOut);
+    tOut.szId = pFixture->sId.c_str();
+    tOut.pnPieces = pFixture->aPieces.data();
+    tOut.nPieces = (int)pFixture->aPieces.size();
+    tOut.nNth = pFixture->nNth;
+    tOut.nX = pFixture->nX;
+    tOut.nY = pFixture->nY;
+    tOut.szObject = NonEmpty(pFixture->sObject);
+    tOut.szMonster = NonEmpty(pFixture->sMonster);
+    tOut.szGuard = NonEmpty(pFixture->sGuard);
+    tOut.szGuardSuper = NonEmpty(pFixture->sGuardSuper);
+    tOut.nGuards = pFixture->nGuards;
+    tOut.nPacks = pFixture->nPacks;
+    tOut.szState = NonEmpty(pFixture->sState);
+    tOut.bFarthest = pFixture->bFarthest;
+    tOut.nNear = pFixture->nNear;
+    return 1;
+}
+// Whether a mod in use gives a fixture's monster a state, which may be a tint (read for every picture drawn, so kept)
+extern "C" int IBLIS_ModTints()
+{
+    static int s_nTints = -1;
+    if (s_nTints < 0)
+    {
+        if (!State().bActive)
+            return 0;
+        s_nTints = 0;
+        const Mod* pMod = nullptr;
+        const ModFixture* pFixture;
+        for (int nFixture = 0; (pFixture = FixtureAt(nFixture, &pMod)) != nullptr; ++nFixture)
+            if (!pFixture->sState.empty())
+                s_nTints = 1;
+    }
+    return s_nTints;
+}
+// The state the nth fixture gives its monster (0 without one, or when it isn't of this level) and the monster's row, for a
+// monster the game made again after nobody was near it; -1 past the last fixture
+extern "C" int IBLIS_ModFixtureState(int nLevelId, int nFixture, const char** pszMonster, const char** pszState)
+{
+    const Mod* pMod = nullptr;
+    const ModFixture* pFixture = State().bActive ? FixtureAt(nFixture, &pMod) : nullptr;
+    if (!pFixture)
+        return -1;
+    if (pFixture->sState.empty() || pFixture->sMonster.empty() || LevelIdByName(pFixture->sLevel) != nLevelId)
+        return 0;
+    *pszMonster = pFixture->sMonster.c_str();
+    *pszState = pFixture->sState.c_str();
+    return 1;
+}
+// With -modlog, 1 the first time a fixture's spot is worked out in a game: the game side then logs where it will stand,
+// which with -seed and -testsquare (docs/MODDING.md, "Test switches") is where to go to see it
+extern "C" int IBLIS_ModFixtureFirst(const void* pGame, int nGameId, int nFixture)
+{
+    if (!State().bLog)
+        return 0;
+    std::lock_guard<std::mutex> tGuard(QuestLock());
+    return QuestGames()[std::make_pair(pGame, nGameId)].aFixturesSeen.insert(nFixture).second ? 1 : 0;
+}
+// The fixture is being put in the game: it won't be again. The packs of guards to make, its level.fixture behaviour
+// asked when it names one, or -1 to leave the fixture out of this game.
+extern "C" int IBLIS_ModFixtureTake(const void* pGame, int nGameId, int nLevelId, int nFixture, int nDifficulty, unsigned int nGameSeed)
+{
+    const Mod* pMod = nullptr;
+    const ModFixture* pFixture = FixtureAt(nFixture, &pMod);
+    if (!pFixture)
+        return -1;
+    {
+        std::lock_guard<std::mutex> tGuard(QuestLock());
+        QuestGames()[std::make_pair(pGame, nGameId)].aFixturesMade.insert(pMod->sId + ":" + pFixture->sId);
+    }
+    if (pFixture->sAsk.empty())
+        return pFixture->nPacks;
+    const auto itBehaviour = Behaviours().find(pFixture->sAsk);
+    if (itBehaviour == Behaviours().end() || itBehaviour->second.sKind != "level.fixture")
+        Fail("The mod \"" + pMod->sId + "\": the fixture \"" + pFixture->sId + "\" asks \"" + pFixture->sAsk + "\", which no library registered as a level.fixture behaviour.");
+    IblisFixtureAsk tAsk = {};
+    tAsk.nSize = sizeof(tAsk);
+    tAsk.szFixture = pFixture->sId.c_str();
+    tAsk.nLevelId = nLevelId;
+    tAsk.nDifficulty = nDifficulty;
+    tAsk.nGameSeed = nGameSeed;
+    tAsk.nPacks = pFixture->nPacks;
+    const std::string sWas = Initialising();
+    Initialising() = itBehaviour->second.sMod;
+    const int bMade = reinterpret_cast<IblisLevelFixtureFn>(itBehaviour->second.pfn)(&tAsk);
+    Initialising() = sWas;
+    if (!bMade)
+        return -1;
+    return tAsk.nPacks < 0 ? 0 : tAsk.nPacks > 16 ? 16 : tAsk.nPacks;
+}
+
+// The cube.transmute behaviours (0504), in their names' order: 1 when one dealt with the press
+extern "C" int IBLIS_ModCubeTransmute(const IblisCubeUse* pUse)
+{
+    if (!State().bActive)
+        return 0;
+    for (const auto& tEntry : Behaviours())
+    {
+        if (tEntry.second.sKind != "cube.transmute")
+            continue;
+        const std::string sWas = Initialising();
+        Initialising() = tEntry.second.sMod;
+        const int bDone = reinterpret_cast<IblisCubeTransmuteFn>(tEntry.second.pfn)(pUse);
+        Initialising() = sWas;
+        if (bDone)
+            return 1;
+    }
+    return 0;
+}
+extern "C" int IBLIS_ModHasCubeTransmute()
+{
+    if (State().bActive)
+        for (const auto& tEntry : Behaviours())
+            if (tEntry.second.sKind == "cube.transmute")
+                return 1;
+    return 0;
+}
+
+// The worn.effect behaviours (0505): the stat behaviour nWhich is registered for, null past the last (the game side asks
+// once: the natives register at start-up), and one asked about an event, with its player's memory
+// A worn.item one (0292) is asked for each worn item's value of the stat.
+struct WornBehaviour { std::string sStat; Behaviour* pBehaviour; bool bEach; };
+static std::vector<WornBehaviour>& WornBehaviours()
+{
+    static std::vector<WornBehaviour> aWorn = [] {
+        std::vector<WornBehaviour> aFound;
+        if (State().bActive)
+            for (auto& tEntry : Behaviours())
+                if (tEntry.second.sKind == "worn.effect" || tEntry.second.sKind == "worn.item")
+                {
+                    if (Lower(tEntry.first).compare(0, 5, "worn:") != 0)
+                        Fail("The mod \"" + tEntry.second.sMod + "\" registers a " + tEntry.second.sKind + " behaviour as \"" + tEntry.first + "\": its name is \"worn:\" and an itemstatcost.txt Stat.");
+                    aFound.push_back(WornBehaviour{ tEntry.first.substr(5), &tEntry.second, tEntry.second.sKind == "worn.item" });
+                }
+        return aFound;
+    }();
+    return aWorn;
+}
+static std::map<std::tuple<const void*, int, unsigned int, int>, std::array<int, 8>>& WornMemory()
+{
+    static std::map<std::tuple<const void*, int, unsigned int, int>, std::array<int, 8>> aMemory;   // game, its id, player, behaviour
+    return aMemory;
+}
+extern "C" const char* IBLIS_ModWornStat(int nWhich)
+{
+    return nWhich >= 0 && nWhich < (int)WornBehaviours().size() ? WornBehaviours()[nWhich].sStat.c_str() : nullptr;
+}
+extern "C" void IBLIS_ModWornEffect(const void* pGame, int nGameId, int nWhich, IblisWornEffect* pEffect)
+{
+    const WornBehaviour& tWorn = WornBehaviours()[nWhich];
+    const Behaviour& tBehaviour = *tWorn.pBehaviour;
+    int anValues[10] = { pEffect->nEffect };
+    int nValues = IBLIS_WornBegin(const_cast<void*>(pGame), pEffect->nPlayerId, pEffect->nTargetType, pEffect->nTargetId, tWorn.sStat.c_str(),
+        anValues, 10, &pEffect->bTargetUndead, &pEffect->bTargetDemon);
+    if (!tWorn.bEach)
+    {
+        anValues[0] = pEffect->nEffect;
+        nValues = 1;
+    }
+    const std::string sWas = Initialising();
+    Initialising() = tBehaviour.sMod;
+    // each is asked with the event as it was; what they make of the damage or the potion adds up
+    int nPercent = pEffect->nPercent, bKeep = 0;
+    const bool bChance = pEffect->nEvent == IBLIS_WORN_BLOCKCHANCE;
+    for (int i = 0; i < nValues; ++i)
+    {
+        pEffect->nEffect = anValues[i];
+        if (!bChance)
+            pEffect->nPercent = 100;
+        IBLIS_WornAbout(anValues[i]);
+        {
+            std::lock_guard<std::mutex> tGuard(QuestLock());   // an entry stays where it is while others come and go
+            pEffect->pMemory = WornMemory()[std::make_tuple(pGame, nGameId, pEffect->nPlayerId, tWorn.bEach ? nWhich + (anValues[i] << 8) : nWhich)].data();
+        }
+        reinterpret_cast<IblisWornEffectFn>(tBehaviour.pfn)(pEffect);
+        if (!bChance)
+            nPercent = nPercent * (pEffect->nPercent > 0 ? pEffect->nPercent : 0) / 100;
+        bKeep |= pEffect->bKeep;
+    }
+    if (!bChance)
+        pEffect->nPercent = nPercent;
+    pEffect->bKeep = bKeep;
+    Initialising() = sWas;
+    IBLIS_WornDone();
+}
+
+// "itemEffects" (0506): the stat that carries an item's named effect, the first mod's that has one; whether only one such
+// item may be worn; the colour of a tempered item's name (10, Diablo II's own, without one); and effect nEffect's name
+// (bText 0: the string "<strings><n>") or text ("<strings><n>Text"), null for none
+static const Mod* EffectMod()
+{
+    if (State().bActive)
+        for (const auto& pMod : State().aMods)
+            if (!pMod->sEffectStat.empty())
+                return pMod.get();
+    return nullptr;
+}
+extern "C" const char* IBLIS_ModEffectStat()
+{
+    const Mod* pMod = EffectMod();
+    return pMod ? pMod->sEffectStat.c_str() : nullptr;
+}
+extern "C" int IBLIS_ModEffectOnce()
+{
+    const Mod* pMod = EffectMod();
+    return pMod && pMod->bEffectOnce;
+}
+extern "C" int IBLIS_ModTemperedColor()
+{
+    const Mod* pMod = EffectMod();
+    return pMod && pMod->nTemperedColor ? pMod->nTemperedColor : 10;
+}
+extern "C" const wchar_t* IBLIS_ModEffectString(int nEffect, int bText)
+{
+    const Mod* pMod = EffectMod();
+    const wchar_t* pText = nullptr;
+    return pMod && IBLIS_ModStringByKey((pMod->sEffectStrings + std::to_string(nEffect) + (bText ? "Text" : "")).c_str(), &pText) ? pText : nullptr;
+}
+
 extern "C" void IBLIS_ModQuestGameEnded(const void* pGame, int nGameId)
 {
+    {
+        std::lock_guard<std::mutex> tGuard(QuestLock());
+        for (auto it = WornMemory().begin(); it != WornMemory().end();)   // 0505
+            it = std::get<0>(it->first) == pGame && std::get<1>(it->first) == nGameId ? WornMemory().erase(it) : std::next(it);
+    }
     std::lock_guard<std::mutex> tGuard(QuestLock());
     QuestGames().erase(std::make_pair(pGame, nGameId));
 }
@@ -9455,7 +10594,7 @@ namespace {
 struct MissileMemory
 {
     int nClassId = -1, nLastAge = -1, nStartX = 0, nStartY = 0, nAimX = 0, nAimY = 0;
-    unsigned int nSeed = 0, nSeen = 0;
+    unsigned int nSeed = 0, nSeen = 0, nUnitId = 0;
     int aMemory[8] = {};
     int bEnded = 0;   // its behaviour ended it: a side may keep the unit a few frames more, unrun
 };
@@ -9465,6 +10604,7 @@ std::map<std::pair<int, void*>, MissileMemory>& MissileMemories()
     return aMemories;
 }
 const IblisMissileSide* gpMissileSide;
+int gbMissileServer;   // 0292: the side the behaviour in hand runs on
 int gbMissileEnded;
 }
 
@@ -9483,19 +10623,65 @@ extern "C" void* IBLIS_ModMissileBehaviour(const char* szMissile)
     return pfn;
 }
 
-extern "C" int IBLIS_ModMissileMove(void* pfnBehaviour, const IblisMissileState* pState, const IblisMissileSide* pSide)
+// the missile.stop behaviour of a missiles.txt row, by its name (engine/patches/0298)
+extern "C" void* IBLIS_ModMissileStopBehaviour(const char* szMissile)
+{
+    if (!szMissile || !State().bActive)
+        return nullptr;
+    void* pfn = nullptr;
+    for (const auto& tBehaviour : Behaviours())
+        if (tBehaviour.second.sKind == "missile.stop" && _stricmp(tBehaviour.first.c_str(), BehaviourKey("missile.stop", szMissile).c_str()) == 0)
+            pfn = tBehaviour.second.pfn;
+    return pfn;
+}
+
+// the missile.hit behaviour of a missiles.txt row, by its name (engine/patches/0296)
+extern "C" void* IBLIS_ModMissileHitBehaviour(const char* szMissile)
+{
+    if (!szMissile || !State().bActive)
+        return nullptr;
+    void* pfn = nullptr;
+    for (const auto& tBehaviour : Behaviours())
+        if (tBehaviour.second.sKind == "missile.hit" && _stricmp(tBehaviour.first.c_str(), BehaviourKey("missile.hit", szMissile).c_str()) == 0)
+            pfn = tBehaviour.second.pfn;
+    return pfn;
+}
+// the eight ints the hitting missile's missile.move behaviour keeps, or none (engine/patches/0298)
+static int* gpMissileHitMemory;
+extern "C" unsigned int IBLIS_UnitNumber(void* pUnit);   // D2Game/MISSILES/MissMode.cpp (0295)
+static std::recursive_mutex& MissileLock()
 {
     static std::recursive_mutex tLock;   // the server and the client run in their own threads; a spawn may come back here
-    std::lock_guard<std::recursive_mutex> tGuard(tLock);
+    return tLock;
+}
+extern "C" void IBLIS_ModMissileHitUnit(void* pMissile)
+{
+    std::lock_guard<std::recursive_mutex> tGuard(MissileLock());
+    const auto it = MissileMemories().find({ 1, pMissile });
+    gpMissileHitMemory = it != MissileMemories().end() && it->second.nUnitId == IBLIS_UnitNumber(pMissile) ? it->second.aMemory : nullptr;
+}
+extern "C" void IBLIS_ModMissileHit(void* pfn, const char* szMissile, int nX, int nY, int nOwnerType, unsigned int nOwnerId, int nOwnerLevel,
+    int nSkillLevel, int nTargetType, unsigned int nTargetId, int nTargetX, int nTargetY, int nDamage, int bKilled)
+{
+    IblisMissileHit tHit = { (int)sizeof(IblisMissileHit), szMissile ? szMissile : "", nX, nY, nOwnerType, nOwnerId, nOwnerLevel, nSkillLevel,
+        nTargetType, nTargetId, nTargetX, nTargetY, nDamage >> 8, bKilled, gpMissileHitMemory };
+    reinterpret_cast<IblisMissileHitFn>(pfn)(&tHit);
+}
+
+extern "C" int IBLIS_ModMissileMove(void* pfnBehaviour, const IblisMissileState* pState, const IblisMissileSide* pSide)
+{
+    std::lock_guard<std::recursive_mutex> tGuard(MissileLock());
     static unsigned int nCalls;
     ++nCalls;
     auto& aMemories = MissileMemories();
     MissileMemory& tMemory = aMemories[{ pState->bServer, pSide->pUnit }];
-    const bool bFirst = tMemory.nClassId != pState->nClassId || pState->nAge < tMemory.nLastAge;   // a new missile in that unit
+    const unsigned int nUnitId = IBLIS_UnitNumber(pSide->pUnit);
+    const bool bFirst = tMemory.nClassId != pState->nClassId || tMemory.nUnitId != nUnitId || pState->nAge < tMemory.nLastAge;   // a new missile in that unit
     if (bFirst)
     {
         tMemory = MissileMemory();
         tMemory.nClassId = pState->nClassId;
+        tMemory.nUnitId = nUnitId;
         tMemory.nStartX = pState->nX;
         tMemory.nStartY = pState->nY;
         tMemory.nAimX = pState->nTargetX;
@@ -9541,12 +10727,15 @@ extern "C" int IBLIS_ModMissileMove(void* pfnBehaviour, const IblisMissileState*
     tMissile.nOwnerLevel = pState->nOwnerLevel;
     const IblisMissileSide* pOuterSide = gpMissileSide;
     const int bOuterEnded = gbMissileEnded;
+    const int bOuterServer = gbMissileServer;
     gpMissileSide = pSide;
+    gbMissileServer = pState->bServer;
     gbMissileEnded = 0;
     reinterpret_cast<IblisMissileMoveFn>(pfnBehaviour)(&tMissile);
     const int bEnded = gbMissileEnded;
     tMemory.bEnded = bEnded;
     gpMissileSide = pOuterSide;
+    gbMissileServer = bOuterServer;
     gbMissileEnded = bOuterEnded;
     // missiles that ended long ago: dropped once there are many
     if (aMemories.size() > 4096)
@@ -9571,6 +10760,22 @@ extern "C" int IBLIS_MissileEnd(void)
 extern "C" int IBLIS_MissileSpawn(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY)
 {
     return gpMissileSide ? gpMissileSide->pfnSpawn(gpMissileSide->pUnit, szMissile, nX, nY, nTargetX, nTargetY) : 0;
+}
+
+extern "C" int IBLIS_MissileOwnerWears(const char* szStat, int nValue)
+{
+    return !gpMissileSide ? 0 : gbMissileServer ? IBLIS_SkillWears(szStat, nValue) : IBLIS_CltMissileOwnerWears(gpMissileSide->pUnit, szStat, nValue);
+}
+
+extern "C" int IBLIS_SrvMissileFindMissile(void* pUnit, int nClass, int nRadius, int* pnX, int* pnY);   // D2Game/MISSILES/MissMode.cpp (0293)
+extern "C" int IBLIS_CltMissileFindMissile(void* pUnit, int nClass, int nRadius, int* pnX, int* pnY);   // D2Client/UNIT/Missile.cpp
+extern "C" int IBLIS_MissileIdByName(const char* szMissile);
+extern "C" int IBLIS_MissileFindMissile(const char* szMissile, int nRadius, int* pnTargetX, int* pnTargetY)
+{
+    if (!gpMissileSide || !szMissile || !pnTargetX || !pnTargetY)
+        return 0;
+    const int nClass = IBLIS_MissileIdByName(szMissile);
+    return (gbMissileServer ? IBLIS_SrvMissileFindMissile : IBLIS_CltMissileFindMissile)(gpMissileSide->pUnit, nClass, nRadius, pnTargetX, pnTargetY);
 }
 
 // the nearest living player or monster within nRadius sub-tiles of the missile (either axis), on its side; 1 if one is,
@@ -10351,7 +11556,7 @@ static bool KeepRowNumbers(const std::string& sTable, const std::vector<std::str
     return bChanged || bBlank || !aPlaces.empty();
 }
 
-// (0445) With a mod's loot filter, each .wav in LootSounds beside the game is a sounds.txt row after all others, a copy
+// (0645) With a mod's loot filter, each .wav in LootSounds beside the game is a sounds.txt row after all others, a copy
 // of the rune's: "file:x.wav", played through the game's own mixer and volume. The names' length is SoundHdr.cpp's limit.
 static bool LootSoundRows(const ModState& tState, const std::vector<std::string>& aHeader, std::vector<std::vector<std::string>>& aRows)
 {
@@ -13440,7 +14645,7 @@ int LootItemCategory(const LootData& tData, unsigned int dwCode, unsigned int dw
 }
 }   // namespace
 
-// How a rule has an item look and sound as it drops (0445); D2Client's UI/showitems.cpp has the same struct.
+// How a rule has an item look and sound as it drops (0645); D2Client's UI/showitems.cpp has the same struct.
 struct IblisLootStyle
 {
     int nColor;
@@ -13892,7 +15097,7 @@ extern "C" int IBLIS_ChronicleRecent(int nIndex, char* szOut, int nOut)
     return 1;
 }
 
-// ---- The Chronicle's bestiary and playtime (engine/patches/0449) ----
+// ---- The Chronicle's bestiary and playtime (engine/patches/0649) ----
 // Kept in Bestiary.json beside Chronicle.json, for every character of the save folder: {"played": milliseconds in games,
 // "monsters": {"<monstats.txt row>": [kills, as a champion, as a unique], ...}, "superuniques": {"<superuniques.txt row>":
 // [kills], ...}}. A file of its own, since it is written all through a game and an engine without it would drop its

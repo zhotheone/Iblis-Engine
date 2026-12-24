@@ -1,0 +1,292 @@
+diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp
+@@ -1363,6 +1363,276 @@
+     pDate->nYear = systemTime.wYear;
+ }
+ 
++// Iblis Engine (engine/patches/0504): the mods' cube.transmute behaviours, asked before Diablo II's recipes, and what
++// they can do with the cube's items while they are
++#include "../../../../../engine/include/IblisModApi.h"
++#include "D2PropertiesTxt.h"
++#include "D2GameRecords.h"
++#include "D2Drlg.h"
++extern "C" char* __cdecl strchr(const char* sz, int c);
++extern "C" int __cdecl atoi(const char* sz);
++int __stdcall FOG_GetLinkIndex(D2TxtLinkStrc* pLink, const char* szText, int bLogError);
++unsigned short __stdcall ITEMS_GetSuffixId(D2UnitStrc* pItem, int nSuffixNo);
++void __stdcall ITEMS_AssignPrefix(D2UnitStrc* pItem, unsigned short nPrefix, int nPrefixNo);
++int __stdcall STATLIST_GetMaxDurabilityFromUnit(D2UnitStrc* pUnit);
++extern "C" int IBLIS_ModHasCubeTransmute();   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModCubeTransmute(const IblisCubeUse* pUse);
++D2StatListStrc* __stdcall STATLIST_GetStatListFromUnitStateOrFlag(D2UnitStrc* pUnit, int nState, int nFlag);
++void __stdcall STATLIST_ExpireUnitStatList(D2UnitStrc* pUnused, D2StatListStrc* pStatList);
++void __stdcall STATLIST_FreeStatList(D2StatListStrc* pStatList);
++D2StatListStrc* __stdcall STATLIST_AllocStatList(D2PoolSystemStrc* pMemPool, unsigned int fFilter, unsigned int dwTimeout, int nUnitType, int nUnitGUID);
++void __stdcall D2COMMON_10475_PostStatToStatList(D2UnitStrc* pUnit, D2StatListStrc* pStatList, int bReset);
++void __stdcall STATLIST_SetStatIfListIsValid(D2StatListStrc* pStatList, int nStatId, int nValue, int nLayer);
++void __stdcall ITEMMODS_AssignProperty(int nType, D2UnitStrc* pTargetUnit, D2UnitStrc* pItem, const void* pMods, int nPropSet, int nApplyType);
++void __stdcall D2COMMON_11292_ItemAssignProperty(int nType, D2UnitStrc* pUnit, D2UnitStrc* pItem, const void* pMods, int nIndex, int nPropSet, const D2PropertyStrc* pProperty, int nState, int fStatlist, D2UnitStrc* pTargetUnit);
++int __stdcall ITEMS_GetLevelRequirement(D2UnitStrc* pItem, D2UnitStrc* pUnit);
++void __stdcall ITEMS_SetItemLevel(D2UnitStrc* pItem, int nItemLevel);
++static D2GameStrc* gpIblisCubeGame;   // while the behaviours run
++static D2UnitStrc* gpIblisCubePlayer;
++
++static D2UnitStrc* PLRTRADE_IblisCubeItem(unsigned int nItemId)
++{
++    if (!gpIblisCubePlayer)
++        return 0;
++    for (D2UnitStrc* pItem = INVENTORY_GetFirstItem(gpIblisCubePlayer->pInventory); pItem; pItem = INVENTORY_GetNextItem(pItem))
++        if (INVENTORY_UnitIsItem(pItem) && pItem->dwUnitId == nItemId && ITEMS_GetInventoryPage(pItem) == INVPAGE_CUBE)
++            return pItem;
++    return 0;
++}
++
++extern "C" int IBLIS_CubeItemIsA(unsigned int nItemId, const char* szTypeCode)
++{
++    D2UnitStrc* pItem = PLRTRADE_IblisCubeItem(nItemId);
++    if (!pItem || !szTypeCode || !*szTypeCode)
++        return 0;
++    unsigned int nCode = 0;
++    for (int i = 0, bEnd = 0; i < 4; ++i)
++    {
++        bEnd |= !szTypeCode[i];
++        nCode |= (unsigned int)(unsigned char)(bEnd ? ' ' : szTypeCode[i]) << (8 * i);
++    }
++    const int nType = FOG_GetLinkIndexByCode(sgptDataTables->pItemTypesLinker, nCode, 0);
++    return nType > 0 && ITEMSIsA(pItem, nType) ? 1 : 0;
++}
++
++// szProperties, read into aOut: how many, or -1 for a name the tables don't have
++static int PLRTRADE_IblisReadProperties(const char* szProperties, D2PropertyStrc* aOut, int nMax)
++{
++    int nOut = 0;
++    for (const char* p = szProperties ? szProperties : ""; *p;)
++    {
++        char aszPart[3][64] = {};   // the code, the parameter, the values
++        int nPart = 0, n = 0;
++        for (; *p && *p != ';'; ++p)
++        {
++            if (nPart == 0 && *p == ':')
++                nPart = 1, n = 0;
++            else if (nPart < 2 && *p == '=')
++                nPart = 2, n = 0;
++            else if (n < 63)
++                aszPart[nPart][n++] = *p;
++        }
++        if (*p)
++            ++p;
++        if (!aszPart[0][0] || !aszPart[2][0] || nOut >= nMax)
++            return -1;
++        D2PropertyStrc& tOut = aOut[nOut++];
++        tOut.nProperty = FOG_GetLinkIndex(sgptDataTables->pPropertiesLinker, aszPart[0], 0);
++        if (tOut.nProperty < 0)
++            return -1;
++        tOut.nLayer = 0;
++        if (aszPart[1][0])
++        {
++            const char c = aszPart[1][0];
++            tOut.nLayer = c == '-' || (c >= '0' && c <= '9') ? atoi(aszPart[1]) : FOG_GetLinkIndex(sgptDataTables->pSkillsLinker, aszPart[1], 0);
++            if (tOut.nLayer < 0 && c != '-')
++                return -1;
++        }
++        tOut.nMin = tOut.nMax = atoi(aszPart[2]);
++        if (const char* szMax = strchr(aszPart[2], ','))
++            tOut.nMax = atoi(szMax + 1);
++    }
++    return nOut;
++}
++
++// Whether a property's min and max are a range its value is rolled in, by its properties.txt functions: not where they are
++// a chance and a level (11), a skill's level and what it is drawn from (12, 36), the two ends of a damage (15, 16, 17: a
++// parameter) or charges and a level (19)
++static int PLRTRADE_IblisIsRange(int nProperty)
++{
++    const D2PropertiesTxt* pTxt = nProperty >= 0 && nProperty < sgptDataTables->nPropertiesTxtRecordCount ? &sgptDataTables->pPropertiesTxt[nProperty] : 0;
++    if (!pTxt)
++        return 0;
++    for (int i = 0; i < 7; ++i)
++        switch (pTxt->nFunc[i])
++        {
++        case 11: case 12: case 15: case 16: case 17: case 19: case 36:
++            return 0;
++        }
++    return 1;
++}
++
++extern "C" int IBLIS_CubeTemper(const IblisTemper* pTemper)
++{
++    D2UnitStrc* pRare = pTemper ? PLRTRADE_IblisCubeItem(pTemper->nItemId) : 0;
++    D2PropertyStrc aProperties[16];
++    const int nProperties = pTemper ? PLRTRADE_IblisReadProperties(pTemper->szProperties, aProperties, 16) : -1;
++    if (!pRare || nProperties < 0 || ITEMS_GetItemQuality(pRare) != ITEMQUAL_RARE || pTemper->nQuality != ITEMQUAL_TEMPERED)
++        return 0;
++    D2GameStrc* pGame = gpIblisCubeGame;
++    D2UnitStrc* pPlayer = gpIblisCubePlayer;
++
++    // its affixes, shuffled; the first nAffixes of them stay
++    struct { unsigned short nId; int bPrefix; } aAffixes[6];
++    int nAffixes = 0;
++    for (int i = 0; i < 3; ++i)
++    {
++        if (const unsigned short nPrefix = ITEMS_GetPrefixId(pRare, i))
++            aAffixes[nAffixes].nId = nPrefix, aAffixes[nAffixes++].bPrefix = 1;
++        if (const unsigned short nSuffix = ITEMS_GetSuffixId(pRare, i))
++            aAffixes[nAffixes].nId = nSuffix, aAffixes[nAffixes++].bPrefix = 0;
++    }
++    if (!nAffixes)
++        return 0;
++    for (int i = nAffixes - 1; i > 0; --i)
++    {
++        const int j = (int)(RollCubeSeed(&pPlayer->pSeed) % (unsigned int)(i + 1));
++        const auto tWas = aAffixes[i];
++        aAffixes[i] = aAffixes[j];
++        aAffixes[j] = tWas;
++    }
++    const int nKept = pTemper->nAffixes < 0 ? 0 : pTemper->nAffixes < nAffixes ? pTemper->nAffixes : nAffixes;
++
++    // a copy, as the cube's own "useitem" makes one
++    ITEMS_SetInvPage(pRare, 255);
++    UNITS_ChangeAnimMode(pRare, 4);
++    D2UnitStrc* pItem = ITEMS_Duplicate(pGame, pRare, 0, 1);
++    ITEMS_SetInvPage(pRare, INVPAGE_CUBE);
++    if (!pItem)
++        return 0;
++    UNITS_ChangeAnimMode(pItem, 4);
++    if (pTemper->nItemLevel > 0)
++        ITEMS_SetItemLevel(pItem, pTemper->nItemLevel);
++
++    // the rare's magic goes, but for its class skills (a Necromancer's wand's, made with the base)
++    D2StatStrc aSkills[16];
++    const int nSkills = STATLIST_CopyStats(pItem, STAT_ITEM_SINGLESKILL, aSkills, 16);
++    if (D2StatListStrc* pMagic = STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40))
++    {
++        STATLIST_ExpireUnitStatList(pItem, pMagic);
++        STATLIST_FreeStatList(pMagic);
++    }
++    if (nSkills > 0)
++    {
++        D2StatListStrc* pMagic = STATLIST_AllocStatList(pItem->pMemoryPool, 0x40, 0, UNIT_ITEM, pItem->dwUnitId);
++        D2COMMON_10475_PostStatToStatList(pItem, pMagic, 1);
++        for (int i = 0; i < nSkills; ++i)
++            STATLIST_SetStatIfListIsValid(pMagic, STAT_ITEM_SINGLESKILL, aSkills[i].nValue, aSkills[i].nLayer);
++    }
++    if (const int nAuto = ITEMS_GetAutoAffix(pItem))
++        if (void* pAuto = DATATBLS_GetMagicAffixTxtRecord(nAuto))
++            ITEMMODS_AssignProperty(0, 0, pItem, pAuto, 0, 0);
++
++    // the kept affixes again, their lowest values raised
++    for (int i = 0; i < 3; ++i)
++    {
++        ITEMS_AssignPrefix(pItem, 0, i);
++        ITEMS_AssignSuffix(pItem, 0, i);
++    }
++    int nPrefixes = 0, nSuffixes = 0;
++    for (int i = 0; i < nKept; ++i)
++    {
++        const D2MagicAffixTxt* pTxt = DATATBLS_GetMagicAffixTxtRecord(aAffixes[i].nId);
++        if (!pTxt)
++            continue;
++        if (aAffixes[i].bPrefix)
++            ITEMS_AssignPrefix(pItem, aAffixes[i].nId, nPrefixes++);
++        else
++            ITEMS_AssignSuffix(pItem, aAffixes[i].nId, nSuffixes++);
++        D2MagicAffixTxt tRaised = *pTxt;
++        for (int k = 0; k < 3; ++k)
++        {
++            D2PropertyStrc& tProperty = tRaised.pProperties[k];
++            if (tProperty.nProperty >= 0 && tProperty.nMax > tProperty.nMin && PLRTRADE_IblisIsRange(tProperty.nProperty))
++                tProperty.nMin += ((tProperty.nMax - tProperty.nMin) * CUBE_MIN(CUBE_MAX(pTemper->nFloorPercent, 0), 100) + 50) / 100;
++        }
++        ITEMMODS_AssignProperty(0, 0, pItem, &tRaised, 0, 0);
++    }
++    for (int i = 0; i < nProperties; ++i)
++        D2COMMON_11292_ItemAssignProperty(0, 0, pItem, 0, 0, 0, &aProperties[i], 0, 0x40, 0);
++
++    // A tempered item's data has no room for its affixes (1.14d's: its name's two numbers only), so the level they need
++    // goes on it as a stat of its own
++    const int nWithAffixes = ITEMS_GetLevelRequirement(pItem, pPlayer);
++    ITEMS_SetItemQuality(pItem, pTemper->nQuality);
++    for (int i = 0; i < 3; ++i)
++    {
++        ITEMS_AssignPrefix(pItem, 0, i);
++        ITEMS_AssignSuffix(pItem, 0, i);
++    }
++    const int nWithout = ITEMS_GetLevelRequirement(pItem, pPlayer);
++    if (nWithAffixes > nWithout)
++        if (D2StatListStrc* pMagic = STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40))
++            STATLIST_SetStatIfListIsValid(pMagic, STAT_ITEM_LEVELREQ, STATLIST_UnitGetStatValue(pItem, STAT_ITEM_LEVELREQ, 0) + nWithAffixes - nWithout, 0);
++    const int nMaxDurability = STATLIST_GetMaxDurabilityFromUnit(pItem);
++    if (nMaxDurability > 0)
++        STATLIST_SetUnitStat(pItem, STAT_DURABILITY, nMaxDurability, 0);
++
++    PLRTRADE_RemoveCubeInputs(pGame, pPlayer, UnitGetClient(pPlayer, __FILE__, __LINE__));
++    SUNIT_AttachSound(pPlayer, 4, pPlayer);
++    ITEMS_SetInvPage(pItem, INVPAGE_CUBE);
++    if (!D2GAME_PlaceItem(__FILE__, __LINE__, pGame, pPlayer, pItem->dwUnitId, 0, 0, 1, 1, 0))
++    {
++        SUNIT_RemoveUnit(pGame, pItem);   // can't be: the rare's own cells are free
++        return 0;
++    }
++    ITEMS_SetItemFlag(pItem, 0x10, 1);
++    return 1;
++}
++
++static int PLRTRADE_IblisModTransmute(D2GameStrc* pGame, D2UnitStrc* pPlayer)
++{
++    if (!IBLIS_ModHasCubeTransmute())
++        return 0;
++    IblisCubeItem aItems[64];
++    memset(aItems, 0, sizeof(aItems));
++    IblisCubeUse tUse;
++    memset(&tUse, 0, sizeof(tUse));
++    for (D2UnitStrc* pItem = INVENTORY_GetFirstItem(pPlayer->pInventory); pItem && tUse.nItems < 64; pItem = INVENTORY_GetNextItem(pItem))
++    {
++        if (!INVENTORY_UnitIsItem(pItem) || ITEMS_GetInventoryPage(pItem) != INVPAGE_CUBE)
++            continue;
++        IblisCubeItem& tItem = aItems[tUse.nItems++];
++        tItem.nItemId = pItem->dwUnitId;
++        const D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
++        for (int i = 0; pTxt && i < 4; ++i)
++        {
++            const char c = (char)(pTxt->dwCode >> (8 * i));
++            tItem.szCode[i] = c == ' ' ? 0 : c;
++        }
++        tItem.nQuality = ITEMS_GetItemQuality(pItem);
++        tItem.nItemLevel = ITEMS_GetItemLevel(pItem);
++        tItem.bIdentified = ITEMS_CheckItemFlag(pItem, 0x10, __LINE__, __FILE__) ? 1 : 0;
++        if (pItem->pInventory)
++            for (D2UnitStrc* pIn = INVENTORY_GetFirstItem(pItem->pInventory); pIn; pIn = INVENTORY_GetNextItem(pIn))
++                ++tItem.nSocketed;
++    }
++    tUse.nSize = sizeof(tUse);
++    tUse.nPlayerId = pPlayer->dwUnitId;
++    tUse.nPlayerLevel = STATLIST_UnitGetStatValue(pPlayer, STAT_LEVEL, 0);
++    tUse.nDifficulty = pGame->nDifficulty;
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++    tUse.nGameSeed = pRoom && pRoom->pDrlgRoom && pRoom->pDrlgRoom->ptDrlgLevel ? pRoom->pDrlgRoom->ptDrlgLevel->pDrlg->dwGameLowSeed : 0;
++    tUse.nSeed = RollCubeSeed(&pPlayer->pSeed);
++    tUse.aItems = aItems;
++    gpIblisCubeGame = pGame;
++    gpIblisCubePlayer = pPlayer;
++    const int bDone = IBLIS_ModCubeTransmute(&tUse);
++    gpIblisCubeGame = 0;
++    gpIblisCubePlayer = 0;
++    return bDone;
++}
++
+ // 0x005665F0
+ static void __stdcall PLRTRADE_HandleCubeInteraction(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+@@ -1378,6 +1648,11 @@
+     {
+         return;
+     }
++
++    if (PLRTRADE_IblisModTransmute(pGame, pUnit))   // Iblis Engine (0504)
++    {
++        return;
++    }
+ 
+     D2SystemTimeStrc systemTime;
+     GetLocalTime(&systemTime);

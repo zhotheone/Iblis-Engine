@@ -1,0 +1,363 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 10:31:07.703664970 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 11:21:43.093007288 -0800
+@@ -8589,3 +8589,68 @@
+     return 1;
+ }
+ static const int gbIblisWarlockMissiles = MISSILE_IblisRegisterWarlockMissiles();
++
++// Iblis Engine: an after-image, missile client do 77 (engine/patches/0453; the server's is do 50, MISSILES/MissMode.cpp).
++// At the start of each beat it turns to the monster nearest it within CltParam1 sub-tiles, or finds none and stands; the
++// drawing (Unknown_004DC7B0.cpp) shows its owner there. Its frames are the server's; a newer image of the same owner's
++// ends the ones of the cast before.
++#include "IblisAfterImage.h"
++int __fastcall CUNIT_IsDeadOrDying(D2UnitStrc* pUnit);
++unsigned int __cdecl GAME_GetTickCounter(); // 0x0044DA90
++static void __fastcall MISSILE_CltDo77_AfterImage(D2UnitStrc* pMissile)
++{
++    D2UnitStrc* pOwner = CUNIT_GetOwnerUnit(pMissile);
++    D2MissilesTxt* pTxt = pMissile ? IBLIS_WaveTxt(pMissile->dwClassId) : 0;
++    if (!pOwner || !pTxt || !pMissile->pDynamicPath || CUNIT_IsDeadOrDying(pOwner))
++    {
++        MISSILE_CltMissileHit(pMissile, 0, 0);
++        return;
++    }
++    const int nElapsed = IBLIS_WaveFramesElapsed(pMissile);
++    // when each owner's newest image was made; an image keeps its own time (and in bit 0 whether it strikes)
++    static struct { unsigned int nOwner; unsigned int nMade; } saNewest[16];
++    const int nSlot = pOwner->dwUnitId & 15;
++    if (!(IBLIS_WaveGet(pMissile) & ~1u))
++    {
++        const unsigned int nNow = (GAME_GetTickCounter() & ~1u) | 2;
++        IBLIS_WaveSet(pMissile, nNow);
++        saNewest[nSlot].nOwner = pOwner->dwUnitId;
++        saNewest[nSlot].nMade = nNow;
++    }
++    else if (saNewest[nSlot].nOwner == pOwner->dwUnitId && (int)(saNewest[nSlot].nMade - (IBLIS_WaveGet(pMissile) & ~1u)) > 500)
++    {
++        MISSILE_CltMissileHit(pMissile, 0, 0);
++        return;
++    }
++    const int nX = GetUnitXPosition_Inline(pMissile), nY = GetUnitYPosition_Inline(pMissile);
++    if (!IBLIS_ImageBeat(nX, nY, nElapsed) || !nElapsed)
++    {
++        const int nReach = pTxt->dwCltParam[0] > 0 ? pTxt->dwCltParam[0] : 6;
++        D2UnitStrc* pBest = 0;
++        int nBest = (nReach + 1) * (nReach + 1);
++        D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pMissile);
++        D2ActiveRoomStrc** ppRooms = 0;
++        int nRooms = 0;
++        if (pRoom)
++            DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++        for (int i = 0; i < nRooms; ++i)
++            for (D2UnitStrc* p = ppRooms[i] ? ppRooms[i]->pUnitFirst : 0; p; p = p->ptRoomNext)
++            {
++                if (p->dwUnitType != UNIT_MONSTER || CUNIT_IsDeadOrDying(p) || STATLIST_UnitGetStatValue(p, 172 /* alignment */, 0))
++                    continue;
++                const int nDX = GetUnitXPosition_Inline(p) - nX, nDY = GetUnitYPosition_Inline(p) - nY;
++                if (nDX * nDX + nDY * nDY < nBest)
++                {
++                    pBest = p;
++                    nBest = nDX * nDX + nDY * nDY;
++                }
++            }
++        if (pBest)
++            PATH_SetDirection(pMissile->pDynamicPath, UNITS_GetDirectionToCoords(pMissile, GetUnitXPosition_Inline(pBest), GetUnitYPosition_Inline(pBest)));
++        else if (!nElapsed)
++            PATH_SetDirection(pMissile->pDynamicPath, PATH_GetDirection(pOwner->pDynamicPath));
++        IBLIS_WaveSet(pMissile, (IBLIS_WaveGet(pMissile) & ~1u) | (pBest ? 1 : 0));   // striking, or standing
++    }
++    MISSILE_CltDoCommon(pMissile);
++}
++static const int gbIblisCltDo77 = ((gpfnCltDoFuncs[77] = &MISSILE_CltDo77_AfterImage), 1);
+diff -ruN a/Source/D2Client/Unknown_004DC7B0.cpp b/Source/D2Client/Unknown_004DC7B0.cpp
+--- a/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 10:31:07.711777364 -0800
++++ b/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 11:21:43.081007288 -0800
+@@ -78,6 +78,38 @@
+     return saKnown[nClass] == 2;
+ }
+ int __fastcall CLIENTS_GetUnitX(D2UnitStrc* pUnit); // 0x0045ADF0
++// Iblis Engine (engine/patches/0453): a missile that runs client do 77 is drawn as its owner, standing or striking there,
++// see-through as Whirlwind's and Charge's own copies of him are (GFX_DrawUnit's 1): he is given the image's mode, frame
++// and direction for the drawing and then his own back
++#include "D2MissileData.h"
++int __stdcall MISSILE_GetTotalFrames(D2UnitStrc* pMissile); // 0x0064A300
++int __stdcall MISSILE_GetCurrentFrame(D2UnitStrc* pMissile); // 0x0064A380
++void __stdcall UNITS_SetAnimData(D2UnitStrc* ptUnit, int nUnitType, int nClassId, int nMode); // 0x00620F00
++#include "D2AnimData.h"
++#include "IblisAfterImage.h"
++int __fastcall CLIENTS_GetUnitY(D2UnitStrc* pUnit); // 0x0045AE20
++static void IBLIS_DrawAfterImage(D2UnitStrc* pMissile, int nColor, int nX, int nY)
++{
++    D2UnitStrc* pOwner = CUNIT_GetOwnerUnit(pMissile);
++    if (!pOwner || pOwner->dwUnitType != UNIT_PLAYER || !pOwner->pDynamicPath || !pMissile->pDynamicPath || (pOwner->dwFlagEx & 8))   // 8: in another shape
++        return;
++    const int nElapsed = MISSILE_GetTotalFrames(pMissile) - MISSILE_GetCurrentFrame(pMissile);
++    const int nBeat = IBLIS_ImageBeat(CLIENTS_GetUnitX(pMissile), CLIENTS_GetUnitY(pMissile), nElapsed);
++    const int bStrike = pMissile->pMissileData && (pMissile->pMissileData->nIblisWave & 1) && nBeat < IBLIS_IMAGE_SWING;
++    const D2UnitStrc tSaved = *pOwner;
++    const int nDirection = PATH_GetDirection(pOwner->pDynamicPath);
++    pOwner->dwAnimMode = bStrike ? 7 : 1;   // attack 1, or standing outside a town
++    pOwner->pAnimSeq = 0;
++    UNITS_SetAnimData(pOwner, UNIT_PLAYER, pOwner->dwClassId, pOwner->dwAnimMode);   // the frames alone: his speed and path are his own
++    const int nFrames = pOwner->pAnimData ? (int)pOwner->pAnimData->dwFrames : 0;
++    pOwner->dwFrameCountPrecise = nFrames << 8;
++    if (nFrames > 0)
++        pOwner->nSeqCurrentFramePrecise = (bStrike ? nBeat * nFrames / IBLIS_IMAGE_SWING : (nElapsed / 3) % nFrames) << 8;
++    PATH_SetDirection(pOwner->pDynamicPath, PATH_GetDirection(pMissile->pDynamicPath));
++    GFX_DrawUnit(pOwner, nColor, nX, nY, 1, 0);
++    PATH_SetDirection(pOwner->pDynamicPath, nDirection);
++    *pOwner = tSaved;
++}
+ int __fastcall CLIENTS_GetUnitY(D2UnitStrc* pUnit); // 0x0045AE20
+ void __fastcall sub_004DC7B0_DrawUnitByType(D2UnitStrc* pUnit, int nColor, int bForce)
+ {
+@@ -156,6 +188,12 @@
+         D2MissilesTxt* pMisTxt = VIEW_GetMissilesTxtRecord(!pUnit ? -1 : pUnit->dwClassId);
+         if (!pMisTxt)
+             break;
++        if (pMisTxt->wCltDoFunc == 77)   // Iblis Engine (0453): an after-image: its owner is drawn there
++        {
++            IBLIS_DrawAfterImage(pUnit, nColor, nX, nY);
++            pUnit->dwFlags |= 0x10000000;
++            break;
++        }
+         if (IBLIS_MissileUnlit(pUnit))   // Iblis Engine: at its art's own brightness (0352)
+             nColor = -1;
+         if (GFX_DrawUnit(pUnit, nColor, nX + pMisTxt->nXOffset, nY + pMisTxt->nZOffset + pMisTxt->nYOffset, 0, 1) && pUnit)
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 10:31:07.686895485 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 11:21:43.117007289 -0800
+@@ -7217,3 +7217,47 @@
+     return 1;
+ }
+ static const int gbIblisMiasma = MISSMODE_IblisRegisterMiasma();
++
++// Iblis Engine: an after-image, missile server do 50 (engine/patches/0453; Iblis: Scions' Mirage, made by skill do 177,
++// SKILLS/Skills.cpp). It stands where it was made; each second it strikes the enemy nearest it within sParam1 sub-tiles
++// with its owner's weapon at his skill's calc1 percent (UNIT/SUnitDmg.cpp), and it ends with its frames, its owner's death
++// or his next cast. The beat is set by its place, which the client knows too (IBLIS_ImageBeat).
++#include "IblisAfterImage.h"
++extern "C" int IBLIS_MirageIsCurrent(D2GameStrc* pGame, D2UnitStrc* pOwner, int nMadeFrame);   // SKILLS/Skills.cpp
++void __fastcall IBLIS_ImageStrike(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nPercent);   // UNIT/SUnitDmg.cpp
++static int __fastcall MISSMODE_IblisSrvDo50_AfterImage(D2GameStrc* pGame, D2UnitStrc* pMissile)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    D2MissilesTxt* pTxt = IBLIS_WaveTxt(pMissile->dwClassId);
++    const int nElapsed = IBLIS_WaveFramesElapsed(pMissile);
++    if (!pOwner || !pTxt || SUNIT_IsDead(pOwner) || !IBLIS_MirageIsCurrent(pGame, pOwner, pGame->dwGameFrame - nElapsed))
++        return 2;
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    if (IBLIS_ImageBeat(nX, nY, nElapsed) == IBLIS_IMAGE_HIT)
++    {
++        const int nReach = pTxt->dwParam[0] > 0 ? pTxt->dwParam[0] : 6;
++        D2UnitStrc* pBest = 0;
++        int nBest = 0, nFirst = -1, nPrev = -1;
++        for (int i = 0; i < 64; ++i)
++        {
++            D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nReach, 3, nPrev, 0);
++            if (!pTarget || (int)pTarget->dwUnitId == nFirst)
++                break;
++            nPrev = pTarget->dwUnitId;
++            if (nFirst < 0)
++                nFirst = nPrev;
++            const int nDX = CLIENTS_GetUnitX(pTarget) - nX, nDY = CLIENTS_GetUnitY(pTarget) - nY;
++            if (!pBest || nDX * nDX + nDY * nDY < nBest)
++            {
++                pBest = pTarget;
++                nBest = nDX * nDX + nDY * nDY;
++            }
++        }
++        const int nSkill = MISSILE_GetSkill(pMissile);
++        D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++        if (pBest && pSkill)
++            IBLIS_ImageStrike(pGame, pOwner, pBest, SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[0], nSkill, MISSILE_GetLevel(pMissile)));
++    }
++    return MISSMODE_SrvDo01_BasicMissile(pGame, pMissile);
++}
++static const int gbIblisSrvDo50 = ((gpfnMissileSrvDoFunctions[50] = &MISSMODE_IblisSrvDo50_AfterImage), 1);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 10:31:07.677981615 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 11:21:43.129007289 -0800
+@@ -3828,6 +3828,7 @@
+ // Iblis Engine: the last throw a player made, for Full Load (server do 172; engine/patches/0178)
+ static void IBLIS_FullLoadNote(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
+ extern "C" void IBLIS_EchoesRepeat(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId);   // Iblis Engine (0194)
++static void IBLIS_StrikeNote(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId);   // Iblis Engine (0453)
+ 
+ extern "C" int IBLIS_SkillHasDamageBehaviour(int nSkillId);   // Iblis Engine: D2Common/SKILLS/Skills.cpp (0314)
+ extern "C" void IBLIS_SkillDamageCastSeed(unsigned int nSeed);
+@@ -3964,6 +3965,8 @@
+         IBLIS_FullLoadNote(pGame, pUnit, nSkillId, nSkillLevel);
+     if (!bItemEffect && pUnit->dwUnitType == UNIT_PLAYER)
+         IBLIS_EchoesRepeat(pGame, pUnit, nSkillId);   // Iblis Engine (0194): his timed pets repeat it, SkillAma.cpp
++    if (!bItemEffect && pUnit->dwUnitType == UNIT_PLAYER)
++        IBLIS_StrikeNote(pGame, pUnit, nSkillId);   // Iblis Engine (0453): where he last struck, for do 177
+ 
+     if (bApplyCosts)
+     {
+@@ -6221,3 +6224,118 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo172 = (SKILLS_RegisterSrvDoFunction(172, &SKILLS_IblisSrvDo172_FullLoad), 1);
++
++// Iblis Engine: after-images, server do 177 (engine/patches/0453; Iblis: Scions' Mirage). The spots a player's last five
++// melee strikes were made from (a skill he casts himself, in an attack or sequence mode, that carries his weapon's
++// damage: SrcDam above 0, or Attack) are noted per game and unit. Do 177 puts the skill's srvmissilea at each spot within
++// Param3 sub-tiles of him, on the nearest free one of a ring of places when another image or he himself is there, or a
++// single one beside him when he has struck nowhere near, and sends them to every client. The missile's row runs server
++// do 50 (MISSILES/MissMode.cpp) and client do 77 (D2Client/UNIT/Missile.cpp), which draws him there. A new cast ends the
++// images of the one before.
++namespace {
++struct IblisStrikes { unsigned long long nKey; int nX[5]; int nY[5]; int nCount; int nNext; int nCastFrame; };
++IblisStrikes gIblisStrikes[256];
++int gnIblisStrikes;
++int gnIblisStrikesNext;
++IblisStrikes* IblisFindStrikes(D2GameStrc* pGame, D2UnitStrc* pUnit, int bAdd)
++{
++    const unsigned long long nKey = IblisThrowKey(pGame, pUnit);
++    for (int i = 0; i < gnIblisStrikes; ++i)
++        if (gIblisStrikes[i].nKey == nKey)
++            return &gIblisStrikes[i];
++    if (!bAdd)
++        return 0;
++    IblisStrikes* pNew = gnIblisStrikes < 256 ? &gIblisStrikes[gnIblisStrikes++] : &gIblisStrikes[gnIblisStrikesNext++ & 255];
++    memset(pNew, 0, sizeof(*pNew));
++    pNew->nKey = nKey;
++    return pNew;
++}
++}
++
++static void IBLIS_StrikeNote(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId)
++{
++    static const int nRush = IBLIS_ModColumnId("skills", "rushspeed");
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || (nSkillId && !pTxt->nSrcDam) || pTxt->wSrvMissile > 0)
++        return;
++    if (IBLIS_ModColumnInt(nRush, nSkillId, 0) > 0)   // a rush strikes all along its way
++        return;
++    if (pTxt->nAnim != PLRMODE_ATTACK1 && pTxt->nAnim != PLRMODE_ATTACK2 && pTxt->nAnim != PLRMODE_SEQUENCE
++        && !(pTxt->nAnim >= PLRMODE_SPECIAL1 && pTxt->nAnim <= PLRMODE_SPECIAL4))
++        return;
++    IblisStrikes* p = IblisFindStrikes(pGame, pUnit, 1);
++    p->nX[p->nNext] = CLIENTS_GetUnitX(pUnit);
++    p->nY[p->nNext] = CLIENTS_GetUnitY(pUnit);
++    p->nNext = (p->nNext + 1) % 5;
++    if (p->nCount < 5)
++        ++p->nCount;
++}
++
++// whether an image made at nMadeFrame is of the player's last cast
++extern "C" int IBLIS_MirageIsCurrent(D2GameStrc* pGame, D2UnitStrc* pOwner, int nMadeFrame)
++{
++    IblisStrikes* p = IblisFindStrikes(pGame, pOwner, 0);
++    return p && nMadeFrame >= p->nCastFrame - 1;
++}
++
++int __fastcall SKILLS_IblisSrvDo177_AfterImages(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !UNITS_GetRoom(pUnit))
++        return 0;
++    IblisStrikes* p = IblisFindStrikes(pGame, pUnit, 1);
++    p->nCastFrame = pGame->dwGameFrame;
++    const int nHereX = CLIENTS_GetUnitX(pUnit), nHereY = CLIENTS_GetUnitY(pUnit);
++    const int nNear = pTxt->dwParam[2] > 0 ? pTxt->dwParam[2] : 30;
++    int aX[6] = { nHereX }, aY[6] = { nHereY };   // the places taken, his own first
++    int nTaken = 1;
++    static const int aOff[13][2] = { { 0, 0 }, { 4, 0 }, { -4, 0 }, { 0, 4 }, { 0, -4 }, { 3, 3 }, { -3, -3 }, { 3, -3 }, { -3, 3 }, { 7, 0 }, { -7, 0 }, { 0, 7 }, { 0, -7 } };
++    for (int i = 0; i < (p->nCount ? p->nCount : 1); ++i)
++    {
++        int nX = nHereX, nY = nHereY;
++        if (p->nCount)
++        {
++            const int nAt = (p->nNext + 9 - i) % 5;   // the latest first
++            const int nDX = p->nX[nAt] - nHereX, nDY = p->nY[nAt] - nHereY;
++            if (nDX * nDX + nDY * nDY > nNear * nNear)
++            {
++                if (i || nTaken > 1)
++                    continue;
++            }
++            else
++            {
++                nX = p->nX[nAt];
++                nY = p->nY[nAt];
++            }
++        }
++        for (int k = 0; k < 13; ++k)
++        {
++            const int nPX = nX + aOff[k][0], nPY = nY + aOff[k][1];
++            int bFree = 1;
++            for (int j = 0; j < nTaken && bFree; ++j)
++                bFree = (aX[j] - nPX) * (aX[j] - nPX) + (aY[j] - nPY) * (aY[j] - nPY) >= 9;
++            D2ActiveRoomStrc* pRoom = bFree ? COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pUnit), nPX, nPY) : 0;
++            if (!pRoom || COLLISION_CheckMask(pRoom, nPX, nPY, 5))   // a wall there
++                continue;
++            D2MissileStrc tParams = {};
++            tParams.dwFlags = 0x21;
++            tParams.pOwner = pUnit;
++            tParams.pOrigin = pUnit;
++            tParams.nX = tParams.nTargetX = nPX;
++            tParams.nY = tParams.nTargetY = nPY;
++            tParams.nMissile = pTxt->wSrvMissileA;
++            tParams.nSkill = nSkillId;
++            tParams.nSkillLevel = nSkillLevel;
++            D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams);
++            if (pMissile)
++            {
++                IBLIS_MissileSendToClients(pGame, pMissile);
++                aX[nTaken] = nPX;
++                aY[nTaken++] = nPY;
++            }
++            break;
++        }
++    }
++    return 1;
++}
++static const int gbIblisSrvDo177 = (SKILLS_RegisterSrvDoFunction(177, &SKILLS_IblisSrvDo177_AfterImages), 1);
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 10:31:07.695351516 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 11:21:43.105007288 -0800
+@@ -3745,6 +3745,25 @@
+     *ppLast = pPending;
+ }
+ 
++// Iblis Engine (engine/patches/0453): an after-image's blow (MISSILES/MissMode.cpp, missile do 50): its owner's plain
++// blow at nPercent of his weapon's damage, its to-hit rolled, no durability used; as the counter's in the rest.
++void __fastcall IBLIS_ImageStrike(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nPercent)
++{
++    if (nPercent <= 0)
++        return;
++    D2CombatStrc* pPending = pUnit->pCombat;
++    pUnit->pCombat = 0;
++    D2DamageStrc tDamage;
++    memset(&tDamage, 0, sizeof(tDamage));
++    tDamage.wResultFlags = SUNITDMG_GetResultFlags(pGame, pUnit, pTarget, 0, 0);
++    const int nSource = nPercent * 128 / 100;
++    SUNITDMG_AllocCombat(pGame, pUnit, pTarget, &tDamage, nSource < 255 ? nSource : 255);
++    D2CombatStrc** ppLast = &pUnit->pCombat;
++    while (*ppLast)
++        ppLast = &(*ppLast)->pNext;
++    *ppLast = pPending;
++}
++
+ // 0x0057DD60
+ static int __stdcall SUNITDMG_ApplyDodge(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bAvoid)
+ {
+diff -ruN a/Source/Include/IblisAfterImage.h b/Source/Include/IblisAfterImage.h
+--- a/Source/Include/IblisAfterImage.h	1969-12-31 16:00:00.000000000 -0800
++++ b/Source/Include/IblisAfterImage.h	2026-12-23 11:21:43.141937223 -0800
+@@ -0,0 +1,13 @@
++// Iblis Engine: after-images (engine/patches/0453; skill server do 177, missile server do 50, missile client do 77):
++// the beat an image strikes to, the same on the server and the client: a second long, begun by its place, so that images
++// side by side do not strike as one.
++#pragma once
++
++#define IBLIS_IMAGE_CYCLE 25   // frames from one strike to the next
++#define IBLIS_IMAGE_SWING 16   // of them, the frames the strike's animation takes
++#define IBLIS_IMAGE_HIT 9      // the frame the blow lands
++
++static inline int IBLIS_ImageBeat(int nX, int nY, int nElapsed)
++{
++    return (int)(((unsigned int)nElapsed + (unsigned int)nX * 7 + (unsigned int)nY * 11) % IBLIS_IMAGE_CYCLE);
++}

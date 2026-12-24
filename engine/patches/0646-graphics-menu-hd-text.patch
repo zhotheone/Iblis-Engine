@@ -15,7 +15,7 @@
      IBLIS_LF_RULE, IBLIS_LF_RULE_ENABLED, IBLIS_LF_RULE_TYPE, IBLIS_LF_NEW_RULE, IBLIS_LF_COPY_RULE, IBLIS_LF_DELETE_RULE, IBLIS_LF_RULE_MOVE,
      IBLIS_LF_RARITY, IBLIS_LF_ETHSOCK, IBLIS_LF_TIER, IBLIS_LF_GOLD, IBLIS_LF_CATEGORY, IBLIS_LF_CATEGORY_ON, IBLIS_LF_ITEM,
      IBLIS_LF_COLOR, IBLIS_LF_SOUND_BY, IBLIS_LF_SOUND_PLAY, IBLIS_LF_LABEL_TOKEN, IBLIS_LF_SCROLL_RULES, IBLIS_LF_SCROLL_CATS, IBLIS_LF_SCROLL_ITEMS,
-+    IBLIS_GX_BY, IBLIS_GX_BAR, IBLIS_GX_UPSCALER, IBLIS_GX_SCROLL, IBLIS_GX_RESET,   // the graphics screen's (0446)
++    IBLIS_GX_BY, IBLIS_GX_BAR, IBLIS_GX_UPSCALER, IBLIS_GX_SCROLL, IBLIS_GX_RESET,   // the graphics screen's (0646)
      IBLIS_LF_SEARCH, IBLIS_LF_EDIT_PROFILE, IBLIS_LF_EDIT_RULE, IBLIS_LF_EDIT_GOLD, IBLIS_LF_EDIT_LABEL,   // the text boxes, which take the keys
  };
  
@@ -23,7 +23,7 @@
  };
  
  static int gbIblisLf;
-+static int gbIblisGx;   // the graphics screen (0446), which has the loot filter screen's place, look and clicks
++static int gbIblisGx;   // the graphics screen (0646), which has the loot filter screen's place, look and clicks
  static int gnIblisLfRule;
  static int gnIblisLfRuleTop, gnIblisLfCatTop, gnIblisLfItemTop;
  static int gnIblisLfCats, gnIblisLfItemRows;   // how many rows the categories and the base items have now
@@ -39,7 +39,7 @@
 +    return gbIblisChr || gbIblisLf || gbIblisGx;
 +}
 +
-+// Iblis Engine (0446): the graphics screen, Ctrl+O as D2GL's menu: the effects (engine/platform/Effects.cpp) and what
++// Iblis Engine (0646): the graphics screen, Ctrl+O as D2GL's menu: the effects (engine/platform/Effects.cpp) and what
 +// Video Options has of the picture, each change seen and kept at once.
 +#include "IblisPlatform.h"
 +extern "C" int IBLIS_FxCount();
@@ -321,7 +321,7 @@
  extern "C" void IBLIS_SDL_SaveScene(int owner, const unsigned char* pixels, int w, int h, const unsigned char* colors);
  extern "C" int IBLIS_SDL_RestoreScene(int owner, unsigned char* pixels);
  extern "C" void IBLIS_SDL_PresentScene();
-+extern "C" void IBLIS_HdTextFrame();   // engine/platform/HdText.cpp (0446)
++extern "C" void IBLIS_HdTextFrame();   // engine/platform/HdText.cpp (0646)
  
  void IBLIS_SaveScene(int owner)
  {
@@ -340,7 +340,7 @@
      return 0;
  }
  
-+// Iblis Engine (0446): with HD text on, each letter drawn into the frame is noted with what was under it, and is
++// Iblis Engine (0646): with HD text on, each letter drawn into the frame is noted with what was under it, and is
 +// drawn again at the screen's resolution when the frame is shown (engine/platform/HdText.cpp). Around the draw: 0
 +// before it, 1 after it.
 +extern "C" int IBLIS_FxHdText();
@@ -426,7 +426,7 @@
      gatFontCache[nFont].pCharInfo = pFont->aChars;
  }
  
-+// Iblis Engine (0446): whether a cel file is one of the fonts, for text at the screen's resolution (engine/platform/HdText.cpp)
++// Iblis Engine (0646): whether a cel file is one of the fonts, for text at the screen's resolution (engine/platform/HdText.cpp)
 +extern "C" int IBLIS_IsFont(const void* pCelFile)
 +{
 +    for (int i = 0; i < 14; ++i)

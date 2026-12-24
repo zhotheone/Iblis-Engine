@@ -1,0 +1,306 @@
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-23 17:20:08.304643588 -0800
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-23 18:47:37.687120371 -0800
+@@ -2503,6 +2503,7 @@
+ // engine/patches/0182)
+ extern "C" void IBLIS_ThrowRefillPlayer(D2GameStrc* pGame, D2UnitStrc* pUnit);
+ extern "C" void IBLIS_LowLifePassives(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0197)
++extern "C" void IBLIS_BladesUpdate(D2GameStrc* pGame);   // Iblis Engine (0459)
+ extern "C" void IBLIS_TimedPetsUpdate(D2GameStrc* pGame);   // Iblis Engine (0190)
+ extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit);   // Iblis Engine (0293): UNIT/SUnitDmg.cpp
+ static void __fastcall IBLIS_ThrowRefillClient(D2ClientStrc* pClient, void* pContext)
+@@ -2571,6 +2572,7 @@
+     if (IBLIS_FormsActive())
+         GAME_ForEachIngameClient(pGame, IBLIS_FormsClient, 0);
+     GAME_ForEachIngameClient(pGame, IBLIS_ThrowRefillClient, pGame);   // Iblis Engine (0182)
++    IBLIS_BladesUpdate(pGame);   // Iblis Engine (0459): flying swords, D2Game SKILLS/SkillAma.cpp
+     IBLIS_TimedPetsUpdate(pGame);   // Iblis Engine (0190): timed pets, D2Game SKILLS/SkillAma.cpp
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 17:20:08.287583811 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 18:47:37.699120371 -0800
+@@ -1600,3 +1600,226 @@
+         SKILLS_RefreshSkill(pUnit, nSkillId);
+     }
+ }
++
++// Iblis Engine (engine/patches/0459): swords from the inventory that fly, server do 179 (Iblis: Scions' Flying Scimitar).
++// The skill calls its `summon` as do 173 does and equips it with a copy of a sword of the caster's: the first in his
++// inventory (not the cube or the stash) that he could wield himself, identified, not worn out and not flying already. The
++// sword itself stays where it is, so nothing can lose it or make two of it: the copy is the pet's and goes with it. The
++// pet comes home (is unsummoned) when the sword leaves its place (taken up, equipped, dropped, stored) or is worn out:
++// each second hit of the pet's takes one of the sword's durability. With `petmax` flying already, the one that has flown
++// longest comes home for the next sword; with no sword left to send, nothing is called.
++void __fastcall D2GAME_PACKETS_SendPacket0x3E(D2ClientStrc* pClient, D2UnitStrc* pItem, unsigned char a3, int nStatId, unsigned int nValue, unsigned short nStatLayer);
++int __fastcall ITEMMODE_EquipCursorItem(D2GameStrc* pGame, D2UnitStrc* pUnit, int nItemGUID, unsigned char nBodyLoc, int bSkipRequirementCheck, int* pItemStatus);
++extern "C" {
++struct IblisBlade
++{
++    D2GameStrc* pGame;
++    int nOwnerGUID;
++    int nPetGUID;
++    int nPetClass;   // that its GUID is still it
++    int nSwordGUID;
++    int nSkill;
++    int nHits;
++    int nPercent;   // of its sword's damage
++    int nNextCast;   // the frame from which its sword's chance to cast may go off again
++};
++IblisBlade gIblisBlades[256];   // oldest first
++int gnIblisBlades;
++}
++
++static void IBLIS_BladeForget(int nBlade)
++{
++    for (int i = nBlade + 1; i < gnIblisBlades; ++i)
++        gIblisBlades[i - 1] = gIblisBlades[i];
++    --gnIblisBlades;
++}
++
++static void IBLIS_BladeHome(D2GameStrc* pGame, int nBlade)
++{
++    const IblisBlade t = gIblisBlades[nBlade];
++    IBLIS_BladeForget(nBlade);
++    D2UnitStrc* pPet = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPetGUID);
++    if (!pPet || (int)pPet->dwClassId != t.nPetClass || SUNIT_IsDead(pPet))
++        return;
++    if (D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID))
++        PLAYERPETS_RemovePet(pGame, pOwner, t.nPetGUID, 1);
++    else
++        SUNITDMG_KillMonster(pGame, pPet, pPet, 1);
++}
++
++// whether the sword is in its owner's inventory, and not worn out
++static int IBLIS_BladeSwordReady(D2UnitStrc* pOwner, D2UnitStrc* pSword)
++{
++    if (!pOwner || !pSword || pSword->dwUnitType != UNIT_ITEM || pSword->dwAnimMode != 0 || ITEMS_GetInventoryPage(pSword) != 0   // stored, in the inventory
++        || !INVENTORY_CompareWithItemsParentInventory(pOwner->pInventory, pSword))
++        return 0;
++    return !(ITEMS_GetItemFlags(pSword) & 0x100) && (!ITEMS_HasDurability(pSword) || STATLIST_UnitGetStatValue(pSword, STAT_DURABILITY, 0) > 0);
++}
++
++static D2UnitStrc* IBLIS_BladeNextSword(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pUnit->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
++    {
++        D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
++        if (!pItem || !ITEMSIsA(pItem, 30) || !IBLIS_BladeSwordReady(pUnit, pItem) || !(ITEMS_GetItemFlags(pItem) & 0x10)   // a sword, identified
++            || !ITEMS_CheckRequirements(pItem, pUnit, 0, 0, 0, 0))
++            continue;
++        int bFlies = 0;
++        for (int i = 0; i < gnIblisBlades; ++i)
++            bFlies |= gIblisBlades[i].pGame == pGame && gIblisBlades[i].nSwordGUID == (int)pItem->dwUnitId;
++        if (!bFlies)
++            return pItem;
++    }
++    return 0;
++}
++
++int __fastcall SKILLS_IblisSrvDo179_FlyingSword(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pUnit->pInventory || gnIblisBlades >= 256)
++        return 0;
++    D2UnitStrc* pSword = IBLIS_BladeNextSword(pGame, pUnit);
++    if (!pSword)
++        return 0;
++    int nSpawnMode;
++    const int nSummonId = D2GAME_GetSummonIdFromSkill(pUnit, 0, nSkillId, nSkillLevel, &nSpawnMode, 0, 0);
++    if (nSummonId < 0)
++        return 0;
++    const int nMax = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwPetMax, nSkillId, nSkillLevel);
++    int nOut = 0;
++    for (int i = 0; i < gnIblisBlades; ++i)
++        nOut += gIblisBlades[i].pGame == pGame && gIblisBlades[i].nOwnerGUID == (int)pUnit->dwUnitId;
++    for (int i = 0; i < gnIblisBlades && nOut >= nMax;)
++    {
++        if (gIblisBlades[i].pGame != pGame || gIblisBlades[i].nOwnerGUID != (int)pUnit->dwUnitId)
++        {
++            ++i;
++            continue;
++        }
++        IBLIS_BladeHome(pGame, i);
++        --nOut;
++    }
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    D2SummonArgStrc tSummon = {};
++    tSummon.nHcIdx = nSummonId;
++    tSummon.nAiSpecialState = AISPECIALSTATE_NONE;
++    tSummon.pOwner = pUnit;
++    tSummon.nMonMode = nSpawnMode;
++    tSummon.nPetType = pTxt->nPetType >= sgptDataTables->nPetTypeTxtRecordCount ? 0 : pTxt->nPetType;
++    tSummon.nPetMax = nMax;
++    D2UnitStrc* pPet = D2GAME_SummonPet(pGame, &tSummon);
++    if (!pPet)
++        return 0;
++    D2GAME_SKILLS_SetSummonBaseStats(pGame, pUnit, pPet, 0, nSkillLevel);
++    D2GAME_SetSummonPassiveStats(pGame, pUnit, pPet, nSkillId, nSkillLevel, SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel));
++    const int nPercent = 100 + STATLIST_UnitGetStatValue(pPet, STAT_DAMAGEPERCENT, 0);   // the skill's, before the copy's own
++    // the copy, without what is in its sockets; ITEMS_Duplicate marks its original as one to be thrown away, which it isn't
++    const int nMark = ITEMS_GetItemFlags(pSword) & 0x8000000;
++    D2UnitStrc* pCopy = pPet->pInventory ? ITEMS_Duplicate(pGame, pSword, pPet, 0) : 0;
++    if (!nMark)
++        ITEMS_SetItemFlag(pSword, 0x8000000, 0);
++    if (pCopy)
++    {
++        UNITS_ChangeAnimMode(pCopy, 4);
++        if (!ITEMMODE_EquipCursorItem(pGame, pPet, pCopy->dwUnitId, 4, 1, 0))   // its right hand
++            SUNIT_RemoveUnit(pGame, pCopy);
++    }
++    D2GAME_EVENTS_Delete(pGame, pPet, EVENTTYPE_AITHINK, 0);
++    EVENT_SetEvent(pGame, pPet, EVENTTYPE_AITHINK, pGame->dwGameFrame + 10, 0, 0);
++    UNITS_StoreOwner(pPet, pUnit);
++    D2GAME_UpdateSummonAI(pGame, pPet, 0, pUnit->dwNodeIndex);
++    IblisBlade tBlade = { pGame, (int)pUnit->dwUnitId, (int)pPet->dwUnitId, (int)pPet->dwClassId, (int)pSword->dwUnitId, nSkillId, 0, nPercent, 0 };
++    gIblisBlades[gnIblisBlades++] = tBlade;
++    return 1;
++}
++static const int gbIblisSrvDo179 = (SKILLS_RegisterSrvDoFunction(179, &SKILLS_IblisSrvDo179_FlyingSword), 1);
++
++// a monster's melee damage as it is rolled (UNIT/SUnitDmg.cpp): the damage percent the skill gives a flying sword is of
++// its physical damage alone, as every damage percent is; its fire, lightning, magic, cold and poison take the same part
++extern "C" void IBLIS_BladeElements(D2UnitStrc* pAttacker, D2DamageStrc* pDamage)
++{
++    D2GameStrc* pGame = SUNIT_GetGameFromUnit(pAttacker);
++    for (int i = 0; i < gnIblisBlades; ++i)
++    {
++        const IblisBlade& t = gIblisBlades[i];
++        if (t.pGame != pGame || t.nPetGUID != (int)pAttacker->dwUnitId)
++            continue;
++        const int nPercent = t.nPercent > 0 ? t.nPercent : 0;
++        pDamage->dwFireDamage = (int)((__int64)pDamage->dwFireDamage * nPercent / 100);
++        pDamage->dwLtngDamage = (int)((__int64)pDamage->dwLtngDamage * nPercent / 100);
++        pDamage->dwMagDamage = (int)((__int64)pDamage->dwMagDamage * nPercent / 100);
++        pDamage->dwColdDamage = (int)((__int64)pDamage->dwColdDamage * nPercent / 100);
++        pDamage->dwPoisDamage = (int)((__int64)pDamage->dwPoisDamage * nPercent / 100);
++        return;
++    }
++}
++
++// a melee hit of a monster's (UNIT/SUnitDmg.cpp): each second one of a flying sword's wears the sword, which breaks at none
++extern "C" void IBLIS_BladeHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2DamageStrc* pDamage)
++{
++    for (int i = 0; i < gnIblisBlades; ++i)
++    {
++        IblisBlade& t = gIblisBlades[i];
++        if (t.pGame != pGame || t.nPetGUID != (int)pAttacker->dwUnitId)
++            continue;
++        D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID);
++        D2UnitStrc* pSword = SUNIT_GetServerUnit(pGame, UNIT_ITEM, t.nSwordGUID);
++        if (!(++t.nHits & 1) && pOwner && IBLIS_BladeSwordReady(pOwner, pSword) && ITEMS_HasDurability(pSword))
++        {
++            const int nLeft = STATLIST_UnitGetStatValue(pSword, STAT_DURABILITY, 0) - 1;
++            if (nLeft <= 0)
++            {
++                ITEMS_SetItemFlag(pSword, 0x100, 1);   // broken, until it is repaired
++                SUNIT_AttachSound(pOwner, 9, pOwner);
++            }
++            STATLIST_SetUnitStat(pSword, STAT_DURABILITY, nLeft > 0 ? nLeft : 0, 0);
++            D2GAME_PACKETS_SendPacket0x3E(UnitGetClient(pOwner, __FILE__, __LINE__), pSword, 1, STAT_DURABILITY, nLeft > 0 ? nLeft : 0, 0);
++        }
++        return;
++    }
++}
++
++// a chance to cast has gone off for a monster (SkillItem.cpp's event function 20): a flying sword's does once a second
++extern "C" int IBLIS_BladeMayCast(D2GameStrc* pGame, D2UnitStrc* pAttacker)
++{
++    for (int i = 0; i < gnIblisBlades; ++i)
++    {
++        IblisBlade& t = gIblisBlades[i];
++        if (t.pGame != pGame || t.nPetGUID != (int)pAttacker->dwUnitId)
++            continue;
++        if ((int)pGame->dwGameFrame < t.nNextCast)
++            return 0;
++        t.nNextCast = pGame->dwGameFrame + 25;
++        return 1;
++    }
++    return 1;
++}
++
++// each game frame (GAME_UpdateProgress)
++extern "C" void IBLIS_BladesUpdate(D2GameStrc* pGame)
++{
++    if (!gnIblisBlades || !pGame)
++        return;
++    for (int i = 0; i < gnIblisBlades;)
++    {
++        const IblisBlade& t = gIblisBlades[i];
++        if (t.pGame != pGame)
++        {
++            ++i;
++            continue;
++        }
++        D2UnitStrc* pPet = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPetGUID);
++        if (!pPet || (int)pPet->dwClassId != t.nPetClass || SUNIT_IsDead(pPet))
++        {
++            IBLIS_BladeForget(i);
++        }
++        else if (!IBLIS_BladeSwordReady(SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID), SUNIT_GetServerUnit(pGame, UNIT_ITEM, t.nSwordGUID)))
++        {
++            IBLIS_BladeHome(pGame, i);
++        }
++        else
++        {
++            ++i;
++        }
++    }
++}
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 18:37:07.498169447 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 18:47:37.711120372 -0800
+@@ -1681,6 +1681,9 @@
+     return (unsigned int)lSeed;
+ }
+ 
++extern "C" int gnIblisBlades;   // Iblis Engine (0459): flying swords, SkillAma.cpp
++extern "C" int IBLIS_BladeMayCast(D2GameStrc* pGame, D2UnitStrc* pAttacker);
++
+ // 0x005C0470
+ int __fastcall SKILLITEM_EventFunc20_SkillOnAttackHitKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
+ {
+@@ -1713,6 +1716,11 @@
+     {
+         return 0;
+     }
++
++    if (gnIblisBlades && pAttacker->dwUnitType == UNIT_MONSTER && !IBLIS_BladeMayCast(pGame, pAttacker))   // Iblis Engine (0459)
++    {
++        return 0;
++    }
+ 
+     if (pSkillsTxtRecord->nFlags[SKILLSFLAGINDEX_ITEMTGTDO >> 3] & gdwBitMasks[SKILLSFLAGINDEX_ITEMTGTDO & 7])
+     {
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 17:20:08.296630965 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 18:47:37.675120371 -0800
+@@ -1465,6 +1465,10 @@
+         pDamage->dwEnDmgPct += nBonus;
+ }
+ 
++extern "C" int gnIblisBlades;   // Iblis Engine (0459): flying swords, SKILLS/SkillAma.cpp
++extern "C" void IBLIS_BladeHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2DamageStrc* pDamage);
++extern "C" void IBLIS_BladeElements(D2UnitStrc* pAttacker, D2DamageStrc* pDamage);
++
+ // 0x0057B7D0
+ void __fastcall SUNITDMG_FillDamageValues(D2GameStrc* pGame,D2UnitStrc* pAttacker,D2UnitStrc* pDefender,D2DamageStrc* pDamage,int nWeapon,unsigned char nSrcDam)
+ {
+@@ -1619,6 +1623,8 @@
+     pDamage->dwBurnDamage+=(nBurn<0 ? 0:nBurn)/128;
+     if(pDamage->dwBurnLen) pDamage->dwBurnLen+=STATLIST_UnitGetStatValue(pAttacker,STAT_FIRELENGTH,0)*nSrcDam/128;
+     if((!nAttackerType || bHireling) && !(pDamage->wResultFlags&0x20)) SUNITEVENT_Trigger(pGame,3,pDefender,pAttacker,pDamage);
++    if (gnIblisBlades && nAttackerType == UNIT_MONSTER)
++        IBLIS_BladeElements(pAttacker, pDamage);   // Iblis Engine (0459)
+     if((unsigned char)pDamage->nConvType>0)
+     {
+         int nConverted=DATATBLS_ApplyRatio(pDamage->dwPhysDamage,pDamage->dwConvPct,100);
+@@ -3337,6 +3343,8 @@
+             if (!IBLIS_IsLaterHit(&tDamage))
+             {
+                 SUNITDMG_DamageItems(pAttacker, pGame, pDefender);
++                if (gnIblisBlades && nUnitType == UNIT_MONSTER)
++                    IBLIS_BladeHit(pGame, pAttacker, &tDamage);   // Iblis Engine (0459)
+             }
+         }
+ 

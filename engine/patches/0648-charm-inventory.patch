@@ -4,7 +4,7 @@
      }
  }
  
-+extern "C" int IBLIS_ModCharmInventory();   // Iblis Engine: engine/platform/Mods.cpp (0448)
++extern "C" int IBLIS_ModCharmInventory();   // Iblis Engine: engine/platform/Mods.cpp (0648)
 +extern "C" void IBLIS_SetCharmPage(int nPage);   // D2Common ITEMS/Items.cpp
 +
  // 0x0044D5F0
@@ -14,7 +14,7 @@
          SStrCopy(gszServerIP, pConfig->szServerIP, 0x7FFFFFFF);
      SStrCopy(gszGameName, pConfig->szGameName, 0x7FFFFFFF);
      gnGameType = pConfig->dwGameType;
-+    IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0448)
++    IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0648)
      gwJoinId = pConfig->wJoinID;
      gnServerHash = pConfig->dwGameHash;
  }
@@ -24,7 +24,7 @@
      return 0;
  }
  
-+// Iblis Engine (0448): with a mod's "charmInventory", two tabs over the inventory's grid, Items and Charms: the charm
++// Iblis Engine (0648): with a mod's "charmInventory", two tabs over the inventory's grid, Items and Charms: the charm
 +// tab is a second grid of the same size, where alone charms work (docs/MODDING.md, "Charm inventory"). The shop's tabs' art.
 +extern "C" int IBLIS_CharmPage();   // D2Common ITEMS/Items.cpp
 +static D2CelFileStrc* gpIblisBagTabsCel;
@@ -69,7 +69,7 @@
          break;
      }
 +    if (gnSelectedTab == 5 && !ITEMSIsA(pCursorItem, 13))
-+        return;   // Iblis Engine (0448): only charms in the charm tab
++        return;   // Iblis Engine (0648): only charms in the charm tab
      INV_DrawCursorPlacement(pInventory, pGrid, nRecord, gnSelectedTab, pCursorItem);
  }
  
@@ -108,7 +108,7 @@
      unsigned int nGridX;
      unsigned int nGridY;
 -    if (!nPage)
-+    if (!nPage || nPage == 5)   // Iblis Engine: 5 the charm tab (0448)
++    if (!nPage || nPage == 5)   // Iblis Engine: 5 the charm tab (0648)
      {
          nGridX = (nX - gtPlayerInvGrid.nGridLeft) / gtPlayerInvGrid.nGridBoxWidth;
          nGridY = (nY - gtPlayerInvGrid.nGridTop) / gtPlayerInvGrid.nGridBoxHeight;
@@ -118,7 +118,7 @@
  
 +    if (IBLIS_CharmPage() && GAME_IsExpansion() && gpIblisBagTabsCel)
 +    {
-+        // Iblis Engine (0448): the Items and Charms tabs
++        // Iblis Engine (0648): the Items and Charms tabs
 +        const int nOldFont = D2Win_10127_SetFont(0);
 +        for (int i = 0; i < 2; ++i)
 +        {
@@ -148,7 +148,7 @@
      D2UnitStrc* pCursorItem = INVENTORY_GetCursorItem(pInventory);
 +    if (nPage == 5 && pCursorItem && !ITEMSIsA(pCursorItem, 13))
 +    {
-+        UNITSND_PlayPlayerSpeech(pUnit, 0x13);   // Iblis Engine (0448): only charms in the charm tab
++        UNITSND_PlayPlayerSpeech(pUnit, 0x13);   // Iblis Engine (0648): only charms in the charm tab
 +        return 1;
 +    }
      const int nRecord = UNITS_GetInventoryRecordId(pUnit, nPage, GAME_IsExpansion());
@@ -159,7 +159,7 @@
          pMsg->bReturn=1;
          pMsg->lResult=0;
 +        const int nBagTab=INV_IblisOverBagTab(x,y);
-+        if(nBagTab>=0) {   // Iblis Engine (0448)
++        if(nBagTab>=0) {   // Iblis Engine (0648)
 +            gbIblisCharmTab=nBagTab;
 +            INV_ResetHover();
 +            SOUNDINST_PlaySound(4,0,0,0,0);
@@ -187,7 +187,7 @@
                  pCells[nCount++] = gaCompGrids[i].rect;
          }
 +        for (int i = 0; i < 2 && nCount < nMax && IBLIS_CharmPage(); ++i)
-+            INV_IblisBagTabRect(i, &pCells[nCount++]);   // 0448
++            INV_IblisBagTabRect(i, &pCells[nCount++]);   // 0648
      }
      return nCount;
  }
@@ -197,7 +197,7 @@
      return (STATLIST_UnitGetStatValue(pItem, STAT_QUESTITEMDIFFICULTY, 0) >> pItemStatCostTxtRecord->nValShift) + pItemStatCostTxtRecord->dwSaveAdd;
  }
  
-+extern "C" int IBLIS_CharmPage();   // below (0448)
++extern "C" int IBLIS_CharmPage();   // below (0648)
 +
  // 0x0062A530
  int __stdcall ITEMS_GetNoOfUnidItems(D2UnitStrc* pUnit)
@@ -208,7 +208,7 @@
          {
 -            if (ITEMS_GetInvPage(pInventoryItem) == INVPAGE_INVENTORY || ITEMS_GetInvPage(pInventoryItem) == INVPAGE_CUBE)
 +            if (ITEMS_GetInvPage(pInventoryItem) == INVPAGE_INVENTORY || ITEMS_GetInvPage(pInventoryItem) == INVPAGE_CUBE
-+                || ITEMS_GetInvPage(pInventoryItem) == IBLIS_CharmPage())   // Iblis Engine (0448)
++                || ITEMS_GetInvPage(pInventoryItem) == IBLIS_CharmPage())   // Iblis Engine (0648)
              {
                  ++nUnidItems;
              }
@@ -216,7 +216,7 @@
      return nTotal;
  }
  
-+// Iblis Engine (0448): the item page charms work from: 0, the inventory, as 1.14d; with a mod's "charmInventory" in a
++// Iblis Engine (0648): the item page charms work from: 0, the inventory, as 1.14d; with a mod's "charmInventory" in a
 +// single-player game the charm tab's own (docs/MODDING.md, "Charm inventory"). Set as a game starts (D2Client GAME/Game.cpp).
 +static int gnIblisCharmPage;
 +extern "C" int IBLIS_CharmPage()
@@ -246,7 +246,7 @@
  
  
  char __stdcall ITEMS_GetInventoryPage(D2UnitStrc* pItem); // 0x00628250
-+extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0448)
++extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0648)
 +extern "C" int IBLIS_BagPage(D2UnitStrc* pUnit, D2UnitStrc* pItem);
 +int __stdcall INVENTORY_GetFreePosition(D2InventoryStrc* pInventory, D2UnitStrc* pItem, int nInventoryRecordId, int* pFreeX, int* pFreeY, unsigned char nPage); // 0x0063B850
  
@@ -256,7 +256,7 @@
      return !pUnit ? -1 : pUnit->dwClassId;
  }
  
-+// Iblis Engine (0448): the page an item put in the inventory goes to: 0, or for a charm the charm tab's while it has room
++// Iblis Engine (0648): the page an item put in the inventory goes to: 0, or for a charm the charm tab's while it has room
 +extern "C" int IBLIS_BagPage(D2UnitStrc* pUnit, D2UnitStrc* pItem)
 +{
 +    const int nPage = IBLIS_CharmPage();
@@ -265,7 +265,7 @@
 +        && INVENTORY_GetFreePosition(pUnit->pInventory, pItem, UNITS_GetInventoryRecordId(pUnit, nPage, 1), &nX, &nY, (unsigned char)nPage) ? nPage : 0;
 +}
 +
-+// Iblis Engine (0448): as a character is loaded, its charms go from the inventory to the charm tab, or, where the tab
++// Iblis Engine (0648): as a character is loaded, its charms go from the inventory to the charm tab, or, where the tab
 +// isn't in use (no such mod, or a TCP/IP game), from the tab to the inventory. One there is no room for stays where it is.
 +extern "C" void IBLIS_CharmSettle(D2GameStrc* pGame, D2UnitStrc* pPlayer)
 +{
@@ -298,7 +298,7 @@
  static int __stdcall ITEMMODE_PlaceItemAtFreeInventoryPosition(D2GameStrc* ptGame, int bRemove, int nPage, const char* szFile, int nLine, D2UnitStrc* pUnit, D2UnitStrc* hItem)
  {
 +    if (!nPage)
-+        nPage = IBLIS_BagPage(pUnit, hItem);   // Iblis Engine (0448)
++        nPage = IBLIS_BagPage(pUnit, hItem);   // Iblis Engine (0648)
      D2_ASSERT(ptGame, 0x746);
  
      D2InventoryStrc* hInventory = pUnit->pInventory;
@@ -314,7 +314,7 @@
      if (pItem->dwUnitType != UNIT_ITEM) return 0;
      if (pItem->dwAnimMode != IMODE_ONCURSOR) return 0;
 +    if (bAutoPosition && !pInventory && pPlayer->dwUnitType == UNIT_PLAYER && !ITEMS_GetInvPage(pItem))
-+        ITEMS_SetInvPage(pItem, IBLIS_BagPage(pPlayer, pItem));   // Iblis Engine (0448)
++        ITEMS_SetInvPage(pItem, IBLIS_BagPage(pPlayer, pItem));   // Iblis Engine (0648)
      const unsigned char nPage = ITEMS_GetInvPage(pItem);
      if (!pInventory)
      {
@@ -324,7 +324,7 @@
  
 -    if (pUnit->dwUnitType == UNIT_PLAYER && !PLAYER_IsBusy(pUnit) && ITEMS_GetInventoryPage(hItem))
 +    if (pUnit->dwUnitType == UNIT_PLAYER && !PLAYER_IsBusy(pUnit) && ITEMS_GetInventoryPage(hItem)
-+        && ITEMS_GetInventoryPage(hItem) != IBLIS_CharmPage())   // Iblis Engine (0448)
++        && ITEMS_GetInventoryPage(hItem) != IBLIS_CharmPage())   // Iblis Engine (0648)
      {
          *pItemStatus = 1;
          return 0;
@@ -333,7 +333,7 @@
              INVENTORY_Return(".\\ITEMS\\ItemMode.cpp", 0x813, inventory, x, y, grid, 0, page);
              UNITS_ChangeAnimMode(removed, 4);
 -            ITEMS_SetInvPage(item, 0);
-+            ITEMS_SetInvPage(item, IBLIS_BagPage((D2UnitStrc*)player, (D2UnitStrc*)item));   // Iblis Engine (0448); 1.14d's is 0
++            ITEMS_SetInvPage(item, IBLIS_BagPage((D2UnitStrc*)player, (D2UnitStrc*)item));   // Iblis Engine (0648); 1.14d's is 0
              int itemId = item->id;
              ITEMMODE_ClearTargetingFlags(player, ".\\ITEMS\\ItemMode.cpp", 0x87B);
              Unit* placed = SUNIT_GetServerUnit(game, 4, itemId);
@@ -343,7 +343,7 @@
      }
 +    else if (nInvPage == 5 && (nInvPage != IBLIS_CharmPage() || !ITEMSIsA(pCursorItem, 13)))
 +    {
-+        return 0;   // Iblis Engine (0448): only charms in the charm tab
++        return 0;   // Iblis Engine (0648): only charms in the charm tab
 +    }
  
      if (hGridItem->dwAnimMode != IMODE_STORED)
@@ -354,7 +354,7 @@
  
  
  char __stdcall ITEMS_GetInventoryPage(D2UnitStrc* pItem); // 0x00628250
-+extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0448)
++extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0648)
  
  
  struct D2ClientPlayerDataStrc
@@ -363,7 +363,7 @@
      if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)
      {
 -        if (!PLAYER_IsBusy(pUnit) && nInvPage)
-+        // Iblis Engine (0448): the charm tab, for charms alone
++        // Iblis Engine (0648): the charm tab, for charms alone
 +        const int bCharmPage = nInvPage && nInvPage == (unsigned int)IBLIS_CharmPage() && ITEMSIsA(SUNIT_GetServerUnit(pGame, UNIT_ITEM, nItemGUID), 13);
 +        if (!PLAYER_IsBusy(pUnit) && nInvPage && !bCharmPage)
          {
@@ -385,7 +385,7 @@
      char szPath[0x400];
      char szFile[0x1F4];
 -    unsigned char pData[0x2000];
-+    unsigned char pData[0x4000];   // Iblis Engine (0448): 1.14d's 0x2000 drops the items past it; a charm tab makes a save longer
++    unsigned char pData[0x4000];   // Iblis Engine (0648): 1.14d's 0x2000 drops the items past it; a charm tab makes a save longer
      unsigned int nSize;
  
      FOG_GetSavePath(szPath, sizeof(szPath));
@@ -412,7 +412,7 @@
 +        ? D2GAME_SAVE_ProcessSaveFile(pGame, pClient, (unsigned char*)pSave, nSize, ppPlayer, pRoom, nX, nY)
 +        : PlayerCreate(pGame, pClient, (unsigned char*)pSave, nSize, ppPlayer, pRoom, nX, nY);
 +    if (!nResult && *ppPlayer)
-+        IBLIS_CharmSettle(pGame, *ppPlayer);   // Iblis Engine: D2Game ITEMS/ItemMode.cpp (0448)
++        IBLIS_CharmSettle(pGame, *ppPlayer);   // Iblis Engine: D2Game ITEMS/ItemMode.cpp (0648)
 +    return nResult;
  }
  
@@ -422,7 +422,7 @@
      char szPath[1024];
      char szFileName[500];
 -    unsigned char saveFile[0x2000];
-+    unsigned char saveFile[0x4000];   // Iblis Engine (0448): as PLRSAVE_SaveToLocalFile's
++    unsigned char saveFile[0x4000];   // Iblis Engine (0648): as PLRSAVE_SaveToLocalFile's
      D2UnitStrc* pPlayer = 0;
      int nResult = 0;
  
@@ -432,7 +432,7 @@
  
  
  unsigned char __stdcall ITEMS_GetInvPage(D2UnitStrc* pItem); // 0x00628250
-+extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0448)
++extern "C" int IBLIS_CharmPage();   // Iblis Engine: D2Common ITEMS/Items.cpp (0648)
  
  
  
@@ -442,7 +442,7 @@
              D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
 -            if ((nPage == 1 && (ITEMS_GetInvPage(pItem) == 0 || ITEMS_GetInvPage(pItem) == 3)) || nPage == 3)
 +            if ((nPage == 1 && (ITEMS_GetInvPage(pItem) == 0 || ITEMS_GetInvPage(pItem) == 3
-+                || ITEMS_GetInvPage(pItem) == IBLIS_CharmPage())) || nPage == 3)   // Iblis Engine (0448)
++                || ITEMS_GetInvPage(pItem) == IBLIS_CharmPage())) || nPage == 3)   // Iblis Engine (0648)
              {
                  if (!ITEMS_CheckItemFlag(pItem, IFLAG_IDENTIFIED, 2721, ".\\UNIT\\SUNITNPC.CPP"))
                  {

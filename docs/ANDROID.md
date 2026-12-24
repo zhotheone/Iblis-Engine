@@ -19,14 +19,14 @@ then starts the game (`IblisActivity`).
 
 | Part | File |
 |---|---|
-| Changes to the game's source | `engine/patches/0452-android.patch`: storage and crash fixes, the touch interface's game side, aiming |
+| Changes to the game's source | `engine/patches/0652-android.patch`: storage and crash fixes, the touch interface's game side, aiming |
 | In play: stick, buttons, bottom bar, aim ring | `engine/platform/TouchControls.cpp` |
 | The full screens | `engine/platform/TouchUi.cpp`, `TouchUi.h` |
 | Touch scripts for tests | `engine/platform/TouchScript.cpp` |
 | Cursor hidden, enlarged parts of the frame | `engine/platform/SdlVideo.cpp` |
 | The app | `android/app/src/main/java/com/iblisengine/app/` |
 
-`0452-android.patch` stays the last of the series: it changes code that 0440 to 0451 add. The files in
+`0652-android.patch` follows the local patches through 0651 because it changes code they add. The files in
 `engine/platform/` can't become patches, since they use the C++ standard library, which the patched game source can't
 (CLAUDE.md).
 

@@ -1,0 +1,65 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillSor.cpp b/Source/D2Game/SKILLS/SkillSor.cpp
+--- a/Source/D2Game/SKILLS/SkillSor.cpp	2026-12-23 13:55:40.220315865 -0800
++++ b/Source/D2Game/SKILLS/SkillSor.cpp	2026-12-23 14:08:58.643948654 -0800
+@@ -1676,3 +1676,61 @@
+     { 60, 1 },
+     { 64, 1 }
+ }; // 0x006E30E0
++
++// Iblis Engine: sparks when struck, event function 42 (engine/patches/0455; Iblis: Scions' Scarab Shell). A unit with the
++// skill's aura state that is struck throws calc1 of the skill's srvmissilea: the first at who struck it, the others evenly
++// round it; as a Lightning Enchanted monster's (MONSTERUNIQUE_CastLightUniqueMissile), none within 10 frames of the last.
++// They fly straight, as the clients draw them. For a skill with server do 18 (Frozen Armor's), its
++// auraevents damagedinmelee and damagedbymissile.
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);
++static int __fastcall SKILLS_IblisEventFunc42_Sparks(D2GameStrc* pGame, int nEvent, D2UnitStrc* pUnit, D2UnitStrc* pAttacker, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    static const int aX[8] = { 5, 4, 0, -4, -5, -4, 0, 4 }, aY[8] = { 0, 4, 5, 4, 0, -4, -5, -4 };
++    static struct { D2GameStrc* pGame; unsigned int nUnit; int nType; int nFrame; } saLast[64];   // by unit id: when it last threw
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pGame || !pUnit || !pTxt || pTxt->wSrvMissileA < 0 || SUNIT_IsDead(pUnit) || !UNITS_GetRoom(pUnit) || DUNGEON_IsRoomInTown(UNITS_GetRoom(pUnit)))
++        return 0;
++    auto& tLast = saLast[pUnit->dwUnitId & 63];
++    const int nNow = pGame->dwGameFrame;
++    if (tLast.pGame == pGame && tLast.nUnit == pUnit->dwUnitId && tLast.nType == (int)pUnit->dwUnitType && nNow >= tLast.nFrame && nNow - tLast.nFrame < 10)
++        return 0;
++    tLast.pGame = pGame;
++    tLast.nUnit = pUnit->dwUnitId;
++    tLast.nType = pUnit->dwUnitType;
++    tLast.nFrame = nNow;
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit);
++    int nFirst = nNow & 7;
++    if (pAttacker && pAttacker != pUnit)
++    {
++        const int nDX = CLIENTS_GetUnitX(pAttacker) - nX, nDY = CLIENTS_GetUnitY(pAttacker) - nY;
++        int nBest = 0;
++        for (int i = 0; i < 8; ++i)
++            if (nDX * aX[i] + nDY * aY[i] > nBest)
++            {
++                nBest = nDX * aX[i] + nDY * aY[i];
++                nFirst = i;
++            }
++    }
++    int nCount = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    nCount = nCount < 1 ? 1 : nCount > 8 ? 8 : nCount;
++    for (int i = 0; i < nCount; ++i)
++    {
++        const int nDir = (nFirst + i * 8 / nCount) & 7;
++        D2MissileStrc tParams = {};
++        tParams.dwFlags = 0x21;
++        tParams.pOwner = pUnit;
++        tParams.pOrigin = pUnit;
++        tParams.nX = nX;
++        tParams.nY = nY;
++        tParams.nTargetX = nX + aX[nDir];
++        tParams.nTargetY = nY + aY[nDir];
++        tParams.nMissile = pTxt->wSrvMissileA;
++        tParams.nSkill = nSkillId;
++        tParams.nSkillLevel = nSkillLevel;
++        if (D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams))
++            IBLIS_MissileSendToClients(pGame, pMissile);
++    }
++    return 1;
++}
++static const int gbIblisEventFunc42 = (SKILLS_RegisterEventFunction(42, &SKILLS_IblisEventFunc42_Sparks), 1);

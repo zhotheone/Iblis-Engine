@@ -1,0 +1,25 @@
+diff -ruN a/Source/D2Common/DUNGEON/Dungeon.cpp b/Source/D2Common/DUNGEON/Dungeon.cpp
+--- a/Source/D2Common/DUNGEON/Dungeon.cpp
++++ b/Source/D2Common/DUNGEON/Dungeon.cpp
+@@ -116,7 +116,7 @@
+ 
+ 
+ 
+-int __fastcall DRLG_GetActNoFromLevelId(int nLevelId); // 0x00642740
++int __cdecl D2COMMON_10018_Return0(); // 0x00642740
+ 
+ 
+ D2RoomCoordListStrc* __fastcall DRLGLOGIC_GetRoomCoordListAtSubtile(D2DrlgRoomStrc* pDrlgRoom, int nX, int nY); // 0x0066CEB0
+@@ -1175,7 +1175,11 @@
+ // 0x0061AB30
+ int __stdcall DUNGEON_GetActNoFromRoom(D2ActiveRoomStrc* pRoom)
+ {
+-    return DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom));
++    // Iblis Engine (0502): 1.14d calls 0x00642740 here, which returns 0 whatever the level. The source declares it by the
++    // name of 0x006427F0, the real one, differing only in its return type, which Linux's names leave out: the Linux link
++    // took the real one, and every act but the first stopped the client (SCMD_HandleReassignUnit).
++    DUNGEON_GetLevelIdFromRoom(pRoom);
++    return D2COMMON_10018_Return0();
+ }
+ 
+ // 0x0061AB60

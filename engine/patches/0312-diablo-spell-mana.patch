@@ -50,11 +50,12 @@ diff -ruN a/Source/D2Client/Unknown_004AA9C0.cpp b/Source/D2Client/Unknown_004AA
 diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
 --- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-10 11:16:07.340836767 -0800
 +++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-10 11:16:01.397718279 -0800
-@@ -1785,6 +1785,26 @@
+@@ -1785,6 +1785,27 @@
      return (pSkillsTxtRecord->wMana + (nSkillLevel - 1) * pSkillsTxtRecord->wLevelMana) << pSkillsTxtRecord->nManaShift;
  }
  
 +extern "C" int IBLIS_ModSkillManaRule(int nClass, int nSkillId, int nCharLevel, int nRowCost, int nMinMana);   // engine/platform/Mods.cpp (0312)
++extern "C" int IBLIS_SkillManaCut(D2UnitStrc* pUnit, int nSkillId, int nCost);   // DATATBLS/DataTbls.cpp (0297)
 +
 +// Iblis Engine (0312): what a unit pays in mana (256ths) for a skill at nSkillLevel (1 for level 1), where a mod's rule
 +// (a class's "spellManaPercent", skills.txt's ManaWhole and ManaCharLevel) applies: Diablo's GetManaAmount; nCost,
@@ -71,7 +72,7 @@ diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cp
 +    const int nRowCost = (pSkillsTxtRecord->wMana + (nLevel - 1) * pSkillsTxtRecord->wLevelMana) << pSkillsTxtRecord->nManaShift;
 +    const int nRule = IBLIS_ModSkillManaRule(pUnit->dwUnitType == UNIT_PLAYER ? (int)pUnit->dwClassId : -1, nSkillId,
 +        STATLIST_UnitGetStatValue(pUnit, STAT_LEVEL, 0), nRowCost, pSkillsTxtRecord->wMinMana);
-+    return nRule >= 0 ? nRule : nCost;
++    return IBLIS_SkillManaCut(pUnit, nSkillId, nRule >= 0 ? nRule : nCost);   // Iblis Engine (0297): less what a mod cuts
 +}
 +
  // 0x00644B70

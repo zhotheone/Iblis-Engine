@@ -1,0 +1,301 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -2140,6 +2140,144 @@
+         STATLIST_SetUnitStat(pDefender, STAT_HITPOINTS, nMaxLife, 0);
+ }
+ 
++// Iblis Engine (engine/patches/0505): the mods' worn.effect behaviours: a player whose worn items give him the stat one is
++// registered for ("worn:<Stat>") has it asked as he hits, is hit, blocks, kills, drinks a potion or dies
++#include "../../../../../engine/include/IblisModApi.h"
++extern "C" const char* IBLIS_ModWornStat(int nWhich);   // engine/platform/Mods.cpp
++extern "C" void IBLIS_ModWornEffect(const void* pGame, int nGameId, int nWhich, IblisWornEffect* pEffect);
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++int __stdcall STATLIST_GetMaxManaFromUnit(D2UnitStrc* pUnit);
++#define WORN_MAX(a, b) ((a) > (b) ? (a) : (b))
++#define WORN_MIN(a, b) ((a) < (b) ? (a) : (b))
++static D2GameStrc* gpIblisWornGame;   // while a behaviour runs: its game, player, other unit and stat
++static D2UnitStrc* gpIblisWornPlayer;
++static D2UnitStrc* gpIblisWornTarget;
++static int gnIblisWornStat;
++
++static int IBLIS_WornCursed(D2UnitStrc* pUnit)
++{
++    for (int i = 0; i < sgptDataTables->nCurseStates; ++i)
++        if (STATES_CheckState(pUnit, sgptDataTables->pCurseStates[i]))
++            return 1;
++    return 0;
++}
++
++// 1 when a behaviour was asked; *pnPercent is scaled by each that was, *pbKeep set by any
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep)
++{
++    static int s_anStats[16];
++    static int s_nStats = -1;
++    if (s_nStats < 0)
++    {
++        s_nStats = 0;
++        for (const char* sz; s_nStats < 16 && (sz = IBLIS_ModWornStat(s_nStats)) != 0; ++s_nStats)
++            s_anStats[s_nStats] = IBLIS_StatIdByName(sz);
++    }
++    if (!s_nStats || !pGame || !pPlayer || pPlayer->dwUnitType != UNIT_PLAYER || gpIblisWornPlayer)
++        return 0;
++    int bAsked = 0;
++    for (int i = 0; i < s_nStats; ++i)
++    {
++        const int nValue = s_anStats[i] >= 0 ? STATLIST_UnitGetStatValue(pPlayer, s_anStats[i], 0) : 0;
++        if (!nValue)
++            continue;
++        IblisWornEffect tEffect;
++        memset(&tEffect, 0, sizeof(tEffect));
++        tEffect.nSize = sizeof(tEffect);
++        tEffect.nEvent = nEvent;
++        tEffect.nEffect = nValue;
++        tEffect.nPlayerId = pPlayer->dwUnitId;
++        tEffect.nFrame = pGame->dwGameFrame;
++        tEffect.nSeed = nEvent == IBLIS_WORN_POTION ? (unsigned int)SEED_RollInRange(&pPlayer->pSeed, 0, 0x7FFFFFFF) : 0;
++        tEffect.nLife = STATLIST_UnitGetStatValue(pPlayer, STAT_HITPOINTS, 0);
++        tEffect.nMaxLife = STATLIST_GetMaxLifeFromUnit(pPlayer);
++        tEffect.nMana = STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0);
++        tEffect.nMaxMana = STATLIST_GetMaxManaFromUnit(pPlayer);
++        tEffect.nTargetType = pTarget ? (int)pTarget->dwUnitType : -1;
++        if (pTarget)
++        {
++            tEffect.nTargetId = pTarget->dwUnitId;
++            tEffect.nTargetLife = STATLIST_UnitGetStatValue(pTarget, STAT_HITPOINTS, 0);
++            tEffect.nTargetMaxLife = STATLIST_GetMaxLifeFromUnit(pTarget);
++            tEffect.bTargetFleeing = STATES_CheckState(pTarget, STATE_TERROR) ? 1 : 0;
++            tEffect.bTargetCursed = IBLIS_WornCursed(pTarget);
++            if (pTarget->dwUnitType == UNIT_MONSTER)
++            {
++                tEffect.bTargetGreat = MONSTERUNIQUE_CheckMonTypeFlag(pTarget, 0xE) || MONSTERUNIQUE_CheckMonStatsFlag(pTarget->dwClassId, 6);   // unique, superunique or champion; monstats boss
++            }
++        }
++        tEffect.bMissile = bMissile;
++        tEffect.nDamage = nDamage;
++        tEffect.nPercent = nEvent == IBLIS_WORN_BLOCKCHANCE ? *pnPercent : 100;
++        gpIblisWornGame = pGame;
++        gpIblisWornPlayer = pPlayer;
++        gpIblisWornTarget = pTarget;
++        gnIblisWornStat = s_anStats[i];
++        IBLIS_ModWornEffect(pGame, pGame->nGameId, i, &tEffect);
++        gpIblisWornGame = 0;
++        gpIblisWornPlayer = 0;
++        gpIblisWornTarget = 0;
++        bAsked = 1;
++        if (nEvent == IBLIS_WORN_BLOCKCHANCE)
++            *pnPercent = WORN_MAX(WORN_MIN(tEffect.nPercent, 100), 0);
++        else if (pnPercent && tEffect.nPercent != 100)
++            *pnPercent = *pnPercent * WORN_MAX(tEffect.nPercent, 0) / 100;
++        if (pbKeep && tEffect.bKeep)
++            *pbKeep = 1;
++    }
++    return bAsked;
++}
++
++extern "C" int IBLIS_WornHeal(int nLife, int nMana)
++{
++    D2UnitStrc* pPlayer = gpIblisWornPlayer;
++    const int nOld = pPlayer ? STATLIST_UnitGetStatValue(pPlayer, STAT_HITPOINTS, 0) : 0;
++    if (nOld <= 0)
++        return 0;   // the dead aren't healed
++    if (nLife > 0)
++        STATLIST_SetUnitStat(pPlayer, STAT_HITPOINTS, WORN_MAX(nOld, WORN_MIN(nOld + nLife, STATLIST_GetMaxLifeFromUnit(pPlayer))), 0);
++    const int nOldMana = STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0);
++    if (nMana > 0)
++        STATLIST_SetUnitStat(pPlayer, STAT_MANA, WORN_MAX(nOldMana, WORN_MIN(nOldMana + nMana, STATLIST_GetMaxManaFromUnit(pPlayer))), 0);
++    return 1;
++}
++
++extern "C" int IBLIS_WornStun(int nFrames)
++{
++    if (!gpIblisWornPlayer || !gpIblisWornTarget || nFrames <= 0)
++        return 0;
++    SUNITDMG_ApplyStun(gpIblisWornPlayer, nFrames, gpIblisWornTarget);
++    return 1;
++}
++
++extern "C" int IBLIS_WornDestroy(void)
++{
++    if (!gpIblisWornPlayer || !gpIblisWornPlayer->pInventory)
++        return 0;
++    for (int nLoc = 1; nLoc <= 10; ++nLoc)
++    {
++        D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(gpIblisWornPlayer->pInventory, nLoc);
++        if (pItem && STATLIST_UnitGetStatValue(pItem, gnIblisWornStat, 0))
++            return IBLIS_ItemDestroyNotify(gpIblisWornGame, gpIblisWornPlayer, pItem);
++    }
++    return 0;
++}
++
++// A landed hit's damage, whole and by its parts, scaled by what its attacker and its defender wear
++static void IBLIS_WornHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bMissile, D2DamageStrc* pDamage)
++{
++    if (!(pDamage->wResultFlags & 1) || pAttacker == pDefender)
++        return;
++    int nPercent = 100;
++    IBLIS_WornEvent(pGame, pAttacker, IBLIS_WORN_HIT, pDefender, bMissile, pDamage->dwDmgTotal, &nPercent, 0);
++    IBLIS_WornEvent(pGame, pDefender, IBLIS_WORN_STRUCK, pAttacker, bMissile, pDamage->dwDmgTotal, &nPercent, 0);
++    if (nPercent == 100)
++        return;
++    int* apParts[] = { &pDamage->dwDmgTotal, &pDamage->dwPhysDamage, &pDamage->dwPoisDamage, &pDamage->dwBurnDamage };
++    for (int i = 0; i < 4; ++i)
++        *apParts[i] = DATATBLS_ApplyRatio(*apParts[i], nPercent, 100);
++}
++
+ // 0x0057C6C0
+ void __fastcall SUNITDMG_ExecuteEvents(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bMissile, D2DamageStrc* pDamage)
+ {
+@@ -2227,6 +2365,7 @@
+         }
+     }
+ 
++    IBLIS_WornHit(pGame, pAttacker, pDefender, bMissile, pDamage);   // Iblis Engine (0505)
+     const int nPhysDamage = pDamage->dwPhysDamage;
+     pDamage->dwPhysDamage = (nPhysDamage < STATLIST_UnitGetStatValue(pDefender, STAT_HITPOINTS, 0)) ? nPhysDamage : STATLIST_UnitGetStatValue(pDefender, STAT_HITPOINTS, 0);
+ 
+@@ -2601,6 +2740,10 @@
+         }
+         IBLIS_ColossalDeath(pGame, pDefender);   // Iblis Engine: a mod's Colossal Ancient falling (D2R); nothing for 1.14d's monsters
+         MONSTERUNIQUE_IblisHeraldKill(pGame, pDefender, pAttacker);   // Iblis Engine: the Herald trigger (0143); nothing without Herald tiers
++        {   // Iblis Engine (0505)
++            D2UnitStrc* pKiller = pAttacker && pAttacker->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pAttacker) : pAttacker;
++            IBLIS_WornEvent(pGame, pKiller, IBLIS_WORN_KILL, pDefender, 0, 0, 0, 0);
++        }
+         if (IBLIS_ModHasQuestEvents())   // Iblis Engine: the quest.event behaviours (0117)
+         {
+             D2UnitStrc* pKiller = pAttacker && pAttacker->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pAttacker) : pAttacker;
+@@ -3936,6 +4079,11 @@
+         }
+     }
+ 
++    if (nBlockChance > 0)
++    {
++        IBLIS_WornEvent(pGame, pDefender, IBLIS_WORN_BLOCKCHANCE, pAttacker, bAvoid, 0, &nBlockChance, 0);   // Iblis Engine (0505)
++    }
++
+     if (nBlockChance <= 0)
+     {
+         return SUNITDMG_ApplyDodge(pAttacker, pDefender, bAvoid);
+@@ -3948,6 +4096,7 @@
+         return SUNITDMG_ApplyDodge(pAttacker, pDefender, bAvoid);
+     }
+ 
++    IBLIS_WornEvent(pGame, pDefender, IBLIS_WORN_BLOCK, pAttacker, bAvoid, 0, 0, 0);   // Iblis Engine (0505)
+     return 1;
+ }
+ 
+diff -ruN a/Source/D2Game/PLAYER/PlrModes.cpp b/Source/D2Game/PLAYER/PlrModes.cpp
+--- a/Source/D2Game/PLAYER/PlrModes.cpp
++++ b/Source/D2Game/PLAYER/PlrModes.cpp
+@@ -2050,6 +2050,7 @@
+     EVENT_SetEvent(pGame, pUnit, 11, pGame->dwGameFrame + 30, 0, 0);
+ }
+ 
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep);   // Iblis Engine: UNIT/SUnitDmg.cpp (0505)
+ // 0x00580EC0
+ void __fastcall PLRMODE_StartID_Death(D2GameStrc* pGame, D2UnitStrc* pDefender, int nMode, D2UnitStrc* pAttacker)
+ {
+@@ -2074,6 +2075,7 @@
+         return;
+     }
+ 
++    IBLIS_WornEvent(pGame, pDefender, 6, pAttacker, 0, 0, 0, 0);   // Iblis Engine (0505): IBLIS_WORN_DEATH
+     PLAYER_ApplyDeathPenalty(pGame, pDefender, pAttacker);
+     SUNIT_SetCombatMode(pGame, pDefender, 0);
+     D2ClientStrc* pClient = UnitGetClient(pDefender, ".\\PLAYER\\PlrModes.cpp", 0x40B);
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp
++++ b/Source/D2Game/SKILLS/SkillItem.cpp
+@@ -567,6 +567,7 @@
+     return 1;
+ }
+ 
++static void IBLIS_PotionDrunk(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // Iblis Engine (0505), below
+ // 0x005BF240
+ int __fastcall SKILLITEM_pSpell_Handler(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem, D2UnitStrc* pTarget, int nX, int nY)
+ {
+@@ -637,6 +638,8 @@
+ 
+         ITEMS_SetItemFlag(pItem, IFLAG_TARGETING, 1);
+ 
++        IBLIS_PotionDrunk(pGame, pUnit, pItem);   // Iblis Engine (0505)
++
+         const int nResult = gaPSpellTable[nPSpell].pfSpellDo(pGame, pUnit, pItem, pTarget, nX, nY, nSkillId);
+         if (!nResult)
+         {
+@@ -1874,6 +1877,25 @@
+  return result;
+ }
+ 
++// Iblis Engine (engine/patches/0505): what a worn.effect behaviour makes of the potion being drunk: the percent of its
++// life it gives, and whether the drinker keeps it (D2Game ITEMS/ItemMode.cpp asks once it is drunk)
++static int gnIblisPotionPercent = 100;
++static int gbIblisPotionKept;
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep);   // UNIT/SUnitDmg.cpp
++static void IBLIS_PotionDrunk(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem)
++{
++    gnIblisPotionPercent = 100;
++    gbIblisPotionKept = 0;
++    if (ITEMSIsA(pItem, ITEMTYPE_POTION))
++        IBLIS_WornEvent(pGame, pUnit, 5, 0, 0, 0, &gnIblisPotionPercent, &gbIblisPotionKept);   // IBLIS_WORN_POTION
++}
++extern "C" int IBLIS_PotionKept(void)
++{
++    const int bKept = gbIblisPotionKept;
++    gbIblisPotionKept = 0;
++    return bKept;
++}
++
+ // 0x005BE3F0
+ int __fastcall SKILLITEM_pSpell03_Potion(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem, int pTarget, int nX, int nY, int nSkillId)
+ {
+@@ -1927,6 +1949,7 @@
+         }
+         }
+         nValue <<= pCost->nValShift;
++        if ((nStat == 6 || nStat == 74) && gnIblisPotionPercent != 100) nValue = DATATBLS_ApplyRatio(nValue, gnIblisPotionPercent, 100);   // Iblis Engine (0505)
+         if (nValue <= 0) continue;
+         switch (nStat)
+         {
+@@ -2108,6 +2131,10 @@
+                 {
+                     nAddValue = nMaxValue;
+                 }
++                if ((nStatId == 6 || nStatId == 74) && gnIblisPotionPercent != 100)   // Iblis Engine (0505)
++                {
++                    nAddValue = DATATBLS_ApplyRatio(nAddValue, gnIblisPotionPercent, 100);
++                }
+ 
+                 switch (nStatId)
+                 {
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp
++++ b/Source/D2Game/ITEMS/ItemMode.cpp
+@@ -126,6 +126,7 @@
+ D2ActiveRoomStrc* __fastcall COLLISION_GetRoomBySubTileCoordinates(D2ActiveRoomStrc* pRoom, int nSubtileX, int nSubtileY); // 0x00463740
+ 
+ #include "D2GameFuncs.h"
++extern "C" int IBLIS_PotionKept(void);   // Iblis Engine: SKILLS/SkillItem.cpp (0505)
+ 
+ 
+ D2UnitStrc* __fastcall SUNIT_GetServerUnit(D2GameStrc* ptGame, int nUnitType, int nUnitGUID); // 0x00552F60
+@@ -3280,6 +3281,7 @@
+             }
+         }
+         ITEMMODE_ClearTargetingFlags(hUnit, ".\\ITEMS\\ItemMode.cpp", 0x10C9);
++        if (IBLIS_PotionKept()) return 1;   // Iblis Engine (0505): a worn effect leaves the potion
+         ITEMMODE_RemoveItemAndNotify(ptGame, hUnit, item);
+         }
+         return 1;
+@@ -5630,6 +5632,10 @@
+     }
+ 
+     ITEMMODE_ClearTargetingFlags(hUnit, ".\\ITEMS\\ItemMode.cpp", 0x1370);
++    if (IBLIS_PotionKept())   // Iblis Engine (0505): a worn effect leaves the potion in the belt
++    {
++        return 1;
++    }
+     ITEMMODE_RemoveBeltItem(ptGame, hUnit, pItem);
+     ITEMMODE_CompactBeltColumn(ptGame, hUnit, nBeltX);
+     return 1;

@@ -1,0 +1,225 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 11:51:15.771302569 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 13:35:09.110194646 -0800
+@@ -7261,3 +7261,30 @@
+     return MISSMODE_SrvDo01_BasicMissile(pGame, pMissile);
+ }
+ static const int gbIblisSrvDo50 = ((gpfnMissileSrvDoFunctions[50] = &MISSMODE_IblisSrvDo50_AfterImage), 1);
++
++// Iblis Engine: a swarm's missile, missile server hit 61 (engine/patches/0454; Iblis: Scions' Swarm; SKILLS/SkillNec.cpp):
++// it clings to the monster it hits, and its damage applies as any missile's. A cast's missile brings the skill's calc1
++// moves; one that moved on brings one less than it had.
++void __fastcall IBLIS_SwarmCling(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nMoves);
++static int __fastcall MISSMODE_IblisSrvHit61_Swarm(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pUnit || !pOwner || !pSkill)
++        return 1;   // a wall, or its time is up
++    if (MISSILE_GetTargetX(pMissile) & 1)
++    {
++        D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pMissile);
++        if (pTarget && pTarget != pUnit && !SUNIT_IsDead(pTarget))
++            return 4;   // past the others to the one it chases, as Bone Spirit's
++    }
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_statestacks");
++    const int nHad = nStat >= 0 ? STATLIST_UnitGetStatValue(pMissile, nStat, 0) : 0;
++    const int nMoves = nHad > 0 ? nHad - 1 : SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[0], nSkill, nLevel);
++    IBLIS_SwarmCling(pGame, pOwner, pUnit, nSkill, nLevel, nMoves < 63 ? nMoves : 63);
++    return 3;   // its damage, and its end
++}
++static const int gbIblisSrvHit61 = ((gpfMissileSrvHitFn[61] = &MISSMODE_IblisSrvHit61_Swarm), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-23 11:51:15.761244248 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-23 13:35:09.130194647 -0800
+@@ -5198,3 +5198,187 @@
+         SUNITDMG_ExecuteMissileDamage(pGame, pAttacker, apPets[i], &tShare);
+     }
+ }
++
++// Iblis Engine: a shroud that blinds, server do 178 (engine/patches/0454; Iblis: Scions' Sand Shroud). The run of a state
++// that server do 124 gives (its states.txt srvactivefunc): every Param4 frames, each enemy within the skill's
++// aurarangecalc of the player is blinded for calc1 frames: given its auratargetstate and Dim Vision's behaviour, by its
++// rules (bosses and what can't be blinded are left alone, the difficulty shortens it). One blind already stays so for
++// longer, without the state's start again; one under another curse keeps that.
++#include "D2GameEvents.h"
++void __fastcall SKILLS_RegisterSrvDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
++static int __fastcall SKILLS_AuraCallback_IblisShroud(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pTarget)
++{
++    D2UnkNecSkillStrc* pArgs = (D2UnkNecSkillStrc*)pAuraCallback->pArgs;
++    if (!pTarget || pTarget->dwUnitType != UNIT_MONSTER || STATLIST_GetUnitAlignment(pTarget) == 1)
++        return 0;
++    if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, pArgs->nAuraTargetState))
++    {
++        // blind already: only for longer
++        const int nEnd = pArgs->pGame->dwGameFrame + pArgs->nDuration;
++        STATLIST_SetListExpireFrame(pList, nEnd);
++        EVENT_SetEvent(pArgs->pGame, pTarget, EVENTTYPE_REMOVESTATE, nEnd, 0, 0);
++        return 1;
++    }
++    for (int i = 1; i < sgptDataTables->nStatesTxtRecordCount; ++i)
++        if (STATES_CheckStateMaskCurseByStateId(i) && STATES_CheckState(pTarget, i))
++            return 0;
++    if (!SKILLS_CanSwitchAi(pTarget, AISPECIALSTATE_DIMVISION) || !SKILLS_CanApplyCurseToTarget(pArgs->pGame, pArgs->pUnit, pTarget))
++        return 0;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pArgs->pUnit;
++    tCurse.pTarget = pTarget;
++    tCurse.nSkill = pArgs->nSkillId;
++    tCurse.nSkillLevel = pArgs->nSkillLevel;
++    tCurse.nDuration = pArgs->nDuration;
++    tCurse.nStat = -1;
++    tCurse.nState = pArgs->nAuraTargetState;
++    tCurse.pStateRemoveCallback = SKILLS_CurseStateCallback_ResetAi;
++    if (!SKILLS_ApplyStateEffect(&tCurse))
++        return 0;
++    AITHINK_ExecuteAiFn(pArgs->pGame, pTarget, AIGENERAL_GetAiControlFromUnitInline(pTarget), AISPECIALSTATE_DIMVISION);
++    return 1;
++}
++
++int __fastcall SKILLS_IblisSrvDo178_Shroud(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pUnit || !pTxt || nSkillLevel <= 0 || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount
++        || pTxt->wAuraTargetState < 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount || !STATES_CheckState(pUnit, pTxt->nAuraState))
++    {
++        D2GAME_EVENTS_Delete(pGame, pUnit, EVENTTYPE_ACTIVESTATE, nSkillId);
++        return 0;
++    }
++    D2GAME_EVENTS_Delete(pGame, pUnit, EVENTTYPE_ACTIVESTATE, nSkillId);
++    EVENT_SetEvent(pGame, pUnit, EVENTTYPE_ACTIVESTATE, pGame->dwGameFrame + (pTxt->dwParam[3] > 0 ? pTxt->dwParam[3] : 25), nSkillId, nSkillLevel);
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    if (!pRoom || DUNGEON_IsRoomInTown(pRoom) || SUNIT_IsDead(pUnit))
++        return 1;
++    D2UnkNecSkillStrc tArgs = {};
++    tArgs.pGame = pGame;
++    tArgs.pUnit = pUnit;
++    tArgs.nSkillId = nSkillId;
++    tArgs.nSkillLevel = nSkillLevel;
++    tArgs.nDuration = SKILLS_ApplyAiCurseDivisor(pGame->nDifficulty, SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel));
++    tArgs.nAuraTargetState = pTxt->wAuraTargetState;
++    const int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    if (nRange > 0 && tArgs.nDuration > 0)
++        SKILLS_IterateAuraTargets(pGame, pUnit, 0, 0, nRange, pTxt->dwAuraFilter, SKILLS_AuraCallback_IblisShroud, &tArgs, 0, __FILE__, __LINE__);
++    return 1;
++}
++static const int gbIblisSrvDo178 = (SKILLS_RegisterSrvDoFunction(178, &SKILLS_IblisSrvDo178_Shroud), 1);
++
++// Iblis Engine: a swarm that jumps, missile server hit 61 and event function 43 (engine/patches/0454; Iblis: Scions'
++// Swarm). The missile's hit (MISSILES/MissMode.cpp) puts the skill's auratargetstate on the enemy for as long as the
++// skill's element lasts, stops its life's regeneration for that time as Prevent Monster Heal does, and keeps in the state
++// (its stat skill_statestacks) how often the swarm may still move. When the enemy dies in it, event function 43 (the
++// skill's auraevent1, `killed`) sends the missile on from there to the nearest enemy of the caster's within aurarangecalc
++// that has no swarm on it. The state's row needs monstaydeath, or dying ends it first.
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount); // 0x0056BD10
++void __stdcall MISSILE_SetTargetX(D2UnitStrc* pMissile, int nTargetX); // 0x0064A440
++static int IBLIS_SwarmMovesStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_statestacks");
++    return nStat;
++}
++
++void __fastcall IBLIS_SwarmCling(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nMoves)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pOwner || !pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget) || pTxt->wAuraTargetState < 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pOwner;
++    tCurse.pTarget = pTarget;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_GetElementalLength(pOwner, nSkillId, nSkillLevel, 1);
++    tCurse.nStat = IBLIS_SwarmMovesStat();
++    tCurse.nStatValue = nMoves;
++    tCurse.nState = pTxt->wAuraTargetState;
++    if (tCurse.nDuration <= 0 || !SKILLS_ApplyStateEffect(&tCurse))
++        return;
++    static const int nNoPreventHeal = IBLIS_ModColumnId("monstats", "nopreventmonsterheal");
++    if (!STATES_CheckState(pTarget, STATE_PREVENTHEAL)
++        && !IBLIS_ModColumnInt(nNoPreventHeal, pTarget->dwClassId, pTarget->dwClassId >= 704 && pTarget->dwClassId <= 709))
++    {
++        tCurse.nStat = -1;
++        tCurse.nStatValue = 0;
++        tCurse.nState = STATE_PREVENTHEAL;
++        SKILLS_ApplyStateEffect(&tCurse);
++    }
++    SUNITEVENT_Unregister(pGame, pTarget, 1, pTxt->wAuraTargetState);
++    for (int i = 0; i < 3; ++i)
++        if (pTxt->wAuraEvent[i] >= 0 && pTxt->wAuraEventFunc[i] > 0)
++            SKILLS_RegisterUnitEvent(pGame, pTarget, pTxt->wAuraEvent[i], nSkillId, nSkillLevel, pTxt->wAuraEventFunc[i], 1, pTxt->wAuraTargetState);
++}
++
++static int IBLIS_SwarmNext(D2GameStrc* pGame, D2UnitStrc* pTarget, D2StatListStrc* pList, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pTarget || pTxt->wAuraTargetState < 0 || pTxt->wSrvMissileA < 0)
++        return 0;
++    const int nStat = IBLIS_SwarmMovesStat();
++    const int nMoves = pList && nStat >= 0 ? STATLIST_GetStatValue(pList, nStat, 0) : 0;
++    D2UnitStrc* pOwner = pList ? SUNIT_GetServerUnit(pGame, pList->dwOwnerType, pList->dwOwnerId) : 0;
++    if (nMoves <= 0 || !pOwner || SUNIT_IsDead(pOwner))
++        return 0;
++    const int nX = CLIENTS_GetUnitX(pTarget), nY = CLIENTS_GetUnitY(pTarget);
++    const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    D2UnitStrc* pBest = 0;
++    int nBest = 0, nFirst = -1, nPrev = -1;
++    for (int i = 0; i < 64; ++i)
++    {
++        D2UnitStrc* pNext = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange > 0 ? nRange : 10, 3, nPrev, 0);
++        if (!pNext || (int)pNext->dwUnitId == nFirst)
++            break;
++        nPrev = pNext->dwUnitId;
++        if (nFirst < 0)
++            nFirst = nPrev;
++        if (pNext == pTarget || SUNIT_IsDead(pNext) || STATES_CheckState(pNext, pTxt->wAuraTargetState))
++            continue;
++        const int nDX = CLIENTS_GetUnitX(pNext) - nX, nDY = CLIENTS_GetUnitY(pNext) - nY;
++        if (!pBest || nDX * nDX + nDY * nDY < nBest)
++        {
++            pBest = pNext;
++            nBest = nDX * nDX + nDY * nDY;
++        }
++    }
++    if (!pBest)
++        return 0;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pTarget;
++    tParams.pTarget = pBest;
++    tParams.nX = nX;
++    tParams.nY = nY;
++    tParams.nTargetX = CLIENTS_GetUnitX(pBest);
++    tParams.nTargetY = CLIENTS_GetUnitY(pBest);
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams);
++    if (!pMissile)
++        return 0;
++    MISSILE_SetTargetX(pMissile, 1);   // homing, as server do 10 sets it
++    STATLIST_SetUnitStat(pMissile, nStat, nMoves, 0);   // what its hit takes one from; a cast's own has none
++    IBLIS_MissileSendToClients(pGame, pMissile);
++    return 1;
++}
++static int __fastcall SKILLS_IblisEventFunc43_SwarmMoves(D2GameStrc* pGame, int nEvent, D2UnitStrc* pTarget, D2UnitStrc* pSource, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    D2StatListStrc* pList = pTxt && pTarget && pTxt->wAuraTargetState >= 0 ? STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState) : 0;
++    if (!pList)
++        return 0;
++    const int nMoved = IBLIS_SwarmNext(pGame, pTarget, pList, nSkillId, nSkillLevel);
++    // the state outlives its monster (its row's monstaydeath) for this; the swarm leaves the body
++    STATLIST_ExpireUnitStatList(pTarget, pList);
++    STATLIST_FreeStatList(pList);
++    STATES_ToggleState(pTarget, pTxt->wAuraTargetState, 0);
++    return nMoved;
++}
++static const int gbIblisEventFunc43 = (SKILLS_RegisterEventFunction(43, &SKILLS_IblisEventFunc43_SwarmMoves), 1);

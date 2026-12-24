@@ -1,0 +1,53 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-22 22:05:54.660267278 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-22 22:22:14.625849089 -0800
+@@ -869,11 +869,12 @@
+     return 1;
+ }
+ 
+-// Iblis Engine (engine/patches/0445): three item-event functions a mod's itemstatcost.txt can name for its `kill` event,
+-// for a player in a shape (a state with states.txt `restrict`, as Werewolf's and Werebear's): 48 gives back the stat's
+-// percent of his life, 47 of his mana, as 28 and 17 give flat amounts (and with their overlays, 151 and 152); 46 makes
+-// each timed shape state he is in end the stat's number of frames later, as a renewed poison's list is lengthened
+-// (STATLIST_SetListExpireFrame and a new event 12; SUnitDmg.cpp). Numbered from the top, as 49 (0300); D2R's own fill 33 up.
++// Iblis Engine (engine/patches/0445, 0446): three item-event functions a mod's itemstatcost.txt can name for its `kill`
++// event, for a player: 48 gives back the stat's percent of his life, 47 of his mana, as 28 and 17 give flat amounts (and
++// with their overlays, 151 and 152); 46, when he is in a shape (a state with states.txt `restrict`, as Werewolf's and
++// Werebear's), makes each timed shape state he is in end the stat's number of frames later, as a renewed poison's list
++// is lengthened (STATLIST_SetListExpireFrame and a new event 12; SUnitDmg.cpp). 0445 had 48 and 47 act only in a shape
++// too; 0446 lets them act on any of his kills. Numbered from the top, as 49 (0300); D2R's own fill 33 up.
+ // 1.14d's table stops at 31, so no stock row names them.
+ int __fastcall STATES_CheckStateMaskRestrictOnUnit(D2UnitStrc* pUnit); // 0x0063A510
+ static int SKILLITEM_IblisInShape(D2UnitStrc* pUnit)
+@@ -895,16 +896,16 @@
+     return 1;
+ }
+ 
+-int __fastcall SKILLITEM_IblisEventFunc48_LifePercentAfterShapeKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++int __fastcall SKILLITEM_IblisEventFunc48_LifePercentAfterKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
+ {
+-    if (!pUnit || !SKILLITEM_IblisInShape(pAttacker))
++    if (!pUnit || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER)
+         return 0;
+     return SKILLITEM_IblisPercentBack(pAttacker, nSkillId, STAT_HITPOINTS, STATLIST_GetMaxLifeFromUnit(pAttacker), 151);
+ }
+ 
+-int __fastcall SKILLITEM_IblisEventFunc47_ManaPercentAfterShapeKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++int __fastcall SKILLITEM_IblisEventFunc47_ManaPercentAfterKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
+ {
+-    if (!pUnit || !SKILLITEM_IblisInShape(pAttacker))
++    if (!pUnit || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER)
+         return 0;
+     return SKILLITEM_IblisPercentBack(pAttacker, nSkillId, STAT_MANA, STATLIST_GetMaxManaFromUnit(pAttacker), 152);
+ }
+@@ -934,8 +935,8 @@
+     return bDone;
+ }
+ void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);   // SKILLS/Skills.cpp
+-static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterShapeKill), 1);
+-static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterShapeKill), 1);
++static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterKill), 1);
++static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterKill), 1);
+ static const int gbIblisEventFunc46 = (SKILLS_RegisterEventFunction(46, &SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill), 1);
+ 
+ // 0x005C0260

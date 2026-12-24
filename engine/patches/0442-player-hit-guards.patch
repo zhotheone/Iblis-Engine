@@ -1,0 +1,49 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-22 17:53:48.589240804 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-22 17:53:57.486588610 -0800
+@@ -2712,6 +2712,17 @@
+ }
+ 
+ // 0x0057CEE0
++// Iblis Engine (engine/patches/0442): two hit guards a mod gives a player through its own itemstatcost.txt rows, by
++// name: with item_noknockback above 0 a blow that would knock him back is an ordinary hit (hit recovery, as a monster
++// that has no knockback mode gets); with item_runningdefense above 0 his defense counts while he runs (1.14d's melee
++// blow hits a running player without a to-hit roll). Without the rows, or at 0, nothing changes (Iblis: Scions' Grit).
++static int IBLIS_PlayerHitGuard(D2UnitStrc* pUnit, const char* szStat, int* pCache)
++{
++    if (*pCache == -2)
++        *pCache = IBLIS_StatIdByName(szStat);
++    return *pCache >= 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER && STATLIST_UnitGetStatValue(pUnit, *pCache, 0) > 0;
++}
++
+ void __fastcall SUNITDMG_ExecuteMissileDamage(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage)
+ {
+     if (UNITS_GetRoom(pUnit) && DUNGEON_IsRoomInTown(UNITS_GetRoom(pUnit)))
+@@ -2753,6 +2764,11 @@
+     {
+     case 0:
+     {
++        static int s_nNoKnockback = -2;
++        if (pDamage->wResultFlags & 0x08 && IBLIS_PlayerHitGuard(pUnit, "item_noknockback", &s_nNoKnockback))
++        {
++            pDamage->wResultFlags = (unsigned short)(pDamage->wResultFlags & ~0x08 | 0x04);   // Iblis Engine (0442)
++        }
+         if (pDamage->wResultFlags & 0x80)
+         {
+             D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pUnit, STATE_DODGE);
+@@ -3745,11 +3761,14 @@
+     switch (pDefender->dwUnitType)
+     {
+     case UNIT_PLAYER:
+-        if (pDefender->dwAnimMode == PLRMODE_RUN)
++    {
++        static int s_nRunningDefense = -2;
++        if (pDefender->dwAnimMode == PLRMODE_RUN && !IBLIS_PlayerHitGuard(pDefender, "item_runningdefense", &s_nRunningDefense))   // Iblis Engine (0442)
+         {
+             nFlags = 1;
+         }
+         break;
++    }
+ 
+     case UNIT_MONSTER:
+         if (!MONSTERMODE_IsMonster(pDefender))

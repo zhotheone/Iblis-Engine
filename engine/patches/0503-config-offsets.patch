@@ -1,0 +1,38 @@
+diff -ruN a/Source/Main/Unknown_004053F0.cpp b/Source/Main/Unknown_004053F0.cpp
+--- a/Source/Main/Unknown_004053F0.cpp
++++ b/Source/Main/Unknown_004053F0.cpp
+@@ -86,6 +86,16 @@
+     SStrPack(szPath, "D2.ini", 0x104);
+ }
+ 
++// Iblis Engine (0503): where the option table's offset (1.14d's, in its packed D2ConfigStrc) lies in this build's: the
++// struct holds a pointer at 0x211 and another at 0x225, 8 bytes each on x64, so what comes after them lies further on.
++// Before, -ns wrote into the map seed (every game the same map, the sound left on), and -seed, -txt, -log and the
++// others past 0x211 into their neighbours.
++static inline size_t MAIN_ConfigOffset(int nIndex)
++{
++    const size_t nMore = sizeof(void*) - 4;
++    return nIndex + (nIndex > 0x211 ? nMore : 0) + (nIndex > 0x225 ? nMore : 0);
++}
++
+ // 0x00405450
+ void __stdcall MAIN_LoadIniSettings(char* pSettings)
+ {
+@@ -93,7 +103,7 @@
+     MAIN_GetIniPath(szIni);
+     for (int i = 0; i < sizeof(gaCmdArguments) / sizeof(gaCmdArguments[0]); i++)
+     {
+-        char* pDest = pSettings + gaCmdArguments[i].nIndex;
++        char* pDest = pSettings + MAIN_ConfigOffset(gaCmdArguments[i].nIndex);
+         switch (gaCmdArguments[i].nType)
+         {
+         case 0:
+@@ -303,7 +313,7 @@
+             const int nCommandIndex = MAIN_ParseCmdArgument(szCommandNameTestBuf, &argv[nCharIndex], szCommandValueBuf);
+             if (nCommandIndex != -1)
+             {
+-                void* pCfgMember = (char*)pCfg + gaCmdArguments[nCommandIndex].nIndex;
++                void* pCfgMember = (char*)pCfg + MAIN_ConfigOffset(gaCmdArguments[nCommandIndex].nIndex);
+ 
+                 switch (gaCmdArguments[nCommandIndex].nType)
+                 {

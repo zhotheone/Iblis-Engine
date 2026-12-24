@@ -14,7 +14,7 @@
  
  // 0x00457F40
 -void* __cdecl AUTOMAP_OpenAutomapFile()
-+// Iblis Engine (0454): the file starts with a table of 100 layers and Diablo II uses all of them; a mod's layers from
++// Iblis Engine (0654): the file starts with a table of 100 layers and Diablo II uses all of them; a mod's layers from
 +// 100 up go to a second file of the same form beside it (.mb0 for .ma0), numbered from 0 again.
 +void* __cdecl AUTOMAP_OpenAutomapFile(unsigned int nLayerNo)
  {
@@ -109,7 +109,7 @@
      D2ActiveRoomStrc* pRoom = pUnit ? UNITS_GetRoom(pUnit) : 0;
      return IBLIS_ModLevelResistPenalty(pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0);
  }
-+extern "C" int IBLIS_MapResist(int nLevel);   // D2Game MONSTER/MonsterUnique.cpp: what an open map takes off (0454)
++extern "C" int IBLIS_MapResist(int nLevel);   // D2Game MONSTER/MonsterUnique.cpp: what an open map takes off (0654)
 +static int IBLIS_MapResistFor(D2UnitStrc* pUnit)
 +{
 +    D2ActiveRoomStrc* pRoom = pUnit && pUnit->dwUnitType == UNIT_PLAYER ? UNITS_GetRoom(pUnit) : 0;
@@ -118,10 +118,10 @@
  
  static int IBLIS_ClassicInventory()
  {
-@@ -2985,6 +2991,11 @@
-     return 0;
- }
- 
+@@ -2988,6 +2994,11 @@
+ extern "C" int IBLIS_ItemEffect(D2UnitStrc* pItem);   // D2Common ITEMS/Items.cpp (0506)
+ extern "C" int IBLIS_ModTemperedColor();
+ extern "C" const wchar_t* IBLIS_ModEffectString(int nEffect, int bText);   // engine/platform/Mods.cpp
 +extern "C" int IBLIS_ModMapCount();
 +extern "C" int IBLIS_ModMapOfItem(unsigned int nCode);
 +extern "C" unsigned int IBLIS_ModMapAtlas(unsigned int nPlayerId, int nAdd);
@@ -134,7 +134,7 @@
          pText[n++].wChar = (unsigned char)*p;
          pText[n].wChar = 0;
      }
-+    // a map whose boss the character has killed (0454)
++    // a map whose boss the character has killed (0654)
 +    D2ItemsTxt* pItemsTxtRecord = IBLIS_ModMapCount() ? DATATBLS_GetItemsTxtRecord(pItem->dwClassId) : 0;
 +    const int nMap = pItemsTxtRecord ? IBLIS_ModMapOfItem(pItemsTxtRecord->dwCode) : -1;
 +    if (nMap >= 0 && CUNIT_GetPlayerUnit() && (IBLIS_ModMapAtlas(CUNIT_GetPlayerUnit()->dwUnitId, -1) & 1u << nMap))
@@ -188,11 +188,11 @@
 -    const int nPages = IBLIS_ModSharedStashPages();
 +    int nPages = IBLIS_ModSharedStashPages();
 +    if (nPages && IBLIS_ModMapCount())
-+        ++nPages;   // the Maps tab's page, the last (0454)
++        ++nPages;   // the Maps tab's page, the last (0654)
      return nPages > 16 ? 16 : nPages;
  }
  
-+// The Maps tab's page (0454, D2Game PLAYER/PlrSave.cpp), 0 without a mod's "maps".
++// The Maps tab's page (0654, D2Game PLAYER/PlrSave.cpp), 0 without a mod's "maps".
 +static int INV_IblisMapsPage()
 +{
 +    return IBLIS_ModMapCount() ? INV_IblisSharedPages() : 0;
@@ -233,7 +233,7 @@
  
 -// The tab bar: Personal and Shared, 79x24 each 80 apart; with the advanced stash (0210) D2R's five, 63x31 each 64 apart.
 +// The tab bar: Personal and Shared, 79x24 each 80 apart; with the advanced stash (0210) D2R's five, 63x31 each 64 apart;
-+// with maps (0454) the Maps tab last, all in the plain style.
++// with maps (0654) the Maps tab last, all in the plain style.
  static int INV_IblisStashTabCount()
  {
 -    return INV_IblisAdvTabs() && (gpIblisAdvTabsCel || gbIblisPlainStash) ? 5 : 2;
@@ -409,7 +409,7 @@
      return 0;
  }
  
-+extern "C" int IBLIS_ModMapNoImmune(int nLevel);   // Iblis Engine: engine/platform/Mods.cpp (0454)
++extern "C" int IBLIS_ModMapNoImmune(int nLevel);   // Iblis Engine: engine/platform/Mods.cpp (0654)
 +
  // 0x004526C0
  static void UI_BuildImmunityText(D2UnitStrc* pUnit)
@@ -450,7 +450,7 @@
      D2ActiveRoomStrc* pRoom = pUnit ? UNITS_GetRoom(pUnit) : 0;
      return IBLIS_ModLevelResistPenalty(pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0);
  }
-+extern "C" int IBLIS_MapResist(int nLevel);   // D2Game MONSTER/MonsterUnique.cpp: what an open map takes off (0454)
++extern "C" int IBLIS_MapResist(int nLevel);   // D2Game MONSTER/MonsterUnique.cpp: what an open map takes off (0654)
 +static int IBLIS_MapResistFor(D2UnitStrc* pUnit)
 +{
 +    D2ActiveRoomStrc* pRoom = pUnit && pUnit->dwUnitType == UNIT_PLAYER ? UNITS_GetRoom(pUnit) : 0;
@@ -483,7 +483,7 @@
      }
 +    if (!_stricmp(szText, "corrupt"))
 +    {
-+        // Iblis Engine (0454): the first input, changed for good (PLRTRADE_IblisCorrupt)
++        // Iblis Engine (0654): the first input, changed for good (PLRTRADE_IblisCorrupt)
 +        pInput->nType = 5;
 +        return 1;
 +    }
@@ -496,7 +496,7 @@
  void __fastcall DRLGOUTDOORS_SpawnOutdoorLevelPresetEx(D2DrlgLevelStrc* pLevel, int nX, int nY, int nPresetId, int nPickedFile, int bFlag)
  {
      D2DrlgOutdoorInfoStrc* pOutdoor = pLevel->pOutdoors;
-+    // Iblis Engine (0454): a mod's own level goes without the Cow King's camp and the canyon's waypoint
++    // Iblis Engine (0654): a mod's own level goes without the Cow King's camp and the canyon's waypoint
 +    if ((pOutdoor->dwFlags & 0x40000000) && (nPresetId == 50 || nPresetId == 394))
 +        return;
      const int nWidth = DRLGPRESET_GetSizeX(nPresetId) / 8;
@@ -506,7 +506,7 @@
  {
      pLevel->pOutdoors = (D2DrlgOutdoorInfoStrc*)FOG_AllocPool(pLevel->pDrlg->pMempool, D2_X86_SIZE(D2DrlgOutdoorInfoStrc, 0x268), ".\\DRLG\\Outdoors.cpp", 0x34C, 0);
      memset(pLevel->pOutdoors, 0, D2_X86_SIZE(D2DrlgOutdoorInfoStrc, 0x268));
-+    // Iblis Engine (0454): 1.14d's own are placed with their act (DRLGOUTPLACE_CreateLevelConnections), a mod's here
++    // Iblis Engine (0654): 1.14d's own are placed with their act (DRLGOUTPLACE_CreateLevelConnections), a mod's here
 +    if (pLevel->eLevelId > LEVEL_PANDEMONIUMFINALE)
 +    {
 +        DRLG_SetLevelPositionAndSize(pLevel->pDrlg, pLevel);
@@ -518,7 +518,7 @@
          nAct = 1;
      }
  
-+    // Iblis Engine (0454): 1.14d lays out each outdoor level by its number. A mod's own is laid out as the closest of
++    // Iblis Engine (0654): 1.14d lays out each outdoor level by its number. A mod's own is laid out as the closest of
 +    // them that stands alone, by its tiles: the Moo Moo Farm, the Canyon of the Magi (Pandemonium's), the Outer Steppes
 +    const auto eLevelId = pLevel->eLevelId;
 +    if (eLevelId > LEVEL_PANDEMONIUMFINALE)
@@ -557,7 +557,7 @@
  }
  
  // 0x0052D160
-+extern "C" int IBLIS_MapsOpen();   // Iblis Engine: MONSTER/MonsterUnique.cpp (0454)
++extern "C" int IBLIS_MapsOpen();   // Iblis Engine: MONSTER/MonsterUnique.cpp (0654)
 +
  static void GAME_UpdatePendingRooms(D2GameStrc* pGame)
  {
@@ -577,7 +577,7 @@
              }
  
 -            pGame->pAct[i]->bHasPendingRoomsUpdates = 0;
-+            // Iblis Engine (0454): rooms the filling itself brought in play stand before the first; 1.14d leaves them
++            // Iblis Engine (0654): rooms the filling itself brought in play stand before the first; 1.14d leaves them
 +            // empty until they leave play and come back, but a map's dense monsters bring in most of the level at once
 +            pGame->pAct[i]->bHasPendingRoomsUpdates = IBLIS_MapsOpen() && DUNGEON_GetRoomFromAct(pGame->pAct[i]) != pFirst;
          }
@@ -587,7 +587,7 @@
      pGame->nUberFields[7] = 0;
      memset(pGame->unused0x1DCC, 0, sizeof(pGame->unused0x1DCC));   // Iblis Engine: Diablo's clone (UNIT/SUNITNPC.CPP)
      pGame->pad0x6F = 0;   // Iblis Engine: the acts Worldstone Shards terrorized (SKILLS/SkillItem.cpp)
-+    IBLIS_MapResetGame();   // Iblis Engine: maps (MONSTER/MonsterUnique.cpp, 0454)
++    IBLIS_MapResetGame();   // Iblis Engine: maps (MONSTER/MonsterUnique.cpp, 0654)
      IBLIS_StashResetGame(pGame);   // Iblis Engine: D2R's shared stash (PLAYER/PlrSave.cpp, 0113)
  
      pGame->nDifficulty = (nFlags >> 12) & 7;
@@ -597,7 +597,7 @@
      }
  }
  
-+extern "C" int IBLIS_MapMagicFind(D2UnitStrc* pUnit);   // Iblis Engine: MONSTER/MonsterUnique.cpp (0454)
++extern "C" int IBLIS_MapMagicFind(D2UnitStrc* pUnit);   // Iblis Engine: MONSTER/MonsterUnique.cpp (0654)
 +
  // 0x005585D0
  static int ITEMS_GetMagicFindBonus(D2UnitStrc* pPlayer)
@@ -606,7 +606,7 @@
          {
              nMagicBonus += STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_MAGICBONUS, 0);
          }
-+        nMagicBonus += IBLIS_MapMagicFind(pOwner ? pOwner : pPlayer);   // Iblis Engine (0454)
++        nMagicBonus += IBLIS_MapMagicFind(pOwner ? pOwner : pPlayer);   // Iblis Engine (0654)
          return nMagicBonus;
      }
      return 0;
@@ -616,7 +616,7 @@
  
  extern "C" void MONSTERUNIQUE_IblisTerrorUMod(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2UnitStrc* pMonster);   // MonsterUnique.cpp (0150)
  
-+extern "C" void MONSTERUNIQUE_IblisMapMonster(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2UnitStrc* pMonster);   // MonsterUnique.cpp (0454)
++extern "C" void MONSTERUNIQUE_IblisMapMonster(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2UnitStrc* pMonster);   // MonsterUnique.cpp (0654)
 +
  // 0x00574250
  void __fastcall MONSTER_Initialize(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2UnitStrc* pMonster, int nUnitGUID)
@@ -626,7 +626,7 @@
      if (!MONSTERS_GetHirelingTypeId(pMonster))
          MONSTERUNIQUE_IblisTerrorUMod(pGame, pRoom, pMonster);   // Iblis Engine: the Terror Zone's unique mod (engine/patches/0150)
 +    if (!MONSTERS_GetHirelingTypeId(pMonster))
-+        MONSTERUNIQUE_IblisMapMonster(pGame, pRoom, pMonster);   // Iblis Engine: what an open map gives its monsters (0454)
++        MONSTERUNIQUE_IblisMapMonster(pGame, pRoom, pMonster);   // Iblis Engine: what an open map gives its monsters (0654)
      // Iblis Engine: D2R's monstats2 SpawnUniqueMod, as the state its unique mod turns on (monstats2 SpawnUniqueState: the
      // hidedead state on the summons whose dead aren't drawn or targeted; engine/patches/0230)
      if (pMonster && pMonster->dwClassId >= 0 && pMonster->dwClassId < sgptDataTables->nMonStatsTxtRecordCount)
@@ -637,7 +637,7 @@
      int nBaseLevel, int bUnique);   // Iblis Engine: ITEMS/Items.cpp (0089)
  
 +extern "C" void MONSTERUNIQUE_IblisMapDrop(D2GameStrc* pGame, D2UnitStrc* pMonster, D2UnitStrc* pKiller, int nTCId, int nItemLevel,
-+    int nSuperUnique);   // Iblis Engine: MonsterUnique.cpp (0454)
++    int nSuperUnique);   // Iblis Engine: MonsterUnique.cpp (0654)
 +extern "C" int MONSTERUNIQUE_IblisMapTreasure(D2GameStrc* pGame, D2UnitStrc* pMonster, int nSuperUnique, int nTCId);
 +
  void __stdcall MONSTERMODE_DropTreasure(D2GameStrc* pGame, D2UnitStrc* hUnit, int bIgnoreNoDrop, D2ModeChangeStrc* pModeChange)
@@ -647,7 +647,7 @@
          {
              nTCId = pSuperUniquesTxtRecord->wTC[nDifficulty];
          }
-+        nTCId = MONSTERUNIQUE_IblisMapTreasure(pGame, hUnit, nSuperUniqueId, nTCId);   // Iblis Engine (0454)
++        nTCId = MONSTERUNIQUE_IblisMapTreasure(pGame, hUnit, nSuperUniqueId, nTCId);   // Iblis Engine (0654)
      }
      else
      {
@@ -655,7 +655,7 @@
              nSuperUniqueId != -1 || MONSTERUNIQUE_CheckMonTypeFlag(hUnit, 8)))
          return;
      ITEMS_DropTreasureClassById(pGame, hUnit, pModeChange->pTargetUnit, nTCId, 0, nItemLevel, bIgnoreNoDrop, 0, 0, 0);
-+    MONSTERUNIQUE_IblisMapDrop(pGame, hUnit, pModeChange->pTargetUnit, nTCId, nItemLevel, nSuperUniqueId);   // Iblis Engine (0454)
++    MONSTERUNIQUE_IblisMapDrop(pGame, hUnit, pModeChange->pTargetUnit, nTCId, nItemLevel, nSuperUniqueId);   // Iblis Engine (0654)
  }
  
  // 0x005A6D50
@@ -665,7 +665,7 @@
      return pMonsterData && (pMonsterData->nTypeFlag & IBLIS_TERROR_UMOD_FLAG) && ((pMonsterData->nTypeFlag >> 8) & 0x3F) == nUMod;
  }
  
-+static int MONSTERUNIQUE_IblisMapUModStarted(D2UnitStrc* pUnit, int nUMod);   // 0454, at the end
++static int MONSTERUNIQUE_IblisMapUModStarted(D2UnitStrc* pUnit, int nUMod);   // 0654, at the end
 +static void MONSTERUNIQUE_IblisMapUModDone(D2UnitStrc* pUnit);
 +
  static inline void InitUMod(D2UnitStrc* pUnit, int nUMod, int bUnique)
@@ -686,7 +686,7 @@
      return MONSTERUNIQUE_IblisSpawnHerald(pGame, pRoom, nX, nY, nClassId, MONSTERUNIQUE_IblisHeraldTier(pGame));
  }
 +
-+// Iblis Engine (engine/patches/0454, docs/MODDING.md "Maps"): with a mod's manifest "maps", some items are maps. Using
++// Iblis Engine (engine/patches/0654, docs/MODDING.md "Maps"): with a mod's manifest "maps", some items are maps. Using
 +// one in Hell, in its level's act, opens a red portal to the first of its levels no map has opened this game, and what
 +// the item rolled counts there: stats named map_density, map_life and map_damage (percent more monsters, and of their life
 +// and damage), map_resist (points off the players' resistances), map_rarity (magic find), map_quantity (the chance of a second
@@ -1079,7 +1079,7 @@
  static IblisSharedStash gaIblisSharedStash[2];   // softcore, hardcore
  // gpIblisStashSaving: the player being saved (PLRSAVE_WriteItems), declared above
  
-+// Iblis Engine (0454): with a mod's "maps" there is one more shared page after the mod's own, the Maps tab, which takes
++// Iblis Engine (0654): with a mod's "maps" there is one more shared page after the mod's own, the Maps tab, which takes
 +// only maps; it is kept in the shared stash's file as its last page.
  static int IBLIS_StashPages(D2GameStrc* pGame)
  {
@@ -1109,7 +1109,7 @@
 +        D2ItemsTxt* pItemsTxtRecord = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
 +        if (pItemsTxtRecord && IBLIS_ModMapOfItem(pItemsTxtRecord->dwCode) >= 0)
 +            return 0;
-+        IBLIS_SendStashEvent(pPlayer, 97, 3);   // the Maps tab (0454)
++        IBLIS_SendStashEvent(pPlayer, 97, 3);   // the Maps tab (0654)
 +        SUNIT_AttachSound(pPlayer, 0x13, pPlayer);
 +        return 1;
 +    }
@@ -1122,7 +1122,7 @@
                      pCubeItem[i].pItem = pItem;
                  }
  
-+                if (pRecord->pOutputItem[0].nType == 5)   // Iblis Engine (0454): "corrupt"
++                if (pRecord->pOutputItem[0].nType == 5)   // Iblis Engine (0654): "corrupt"
 +                {
 +                    pCubeItem[i].pItem = pItem;
 +                    pCubeItem[i].nClassId = GAME_GetUnitClassId(pItem);
@@ -1135,7 +1135,7 @@
  // a red portal beside the player to level N, with its partner there leading back, when the player stands in that
  // level's act; it stays for the game. Otherwise the transmute fails with the player's "I can't" sound, as the Cow
  // Portal's does.
-+D2UnitStrc* gpIblisRedPortal;   // the last one made (0454)
++D2UnitStrc* gpIblisRedPortal;   // the last one made (0654)
 +
  int __fastcall PLRTRADE_IblisCreateRedPortal(D2GameStrc* pGame, D2UnitStrc* pUnit, int nLevelId)
  {
@@ -1164,7 +1164,7 @@
 +
 +int __stdcall FOG_GetLinkIndex(D2TxtLinkStrc* pLink, const char* szText, int bLogError); // 0x006BD3C0
 +
-+// Iblis Engine (0454): a map made anew from an endless map (a "usetype" output) keeps its depth
++// Iblis Engine (0654): a map made anew from an endless map (a "usetype" output) keeps its depth
 +static void PLRTRADE_IblisKeepDepth(D2GameStrc* pGame, D2UnitStrc* pFrom, D2UnitStrc* pItem)
 +{
 +    static int s_nStat = -2;
@@ -1176,7 +1176,7 @@
 +        ITEMMODS_AddCraftPropertyList(pItem, &tDepth, pGame->bExpansion);
 +}
 +
-+// Iblis Engine (0454): a "corrupt" output's roll in a hundred: the row's mods in turn, each with its chance; then the
++// Iblis Engine (0654): a "corrupt" output's roll in a hundred: the row's mods in turn, each with its chance; then the
 +// output's lvl, the chance the item turns into a rare one of its base; past them it is only marked. pOut is the output
 +// that gives, "corrupted" (properties.txt) its first mod.
 +static void PLRTRADE_IblisCorrupt(D2GameStrc* pGame, const D2CubeOutputItem* pRow, int nItemLevel, D2CubeOutputItem* pOut)
@@ -1215,7 +1215,7 @@
   {
    D2CubeOutputItem* out=&recipe->pOutputItem[index];
 +  D2CubeOutputItem tCorrupt;
-+  if(out->nType==5) {PLRTRADE_IblisCorrupt(game,out,inputs[index].nItemLevel,&tCorrupt);out=&tCorrupt;}   // Iblis Engine (0454)
++  if(out->nType==5) {PLRTRADE_IblisCorrupt(game,out,inputs[index].nItemLevel,&tCorrupt);out=&tCorrupt;}   // Iblis Engine (0654)
    outputs[index]=0;
    if((out->wItemFlags&0x10)||(out->wItemFlags&0x20)) remove[index]=1;
    int level=0;
@@ -1223,15 +1223,15 @@
    D2UnitStrc* current=outputs[index];
    if(current) {
    bSuccess=1;
-+  if(out->nType==255&&!(out->wItemFlags&0x41)) PLRTRADE_IblisKeepDepth(game,inputs[index].pItem,current);   // Iblis Engine (0454)
++  if(out->nType==255&&!(out->wItemFlags&0x41)) PLRTRADE_IblisKeepDepth(game,inputs[index].pItem,current);   // Iblis Engine (0654)
    if(remove[index]) {
     ITEMS_DestroyRunewordStatList(game,current);
     if(out->wItemFlags&0x20) {
-@@ -1393,6 +1460,17 @@
+@@ -1661,6 +1728,17 @@
          return;
      }
  
-+    // Iblis Engine (0454): a corrupted item is never changed again
++    // Iblis Engine (0654): a corrupted item is never changed again
 +    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pUnit->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
 +    {
 +        D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
@@ -1242,16 +1242,16 @@
 +        }
 +    }
 +
-     D2SystemTimeStrc systemTime;
-     GetLocalTime(&systemTime);
-     struct
+     if (PLRTRADE_IblisModTransmute(pGame, pUnit))   // Iblis Engine (0504)
+     {
+         return;
 --- a/Source/D2Game/SKILLS/SkillItem.cpp
 +++ b/Source/D2Game/SKILLS/SkillItem.cpp
 @@ -2350,6 +2350,9 @@
      return 1;
  }
  
-+// Iblis Engine (0454): item spell 16, a map: a portal to its level (MONSTER/MonsterUnique.cpp)
++// Iblis Engine (0654): item spell 16, a map: a portal to its level (MONSTER/MonsterUnique.cpp)
 +int __fastcall SKILLITEM_pSpell16_IblisMap(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem, D2UnitStrc* pTarget, int nX, int nY, int nSkillId);
 +
  extern int gnPSpellTableCount = 31; // 0x0074178C
@@ -1311,7 +1311,7 @@
      return IBLIS_ModLevelResistPenalty(pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0);
  }
  
-+extern "C" int IBLIS_MapResist(int nLevel);   // MONSTER/MonsterUnique.cpp (0454)
++extern "C" int IBLIS_MapResist(int nLevel);   // MONSTER/MonsterUnique.cpp (0654)
 +static int IBLIS_MapResistFor(D2UnitStrc* pUnit)
 +{
 +    D2ActiveRoomStrc* pRoom = pUnit && pUnit->dwUnitType == UNIT_PLAYER ? UNITS_GetRoom(pUnit) : 0;
@@ -1325,20 +1325,21 @@
              case 2: resistance-=50; break;
              }
          }
-+        resistance-=IBLIS_MapResistFor(c->defender);   // Iblis Engine: an open map's (0454)
++        resistance-=IBLIS_MapResistFor(c->defender);   // Iblis Engine: an open map's (0654)
      }
      if(resistance<=0)
      {
 --- a/Source/D2Game/Unknown_0054DAC0.cpp
 +++ b/Source/D2Game/Unknown_0054DAC0.cpp
-@@ -954,8 +954,14 @@
-     return 1;
+@@ -1210,9 +1210,15 @@
+     }
  }
  
-+extern "C" int MONSTERUNIQUE_IblisMapRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom);   // Iblis Engine: MONSTER/MonsterUnique.cpp (0454)
++extern "C" int MONSTERUNIQUE_IblisMapRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom);   // Iblis Engine: MONSTER/MonsterUnique.cpp (0654)
 +
  void __fastcall D2GAME_PopulateRoom(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom)
  {
+     D2GAME_PlaceFixtures(pGame, pRoom);   // Iblis Engine (0500)
 +    if (MONSTERUNIQUE_IblisMapRoom(pGame, pRoom))
 +    {
 +        return;

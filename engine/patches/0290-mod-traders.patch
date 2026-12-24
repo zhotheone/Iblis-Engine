@@ -1,0 +1,522 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-23 10:28:25.871185090 -0800
++++ b/Source/D2Client/UI/inv.cpp	2026-12-23 10:28:25.933195705 -0800
+@@ -4762,6 +4762,7 @@
+     return nClassId;
+ }
+ 
++extern "C" int IBLIS_NpcTradeClass(int nClassId);   // Iblis Engine: UI/npcmenu.cpp (0290)
+ // 0x00487ED0
+ void __cdecl INV_SetupPanelButtons()
+ {
+@@ -4783,7 +4784,7 @@
+     }
+     else
+     {
+-        switch (UNITS_GetWeaponClass(pUnit))
++        switch (IBLIS_NpcTradeClass(UNITS_GetWeaponClass(pUnit)))   // Iblis Engine (0290)
+         {
+         case 0x93:
+         case 0x94:
+diff -ruN a/Source/D2Client/UI/npcmenu.cpp b/Source/D2Client/UI/npcmenu.cpp
+--- a/Source/D2Client/UI/npcmenu.cpp	2026-12-23 10:28:25.870953710 -0800
++++ b/Source/D2Client/UI/npcmenu.cpp	2026-12-23 10:28:25.931398546 -0800
+@@ -1395,6 +1395,17 @@
+ }
+ 
+ // 0x004B2AD0
++// Iblis Engine (0290): a mod's trader (D2Game UNIT/SUNITNPC.CPP). While the player trades with one, the trade window
++// and its buttons take him for the Diablo II trader of his kind: Charsi (buys, sells and repairs), Akara (buys and
++// sells; the window opens on the last page, of potions and scrolls) or Gheed (gambling)
++static int gnIblisTradeNpc = -1, gnIblisTradeFlags;
++extern "C" int IBLIS_NpcTradeClass(int nClassId)
++{
++    if (!gtNpcMenu.bInteracting || gnIblisTradeNpc == -1 || (int)gtNpcMenu.nInteractNpcId != gnIblisTradeNpc)
++        return nClassId;
++    return gnIblisTradeFlags & 2 ? 0x93 : gnIblisTradeFlags & 1 ? 0x9A : 0x94;
++}
++
+ int __fastcall NPCMENU_GetTradeCostText(D2UnitStrc* pItem, int bService, int* pCost, Unicode* pText, int nMaxLength)
+ {
+     *pCost = 0;
+@@ -1413,7 +1424,7 @@
+         D2UnitStrc* pNpc = NPCMENU_GetInteractNpc();
+         const unsigned int nNpcClass = !pNpc ? -1 : pNpc->dwClassId;
+         DATATBLS_GetItemsTxtRecord(nClassId);
+-        switch (nNpcClass)
++        switch ((unsigned int)IBLIS_NpcTradeClass(nNpcClass))   // Iblis Engine (0290)
+         {
+         case 0xF4:
+         case 0xF5:
+@@ -1978,7 +1989,7 @@
+     const int nNpcClass = pNpc->dwClassId;
+     if (bRepairAll)
+     {
+-        switch (nNpcClass)
++        switch (IBLIS_NpcTradeClass(nNpcClass))   // Iblis Engine (0290)
+         {
+         case 0x9A:
+         case 0xB2:
+@@ -2009,7 +2020,7 @@
+         gtNpcMenu.nTradeClickY = nY;
+         if (nMode == 1)
+         {
+-            switch (nNpcClass)
++            switch (IBLIS_NpcTradeClass(nNpcClass))   // Iblis Engine (0290)
+             {
+             case 0x9A:
+             case 0xB2:
+@@ -3407,8 +3418,45 @@
+ }
+ 
+ // 0x004B66B0
++// Iblis Engine (0290): the server began a trade with a mod's trader (event 119): the trade window opened at once, as
++// NPCMENU_OpenTradeShop and NPCMENU_OpenGambleShop open it from a trader's menu; its request brings the stock
++extern "C" void IBLIS_NpcTradeOpen(int nNpcId, int nFlags)
++{
++    D2UnitStrc* pUnit = CUNIT_FindClientUnit(nNpcId, 1);
++    GAME_ResetMouseState();
++    INV_ResetHover();
++    UI_CloseUIVars(0, 0);
++    if (!pUnit || !pUnit->pInventory || gtNpcMenu.bInteracting)
++    {
++        MSG_SendTwoDwords(0x30, 1, nNpcId);
++        return;
++    }
++    gtNpcMenu.nMenuState = 1;
++    gtNpcMenu.nTradeMode = 0;
++    gtNpcMenu.nGoldSnapshot = STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), STAT_GOLD, 0);
++    gtNpcMenu.bInteracting = 1;
++    gtNpcMenu.nInteractNpcId = pUnit->dwUnitId;
++    gtNpcMenu.nInteractNpcClassId = pUnit->dwClassId;
++    pUnit->dwFlags &= ~2;
++    gnIblisTradeNpc = nNpcId;
++    gnIblisTradeFlags = nFlags;
++    if (!UI_SetUIVar(8, 0, 0))
++    {
++        gtNpcMenu.nMenuState = 0;
++        pUnit->dwFlags |= 2;
++        MSG_SendTwoDwords(0x30, 1, nNpcId);
++        gtNpcMenu.bInteracting = 0;
++        return;
++    }
++    if (nFlags & 2)
++        NPCMENU_OpenGambleShop();
++    else
++        NPCMENU_OpenTradeShop();
++}
++
+ static void __stdcall NPCMENU_OpenNpcInteract(D2UnitStrc* pUnit, int bReopen)
+ {
++    gnIblisTradeNpc = -1;   // Iblis Engine (0290)
+     GAME_ResetMouseState();
+     if (!pUnit)
+     {
+diff -ruN a/Source/D2Client/UI/text.cpp b/Source/D2Client/UI/text.cpp
+--- a/Source/D2Client/UI/text.cpp	2026-12-23 10:28:25.871133470 -0800
++++ b/Source/D2Client/UI/text.cpp	2026-12-23 10:28:25.934143141 -0800
+@@ -909,6 +909,8 @@
+ 
+ 
+ 
++extern "C" int IBLIS_NpcTradeClass(int nClassId);   // Iblis Engine: UI/npcmenu.cpp (0290)
++extern "C" void IBLIS_NpcTradeOpen(int nNpcId, int nFlags);
+ // 0x00491940
+ void __cdecl TEXT_ResetNpcPanel()
+ {
+@@ -932,7 +934,7 @@
+         int bMatched = 0;
+         if (pNpc)
+         {
+-            switch ((unsigned int)pNpc->dwClassId)
++            switch ((unsigned int)IBLIS_NpcTradeClass(pNpc->dwClassId))   // Iblis Engine (0290)
+             {
+             case 0x9A:
+             case 0x1FF:
+@@ -2374,6 +2376,11 @@
+         IBLIS_StartEnding((int)(pPacket->dwParam & 0xFFFF), (int)(pPacket->dwParam >> 16), pBytes[0] | (pBytes[1] << 8), pBytes[2] | (pBytes[3] << 8));
+         return;
+     }
++    if (pPacket->nType == 119)
++    {
++        IBLIS_NpcTradeOpen((int)pPacket->dwParam, pPacket->nParam);   // Iblis Engine: a mod's trader (0290)
++        return;
++    }
+     if (pPacket->nType == 107)
+     {
+         // Iblis Engine: a mod's cinematic (D2Game/GAME/Clients.cpp; Unknown_00482C70.cpp, 0169)
+diff -ruN a/Source/D2Common/ITEMS/Items.cpp b/Source/D2Common/ITEMS/Items.cpp
+--- a/Source/D2Common/ITEMS/Items.cpp	2026-12-23 10:28:25.864743481 -0800
++++ b/Source/D2Common/ITEMS/Items.cpp	2026-12-23 10:28:25.928628622 -0800
+@@ -6191,6 +6191,8 @@
+     }
+ 
+     D2NpcTxt* pNpcTxtRecord = DATATBLS_GetNpcTxtRecord(nVendorId);
++    if (!pNpcTxtRecord)
++        pNpcTxtRecord = DATATBLS_GetNpcTxtRecord(154);   // Iblis Engine (0290): a mod's trader without a row: Charsi's prices
+     D2_ASSERT(pNpcTxtRecord, 3292);
+ 
+     if (nSellCost > 65535 && pNpcTxtRecord->dwSellMult)
+diff -ruN a/Source/D2Game/D2Game.h b/Source/D2Game/D2Game.h
+--- a/Source/D2Game/D2Game.h	2026-12-23 10:28:25.866868836 -0800
++++ b/Source/D2Game/D2Game.h	2026-12-23 10:28:25.934571372 -0800
+@@ -617,7 +617,7 @@
+ #define LINE_SCROLL_DEBUG5 0xF7
+ #define MALUS_MIN_LEVEL 8
+ #define MAXIMUM(a,b) ((a) > (b) ? (a) : (b))
+-#define MAX_NPC_RECORDS 64
++#define MAX_NPC_RECORDS 128   // Iblis Engine: 64; the lookup reached half of 0334's 128 (0290)
+ #define MISSILE_FLAGBIT(pRecord, nBit) ((pRecord)->nMissileFlags[(nBit) >> 3] & gdwBitMasks[(nBit) & 7])
+ #define MONTYPEFLAG_SUPERUNIQUE 2
+ #define MSG_CHARSI_END 163
+diff -ruN a/Source/D2Game/ITEMS/Items.cpp b/Source/D2Game/ITEMS/Items.cpp
+--- a/Source/D2Game/ITEMS/Items.cpp	2026-12-23 10:28:25.868952287 -0800
++++ b/Source/D2Game/ITEMS/Items.cpp	2026-12-23 10:28:25.929486439 -0800
+@@ -3625,8 +3625,34 @@
+ }
+ 
+ // 0x00558D90
++// Iblis Engine (0290): an item for a mod's trader (TradeAdd), made as a mod's drop is (IBLIS_DropFlatAt) but lying
++// nowhere, and always the same one from the same seed, so a trader's stock is the same each time his window opens
++static int gbIblisStock;
++static unsigned int gnIblisStockSeed;
++static D2UnitStrc* gpIblisStockItem;
++extern "C" D2UnitStrc* IBLIS_StockItem(D2GameStrc* pGame, D2UnitStrc* pNpc, const char* szItem, int nItemLevel, int nQuality,
++    const char* szPrefix, const char* szSuffix, const char* szUnique, const char* szChargedSkill, int nChargedLevel, int nCharges,
++    unsigned int nSeed)
++{
++    gbIblisStock = 1;
++    gnIblisStockSeed = nSeed;
++    gpIblisStockItem = 0;
++    IBLIS_DropFlatAt(pGame, pNpc, 0, D2_MAX(nItemLevel, 1), 0, szItem, nItemLevel, nQuality, szPrefix, szSuffix, szUnique, szChargedSkill,
++                     nChargedLevel, nCharges);
++    gbIblisStock = 0;
++    return gpIblisStockItem;
++}
+ D2UnitStrc* __fastcall D2GAME_CreateItemEx(D2GameStrc* pGame, D2ItemDropStrc* pItemDrop, int bUseSeed)
+ {
++    if (gbIblisStock)   // Iblis Engine (0290)
++    {
++        pItemDrop->nSpawnType = 4;
++        pItemDrop->nX = pItemDrop->nY = 0;
++        pItemDrop->pRoom = 0;
++        pItemDrop->dwSeed = gnIblisStockSeed;
++        pItemDrop->dwItemSeed = gnIblisStockSeed * 0x6AC690C5 + 1;
++        bUseSeed = 1;
++    }
+     if (!pGame->bExpansion)
+     {
+         D2ItemsTxt* pItemsTxtRecord = DATATBLS_GetItemsTxtRecord(pItemDrop->nId);
+@@ -3653,6 +3679,8 @@
+     D2UnitStrc* pItem = SUNIT_AllocUnitData(4, nItemId, pItemDrop->nX, pItemDrop->nY, pItemDrop->pGame, pItemDrop->pRoom, pItemDrop->wUnitInitFlags, pItemDrop->nSpawnType, 0);
+     D2UnitStrc* pInitItem = pItem;
+     D2_ASSERT(pItem, 0x809);
++    if (gbIblisStock)
++        gpIblisStockItem = pItem;   // Iblis Engine (0290)
+ 
+     ITEMS_SetItemFlag(pItem, 0x80000, 1);
+     ITEMS_SetItemFormat(pItem, pItemDrop->wItemFormat);
+diff -ruN a/Source/D2Game/MONSTER/MonsterAI.cpp b/Source/D2Game/MONSTER/MonsterAI.cpp
+--- a/Source/D2Game/MONSTER/MonsterAI.cpp	2026-12-23 10:28:25.869941135 -0800
++++ b/Source/D2Game/MONSTER/MonsterAI.cpp	2026-12-23 10:28:25.927646966 -0800
+@@ -360,6 +360,24 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0290): the player begins to trade with a mod's townsperson, as above but with no talk sent: his client
++// opens the trade window (UI/npcmenu.cpp IBLIS_NpcTradeOpen). 1 when he does
++extern "C" int IBLIS_StartTradeInteraction(D2GameStrc* pGame, D2UnitStrc* pNpc, D2UnitStrc* pPlayer, D2MonsterInteractStrc* pMonInteract)
++{
++    if (!pMonInteract || SUNIT_GetInteractUnit(pGame, pPlayer) || !pNpc->dwAnimMode || pNpc->dwAnimMode == 0xC || PLAYER_IsBusy(pPlayer) == 1)
++        return 0;
++    for (D2InteractInfoStrc* p = pMonInteract->pInteractInfo; p; p = p->pNext)
++        if (p->pUnit == pPlayer)
++            return 0;
++    D2InteractInfoStrc* pInfo = (D2InteractInfoStrc*)FOG_AllocPool(pGame->pMemoryPool, sizeof(D2InteractInfoStrc), ".\\MONSTER\\MonsterAI.cpp", 0, 0);
++    pInfo->pUnit = pPlayer;
++    pInfo->nInteract = 1;
++    pInfo->pNext = pMonInteract->pInteractInfo;
++    pMonInteract->pInteractInfo = pInfo;
++    SUNIT_SetInteractInfo(pPlayer, 1, pNpc->dwUnitId);
++    return 1;
++}
++
+ // 0x00572DA0
+ int __fastcall MONSTERAI_GetInteractUnitCount(D2MonsterInteractStrc* pMonInteract)
+ {
+@@ -489,9 +507,11 @@
+     return 0;
+ }
+ 
++extern "C" void IBLIS_TradeEnd(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc);   // UNIT/SUNITNPC.CPP (0290)
+ // 0x00572F20
+ void __fastcall MONSTERAI_EndNpcInteraction(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc, D2MonsterInteractStrc* pMonInteract)
+ {
++    IBLIS_TradeEnd(pGame, pPlayer, pNpc);   // Iblis Engine: a mod's trade (0290)
+     QUESTS_NPCDeactivate(pGame, pPlayer, pNpc);
+ 
+     D2InteractInfoStrc* pPrevious = 0;
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 10:28:25.869255084 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 10:28:25.927186510 -0800
+@@ -2712,6 +2712,13 @@
+ static thread_local int gnIblisSkillId;
+ static thread_local int gnIblisSkillLevel;
+ 
++// Iblis Engine: whoever the User commands act for, for the game's other files (0290)
++extern "C" D2UnitStrc* IBLIS_SkillUser(D2GameStrc** ppGame)
++{
++    *ppGame = gpIblisSkillGame;
++    return gpIblisSkillUnit;
++}
++
+ // a server missile's behaviour acts for the missile's owner, with the missile's skill and level: swaps that in and back
+ extern "C" void IBLIS_SkillContextSwap(D2GameStrc** ppGame, D2UnitStrc** ppUnit, int* pnSkillId, int* pnSkillLevel)
+ {
+diff -ruN a/Source/D2Game/UNIT/SUNITNPC.CPP b/Source/D2Game/UNIT/SUNITNPC.CPP
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-23 10:28:25.868872945 -0800
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-23 10:28:25.930387374 -0800
+@@ -1085,8 +1085,196 @@
+ }
+ 
+ // 0x00576ED0
++// Iblis Engine (0290): a mod's trader (TradeBegin, TradeAdd, TradeOpen; engine/include/IblisModApi.h). Each player has a
++// stock of his own at him, which the mod gives as items a drop behaviour could write, kept where Diablo II keeps a
++// player's gambling items (D2NpcGambleStrc) while his trade window is open, and sold, bought, repaired by Diablo II's own
++// code at its own prices. An item bought is told the mod (quest.event IBLIS_QUEST_TRADE, the item's tag).
++#define IBLIS_TRADE_MOST 160
++struct IblisTradeStrc
++{
++    D2GameStrc* pGame;
++    unsigned int nPlayer, nNpc;
++    int bOpen, nFlags, nItems;
++    struct { unsigned int nId; int nTag; int nFlags; } aItems[IBLIS_TRADE_MOST];
++};
++static IblisTradeStrc gaIblisTrades[64];
++extern "C" D2UnitStrc* IBLIS_SkillUser(D2GameStrc** ppGame);   // SKILLS/Skills.cpp
++extern "C" D2UnitStrc* IBLIS_StockItem(D2GameStrc* pGame, D2UnitStrc* pNpc, const char* szItem, int nItemLevel, int nQuality,
++    const char* szPrefix, const char* szSuffix, const char* szUnique, const char* szChargedSkill, int nChargedLevel, int nCharges,
++    unsigned int nSeed);   // ITEMS/Items.cpp
++extern "C" int IBLIS_StartTradeInteraction(D2GameStrc* pGame, D2UnitStrc* pNpc, D2UnitStrc* pPlayer, D2MonsterInteractStrc* pMonInteract);
++extern "C" void IBLIS_SendEventWithByte(D2UnitStrc* pPlayer, int nType, unsigned int nParam, int nByte);   // GAME/Clients.cpp
++extern "C" void IBLIS_GameQuestEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pAt, int nEvent, int nPreviousLevelId, int nExit,
++    const char* szMonster, int bUnique, int nSuperUnique, unsigned int nUnitId, const char* szItem, const char* szObject);
++extern "C" int IBLIS_ModHasQuestEvents();
++void __fastcall SUNITPROXY_FreeNpcGamble(D2GameStrc* pGame, D2UnitStrc* pNpc, D2UnitStrc* pPlayer);
++int __fastcall D2GAME_NPC_RemoveStates(D2UnitStrc* pUnit);
++
++static IblisTradeStrc* IBLIS_TradeOf(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc, int bOpen)
++{
++    if (!pPlayer)
++        return 0;
++    for (IblisTradeStrc& t : gaIblisTrades)
++        if (t.pGame == pGame && t.nPlayer == pPlayer->dwUnitId && (!pNpc || t.nNpc == pNpc->dwUnitId) && (!bOpen || t.bOpen))
++            return &t;
++    return 0;
++}
++
++static D2MonsterInteractStrc* IBLIS_TradeInteract(D2UnitStrc* pNpc)
++{
++    return pNpc && pNpc->dwUnitType == UNIT_MONSTER && pNpc->pMonsterData ? pNpc->pMonsterData->pMonInteract : 0;
++}
++
++extern "C" int IBLIS_TradeBegin(unsigned int nNpcId)
++{
++    D2GameStrc* pGame = 0;
++    D2UnitStrc* pPlayer = IBLIS_SkillUser(&pGame);
++    if (!pGame || !pPlayer || pPlayer->dwUnitType != UNIT_PLAYER || SUNIT_GetInteractUnit(pGame, pPlayer))
++        return 0;
++    D2UnitStrc* pNpc = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, nNpcId);
++    if (!pNpc || !pNpc->pInventory || !IBLIS_TradeInteract(pNpc))
++        return 0;
++    int nUnused;
++    D2NpcRecordStrc* pRecord = SUNITPROXY_GetNpcRecordFromUnit(pGame, pNpc, &nUnused);
++    if (!pRecord || pRecord->nNPC != (int)pNpc->dwClassId || pRecord->bTrader)   // Diablo II's own traders have their own stock
++        return 0;
++    IblisTradeStrc* pTrade = IBLIS_TradeOf(pGame, pPlayer, 0, 0);
++    static int nNext;
++    if (!pTrade)
++        pTrade = &gaIblisTrades[nNext++ % 64];
++    pTrade->pGame = pGame;
++    pTrade->nPlayer = pPlayer->dwUnitId;
++    pTrade->nNpc = nNpcId;
++    pTrade->bOpen = pTrade->nFlags = pTrade->nItems = 0;
++    pRecord->bGambleInit = 1;   // the player's own stock kept and freed as gambling's
++    SUNITPROXY_FreeNpcGamble(pGame, pNpc, pPlayer);
++    D2NpcGambleStrc* pStock = (D2NpcGambleStrc*)FOG_AllocPool(pGame->pMemoryPool, sizeof(D2NpcGambleStrc), ".\\UNIT\\SUNITNPC.CPP", 0, 0);
++    pStock->pInventory = INVENTORY_AllocInventory(pGame->pMemoryPool, 0);
++    pStock->dwGUID = pPlayer->dwUnitId;
++    pStock->pNext = pRecord->pGamble;
++    pRecord->pGamble = pStock;
++    return 1;
++}
++
++extern "C" int IBLIS_TradeAddFlat(const char* szItem, int nItemLevel, int nQuality, const char* szPrefix, const char* szSuffix,
++    const char* szUnique, const char* szChargedSkill, int nChargedLevel, int nCharges, unsigned int nSeed, int nTag, int nFlags)
++{
++    D2GameStrc* pGame = 0;
++    D2UnitStrc* pPlayer = IBLIS_SkillUser(&pGame);
++    IblisTradeStrc* pTrade = pGame ? IBLIS_TradeOf(pGame, pPlayer, 0, 0) : 0;
++    D2UnitStrc* pNpc = pTrade ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, pTrade->nNpc) : 0;
++    D2InventoryStrc* pStock = pNpc ? SUNITPROXY_GetGambleInventory(pGame, pPlayer, pNpc) : 0;
++    if (!pStock || pTrade->nItems >= IBLIS_TRADE_MOST)
++        return 0;
++    D2UnitStrc* pItem = IBLIS_StockItem(pGame, pNpc, szItem, nItemLevel, nQuality, szPrefix, szSuffix, szUnique, szChargedSkill, nChargedLevel,
++                                        nCharges, nSeed);
++    if (!pItem)
++        return 0;
++    const int bGamble = (nFlags & 2) != 0;
++    ITEMS_SetItemFlag(pItem, IFLAG_IDENTIFIED, 1);   // or it isn't repaired
++    D2GAME_NPC_RepairItem(pGame, pItem, 0);
++    if (ITEMS_CheckIfStackable(pItem))
++        STATLIST_SetUnitStat(pItem, STAT_QUANTITY, ITEMS_GetTotalMaxStack(pItem), 0);
++    ITEMS_SetItemFlag(pItem, IFLAG_IDENTIFIED, bGamble ? 0 : 1);
++    int nPage = bGamble ? 0 : SUNITNPC_GetItemStorePage(pItem) & 0xFF;
++    int bPlaced = 0;
++    for (int nTry = 0; nPage != 0xFF && !bPlaced && nTry < 2; ++nTry)
++    {
++        ITEMS_SetInvPage(pItem, (unsigned char)nPage);
++        bPlaced = D2GAME_PlaceItem(".\\UNIT\\SUNITNPC.CPP", 0, pGame, pNpc, pItem->dwUnitId, CLIENTS_GetUnitX(pItem), CLIENTS_GetUnitY(pItem), 1, 0, pStock);
++        if (nPage != 1)
++            break;
++        nPage = 2;   // weapons go on to the second page of them, as Diablo II's stock does
++    }
++    if (!bPlaced)
++    {
++        ITEMS_RemoveFromAllPlayers(pGame, pItem);
++        return 0;
++    }
++    pTrade->aItems[pTrade->nItems].nId = pItem->dwUnitId;
++    pTrade->aItems[pTrade->nItems].nTag = nTag;
++    pTrade->aItems[pTrade->nItems++].nFlags = nFlags;
++    if (pTrade->bOpen)   // the window is open: shown there now
++    {
++        pItem->dwFlagEx |= 4;
++        UNITS_RefreshInventory(pNpc, 1);
++        INVENTORY_AddItemToTradeInventory(pNpc->pInventory, pItem);
++    }
++    return 1;
++}
++
++extern "C" int IBLIS_TradeOpen(int nFlags)
++{
++    D2GameStrc* pGame = 0;
++    D2UnitStrc* pPlayer = IBLIS_SkillUser(&pGame);
++    IblisTradeStrc* pTrade = pGame ? IBLIS_TradeOf(pGame, pPlayer, 0, 0) : 0;
++    D2UnitStrc* pNpc = pTrade ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, pTrade->nNpc) : 0;
++    if (!pNpc || pTrade->bOpen || !IBLIS_StartTradeInteraction(pGame, pNpc, pPlayer, IBLIS_TradeInteract(pNpc)))
++        return 0;
++    pTrade->bOpen = 1;
++    pTrade->nFlags = nFlags;
++    IBLIS_SendEventWithByte(pPlayer, 119, pNpc->dwUnitId, nFlags & 3);   // his client opens the window (UI/npcmenu.cpp) and asks for the stock
++    return 1;
++}
++
++extern "C" void IBLIS_TradeEnd(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc)
++{
++    if (IblisTradeStrc* pTrade = IBLIS_TradeOf(pGame, pPlayer, pNpc, 1))
++    {
++        pTrade->pGame = 0;
++        SUNITPROXY_FreeNpcGamble(pGame, pNpc, pPlayer);
++    }
++}
++
++// the client's window is open: the stock shown in it, as D2GAME_STORES_CreateVendorCache shows Diablo II's
++static int IBLIS_TradeShow(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc)
++{
++    if (!IBLIS_TradeOf(pGame, pPlayer, pNpc, 1))
++        return 0;
++    int nUnused;
++    D2NpcRecordStrc* pRecord = SUNITPROXY_GetNpcRecordFromUnit(pGame, pNpc, &nUnused);
++    MONSTERAI_SetInteractTrading(pNpc, pPlayer);
++    pRecord->bTrading = 1;
++    pRecord->dwNPCGUID = pNpc->dwUnitId;
++    SUNITPROXY_GetVendorChain(pGame, pRecord, pPlayer)->bGamble = 1;   // his own stock, sent to him alone
++    UNITS_RefreshInventory(pNpc, 1);
++    if (D2InventoryStrc* pStock = SUNITPROXY_GetGambleInventory(pGame, pPlayer, pNpc))
++        SUNITNPC_AddItemsToTrade(pNpc, pStock);
++    return 1;
++}
++
++// an item of the stock was bought: gone unless it is always there, and the mod told
++static void IBLIS_TradeSold(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pNpc, D2UnitStrc* pItem, IblisTradeStrc* pTrade)
++{
++    int i = 0;
++    while (i < pTrade->nItems && pTrade->aItems[i].nId != pItem->dwUnitId)
++        ++i;
++    if (i == pTrade->nItems)
++        return;
++    const int nTag = pTrade->aItems[i].nTag;
++    if (!(pTrade->aItems[i].nFlags & 1))
++    {
++        pTrade->aItems[i] = pTrade->aItems[--pTrade->nItems];
++        SUNITNPC_AddGambleItem(pPlayer, pNpc, pItem, pGame, 1);
++    }
++    if (IBLIS_ModHasQuestEvents())
++        IBLIS_GameQuestEvent(pGame, pPlayer, pNpc, 10, 0, nTag, "", 0, -1, pNpc->dwUnitId, 0, 0);
++}
++
++static int IBLIS_TradeAlways(D2GameStrc* pGame, D2UnitStrc* pNpc, D2UnitStrc* pItem)
++{
++    for (const IblisTradeStrc& t : gaIblisTrades)
++        if (t.pGame == pGame && t.bOpen && pNpc && t.nNpc == pNpc->dwUnitId)
++            for (int i = 0; i < t.nItems; ++i)
++                if (t.aItems[i].nId == pItem->dwUnitId)
++                    return t.aItems[i].nFlags & 1;
++    return 0;
++}
++
+ bool __fastcall SUNITNPC_IsPermanentStoreItem(D2GameStrc* pGame, D2UnitStrc* pNpc, D2UnitStrc* pItem)
+ {
++    if (IBLIS_TradeAlways(pGame, pNpc, pItem))
++        return true;
+     int nUnused;
+     D2NpcRecordStrc* pNpcRecord = SUNITPROXY_GetNpcRecordFromUnit(pGame, pNpc, &nUnused);
+     if (!pNpcRecord)
+@@ -1125,6 +1313,11 @@
+ {
+     int nUnused;
+     D2NpcRecordStrc* pNpcRecord = SUNITPROXY_GetNpcRecordFromUnit(pGame, pNpc, &nUnused);
++    if (IblisTradeStrc* pTrade = IBLIS_TradeOf(pGame, pUnit, pNpc, 1))   // Iblis Engine (0290)
++    {
++        IBLIS_TradeSold(pGame, pUnit, pNpc, pItem, pTrade);
++        return;
++    }
+     if (pNpcRecord->bGambleInit && nTransactionType == 2)
+     {
+         D2NpcGambleStrc* pNpcGamble = pNpcRecord->pGamble;
+@@ -1502,7 +1695,9 @@
+     D2UnitStrc* pVendorItem=pItem;
+     if(pItem)
+     {
+-    int nTransactionType=nTransaction;
++    IblisTradeStrc* pIblisTrade=IBLIS_TradeOf(ptGame,pPlayer,pNpc,1);   // Iblis Engine (0290): from his own stock there
++    if(pIblisTrade)nTransaction=pIblisTrade->nFlags&2 ? 2:0;
++    int nTransactionType=pIblisTrade ? 2:nTransaction;
+     if(nTransactionType==0)
+     {
+         if(!ITEMS_IsInPlayersInventory(pNpc,pItem,0)){SEND_GOLD(7,2039,nItemGuid,0);return 1;}
+@@ -1707,7 +1902,8 @@
+         return 1;
+     }
+ 
+-    if (pNpc->dwClassId != MONSTER_HALBU && pNpc->dwClassId != MONSTER_CHARSI && pNpc->dwClassId != MONSTER_FARA && pNpc->dwClassId != MONSTER_LARZUK && pNpc->dwClassId != MONSTER_HRATLI)
++    if (pNpc->dwClassId != MONSTER_HALBU && pNpc->dwClassId != MONSTER_CHARSI && pNpc->dwClassId != MONSTER_FARA && pNpc->dwClassId != MONSTER_LARZUK && pNpc->dwClassId != MONSTER_HRATLI
++        && !(IBLIS_TradeOf(ptGame, pUnit, pNpc, 1) && (IBLIS_TradeOf(ptGame, pUnit, pNpc, 1)->nFlags & 1)))   // Iblis Engine (0290)
+     {
+         SEND_0x2A(9, 0x9D2, 0);
+         return 1;
+@@ -2774,6 +2970,13 @@
+         return 0;
+     }
+ 
++    if (IBLIS_TradeOf(pGame, pPlayer, pMonster, 1))   // Iblis Engine (0290)
++    {
++        if (nType == 1 || nType == 2)
++            IBLIS_TradeShow(pGame, pPlayer, pMonster);
++        return 0;
++    }
++
+     int nWpNo;
+     int bRefreshInventory = 0;
+     if (MONSTERAI_GetInteractUnitCount(pMonster->pMonsterData->pMonInteract) == 1)

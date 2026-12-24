@@ -1,0 +1,158 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc.cpp b/Source/D2Client/UI/SkillDesc.cpp
+--- a/Source/D2Client/UI/SkillDesc.cpp	2026-12-23 18:54:44.146201528 -0800
++++ b/Source/D2Client/UI/SkillDesc.cpp	2026-12-23 18:54:44.231539015 -0800
+@@ -4592,6 +4592,8 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine (0297): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x004F4A30
+ int __fastcall SKILLDESC_CltDoChargedMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -4616,7 +4618,12 @@
+     const int nRange = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);
+     const int nUnitGUID = SKILLS_GetParam3(pSkill);
+     D2UnitStrc* pTarget = CUNIT_FindClientUnit(nUnitGUID, SKILLS_GetParam2(pSkill));
+-    if (!pTarget)
++    // Iblis Engine (engine/patches/0297): a skill of a mod's OneTarget keeps at the one it shoots while that one lives; one used
++    // at a place shoots at that place
++    static const int nOneTarget = IBLIS_ModColumnId("skills", "onetarget");
++    const int bOneTarget = nOneTarget >= 0 && IBLIS_ModColumnInt(nOneTarget, nSkillId, 0);
++    const int bAtPlace = bOneTarget && !pTarget && nUnitGUID == -1;
++    if (!pTarget && !bAtPlace)
+     {
+         pTarget = (D2UnitStrc*)SKILLS_ScanFindUnit(pUnit, 0, 0, nRange, 3, nUnitGUID, 0);
+     }
+@@ -4661,7 +4668,14 @@
+     SKILLS_SetParam1(pSkill, nCharges);
+     if (nCharges > 0)
+     {
+-        D2UnitStrc* pNext = (D2UnitStrc*)SKILLS_ScanFindUnit(pUnit, 0, 0, nRange, 3, pTarget ? pTarget->dwUnitId : -1, 0);
++        if (bAtPlace)
++        {
++            SKILLS_ScaleFramePrecise(pUnit, SKILLDESC_GetSkillParamSix(nSkillId));
++            return 1;
++        }
++
++        D2UnitStrc* pNext = bOneTarget && pTarget && !CUNIT_IsDeadOrDying(pTarget) ? pTarget
++            : (D2UnitStrc*)SKILLS_ScanFindUnit(pUnit, 0, 0, nRange, 3, pTarget ? pTarget->dwUnitId : -1, 0);
+         if (!pNext)
+         {
+             return 0;
+diff -ruN a/Source/D2Client/Unknown_004F4170.cpp b/Source/D2Client/Unknown_004F4170.cpp
+--- a/Source/D2Client/Unknown_004F4170.cpp	2026-12-23 18:54:44.155795401 -0800
++++ b/Source/D2Client/Unknown_004F4170.cpp	2026-12-23 18:54:44.231023860 -0800
+@@ -44,6 +44,8 @@
+     return pUnit->dwUnitId;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine (0297): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x004F4170
+ int __fastcall SKILLS_StartMultiTarget(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -67,7 +69,12 @@
+     int nRange = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);
+     D2UnitStrc* pTarget = CUNIT_GetPathTargetUnit(pUnit);
+     int nCount = 0;
+-    if (!pTarget)
++    // Iblis Engine (engine/patches/0297): a skill of a mod's skills.txt OneTarget, used at a place, shoots at that place
++    static const int nOneTarget = IBLIS_ModColumnId("skills", "onetarget");
++    if (!pTarget && nOneTarget >= 0 && IBLIS_ModColumnInt(nOneTarget, nSkillId, 0))
++    {
++    }
++    else if (!pTarget)
+     {
+         pTarget = SKILLS_ScanFindUnit(pUnit, 0, 0, nRange, 3, -1, &nCount);
+     }
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 18:54:44.103928015 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 18:54:44.229395674 -0800
+@@ -835,6 +835,24 @@
+     return nRow >= 0 && nRow < sgtDataTables.nMissilesTxtRecordCount ? nRow : -1;
+ }
+ 
++// Iblis Engine (engine/patches/0297): a skill's mana cost less a mod's skills.txt ManaCut percent for each of the caster's stat
++// ManaCutStat (an itemstatcost.txt row's name: charges he holds, for one), never below nothing; IBLIS_SkillManaCost (0312) asks
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);
++int __stdcall STATLIST_UnitGetStatValue(D2UnitStrc* pUnit, int nStatId, unsigned short nLayer); // 0x00625480
++extern "C" int IBLIS_SkillManaCut(D2UnitStrc* pUnit, int nSkillId, int nCost)
++{
++    static const int nCutColumn = IBLIS_ModColumnId("skills", "manacut"), nStatColumn = IBLIS_ModTextColumnId("skills", "manacutstat");
++    const int nCut = nCutColumn < 0 || !pUnit ? 0 : IBLIS_ModColumnInt(nCutColumn, nSkillId, 0);
++    if (nCut <= 0 || nCost <= 0)
++        return nCost;
++    const int nStat = IBLIS_StatIdByName(IBLIS_ModColumnText(nStatColumn, nSkillId));
++    const int nHeld = nStat < 0 ? 0 : STATLIST_UnitGetStatValue(pUnit, nStat, 0);
++    return nHeld <= 0 ? nCost : nHeld * nCut >= 100 ? 0 : nCost - (int)((long long)nCost * nHeld * nCut / 100);
++}
++
+ extern "C" int IBLIS_SkillExtraCalc(int nSkillId, int nCalc)
+ {
+     if (nSkillId < 0 || nSkillId >= gnIblisSkillExtraCalc || nCalc < 5 || nCalc > 10)
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 18:54:44.136807025 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 18:54:44.231216542 -0800
+@@ -253,6 +253,8 @@
+     return pUnit->dwUnitId;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine (0297): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x005DACD0
+ int __fastcall SKILLS_SrvSt08_Strafe(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -279,7 +281,12 @@
+     D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
+ 
+     int nTargetCount = 0;
+-    if (!pTarget)
++    // Iblis Engine (engine/patches/0297): a skill of a mod's skills.txt OneTarget, used at a place, shoots at that place
++    static const int nOneTarget = IBLIS_ModColumnId("skills", "onetarget");
++    if (!pTarget && nOneTarget >= 0 && IBLIS_ModColumnInt(nOneTarget, nSkillId, 0))
++    {
++    }
++    else if (!pTarget)
+     {
+         pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nAuraRange, 3, -1, &nTargetCount);
+     }
+@@ -914,12 +921,18 @@
+     if (!nCount) return 0;
+     const int nTargetId = SKILLS_GetParam3(pSkill);
+     D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, SKILLS_GetParam2(pSkill), nTargetId);
+-    if (!pTarget)
++    // Iblis Engine (engine/patches/0297): a skill of a mod's skills.txt OneTarget keeps at the one it shoots while that one
++    // lives; one used at a place (no target at its start) shoots at that place
++    static const int nOneTarget = IBLIS_ModColumnId("skills", "onetarget");
++    const int bOneTarget = nOneTarget >= 0 && IBLIS_ModColumnInt(nOneTarget, nSkillId, 0);
++    const int bAtPlace = bOneTarget && !pTarget && nTargetId == -1;
++    if (!pTarget && !bAtPlace)
+     {
+         pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nRange, 3, nTargetId, 0);
+         if (!pTarget) return 1;
+     }
+-    UNITS_SetTargetUnitForDynamicUnit(pUnit, pTarget);
++    if (pTarget)
++        UNITS_SetTargetUnitForDynamicUnit(pUnit, pTarget);
+     int nX = 0;
+     int nY = 0;
+     D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY);
+@@ -945,7 +958,13 @@
+     --nCount;
+     SKILLS_SetParam1(pSkill, nCount);
+     if (nCount <= 0) return 0;
+-    D2UnitStrc* pNextTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nRange, 3, !pTarget ? -1 : pTarget->dwUnitId, 0);
++    if (bAtPlace)
++    {
++        SKILLS_RewindUnitAnimation(pUnit, SKILLDESC_GetSkillParamSix(nSkillId));
++        return 1;
++    }
++    D2UnitStrc* pNextTarget = bOneTarget && pTarget && !SUNIT_IsDead(pTarget) ? pTarget
++        : SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nRange, 3, !pTarget ? -1 : pTarget->dwUnitId, 0);
+     if (pNextTarget)
+     {
+         SKILLS_SetParam2(pSkill, GetTargetType(pNextTarget));

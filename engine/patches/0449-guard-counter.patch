@@ -1,0 +1,123 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 01:30:10.837944761 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-23 01:52:48.111889427 -0800
+@@ -937,10 +937,34 @@
+     }
+     return bDone;
+ }
++// Iblis Engine (engine/patches/0449): event function 45, for `item_guardparry_percent`'s `attackedinmelee` event (1.14d
++// raises it on the defender for every melee blow, with the blow's result flags): when the player blocked (0x10), dodged
++// (0x80) or parried (0x8000) a blow from in front with his weapon in hand, he strikes the attacker at once: a plain blow,
++// its to-hit rolled, with his weapon's damage, without an animation of its own. A counter raises no further counter.
++int __fastcall IBLIS_GuardParryChance(D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // UNIT/SUnitDmg.cpp
++void __fastcall IBLIS_GuardCounterStrike(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pAttacker);   // UNIT/SUnitDmg.cpp
++int __fastcall SKILLITEM_IblisEventFunc45_GuardCounter(D2GameStrc* pGame, int nEvent, D2UnitStrc* pUnit, D2UnitStrc* pAttacker, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    static thread_local int bCountering = 0;
++    if (bCountering || !pGame || !pUnit || !pAttacker || !pDamage || pUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    if (pAttacker->dwUnitType != UNIT_PLAYER && pAttacker->dwUnitType != UNIT_MONSTER)
++        return 0;
++    if (!(pDamage->wResultFlags & (0x10 | 0x80 | 0x8000)) || SUNIT_IsDead(pUnit) || SUNIT_IsDead(pAttacker))
++        return 0;
++    if (IBLIS_GuardParryChance(pAttacker, pUnit) <= 0)
++        return 0;
++    bCountering = 1;
++    IBLIS_GuardCounterStrike(pGame, pUnit, pAttacker);
++    bCountering = 0;
++    return 1;
++}
++
+ void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);   // SKILLS/Skills.cpp
+ static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterKill), 1);
+ static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterKill), 1);
+ static const int gbIblisEventFunc46 = (SKILLS_RegisterEventFunction(46, &SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill), 1);
++static const int gbIblisEventFunc45 = (SKILLS_RegisterEventFunction(45, &SKILLITEM_IblisEventFunc45_GuardCounter), 1);   // 0449
+ 
+ // 0x005C0260
+ int __fastcall SKILLITEM_EventFunc18_HealAfterDemonKill(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 01:30:10.834243361 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 01:52:48.105857273 -0800
+@@ -3645,7 +3645,7 @@
+ }
+ 
+ // 0x0057DCA0
+-static int SUNITDMG_GetWieldedTypeStatMax(D2UnitStrc* pUnit)
++static int SUNITDMG_IblisWieldedTypeStatMax(D2UnitStrc* pUnit, int nStat)   // Iblis Engine (0449): for any stat
+ {
+     int i;
+     if (!pUnit)
+@@ -3663,7 +3663,7 @@
+     }
+ 
+     D2StatStrc aStats[0x20];
+-    const int nCount = STATLIST_CopyStats(pUnit, STAT_PASSIVE_WEAPONBLOCK, aStats, 0x20);
++    const int nCount = STATLIST_CopyStats(pUnit, nStat, aStats, 0x20);
+     int nBest = 0;
+     for (i = 0; i < nCount; ++i)
+     {
+@@ -3692,6 +3692,50 @@
+     return nBest;
+ }
+ 
++static int SUNITDMG_GetWieldedTypeStatMax(D2UnitStrc* pUnit)
++{
++    return SUNITDMG_IblisWieldedTypeStatMax(pUnit, STAT_PASSIVE_WEAPONBLOCK);
++}
++
++// Iblis Engine (engine/patches/0449): a mod's itemstatcost.txt stat `item_guardparry_percent`, given by a passive skill
++// whose `passiveitype` names the weapon: a player holding one parries melee blows that come from the half circle in front
++// of him by that chance, as Weapon Block does with two claws (its roll, its place, its result flag 0x8000). The chance
++// against this attacker, or 0; SKILLS/SkillItem.cpp's event function 45 asks it too. Without such a stat, nothing.
++int __fastcall IBLIS_GuardParryChance(D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("item_guardparry_percent");
++    if (nStat < 0 || !pAttacker || !pDefender || pDefender->dwUnitType != UNIT_PLAYER || !pDefender->pDynamicPath)
++        return 0;
++    const int nChance = SUNITDMG_IblisWieldedTypeStatMax(pDefender, nStat);
++    if (nChance <= 0)
++        return 0;
++    const int nFacing = PATH_GetDirection(pDefender->pDynamicPath) & 63;
++    const int nToAttacker = UNITS_GetDirectionToCoords(pDefender, CLIENTS_GetUnitX(pAttacker), CLIENTS_GetUnitY(pAttacker)) & 63;
++    int nTurn = nFacing > nToAttacker ? nFacing - nToAttacker : nToAttacker - nFacing;
++    if (nTurn > 32)
++        nTurn = 64 - nTurn;
++    return nTurn <= 16 ? nChance : 0;
++}
++
++// Iblis Engine (0449): the counter's blow (event function 45). A pending swing of his is kept aside meanwhile, as resolving
++// a blow frees every pending one between the two.
++void __fastcall IBLIS_GuardCounterStrike(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pAttacker)
++{
++    D2CombatStrc* pPending = pUnit->pCombat;
++    pUnit->pCombat = 0;
++    D2DamageStrc tDamage;
++    memset(&tDamage, 0, sizeof(tDamage));
++    tDamage.wResultFlags = SUNITDMG_GetResultFlags(pGame, pUnit, pAttacker, 0, 0);
++    SUNITDMG_AllocCombat(pGame, pUnit, pAttacker, &tDamage, 0x80);
++    SUNITDMG_DrainItemDurability(pGame, pUnit, pAttacker, 0);
++    D2CombatStrc** ppLast = &pUnit->pCombat;
++    while (*ppLast)
++        ppLast = &(*ppLast)->pNext;
++    *ppLast = pPending;
++}
++
+ // 0x0057DD60
+ static int __stdcall SUNITDMG_ApplyDodge(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bAvoid)
+ {
+@@ -3728,6 +3772,12 @@
+                 }
+             }
+         }
++        // Iblis Engine (0449): the front parry, against melee blows only
++        const int nGuardParry = bAvoid ? 0 : IBLIS_GuardParryChance(pAttacker, pDefender);
++        if (nGuardParry > 0 && SEED_RollLimitedRandomNumber(&pDefender->pSeed, 100) < nGuardParry)
++        {
++            return 16;
++        }
+         if (!bAvoid)
+         {
+             const int nDodge = STATLIST_UnitGetStatValue(pDefender, STAT_PASSIVE_DODGE, 0);
