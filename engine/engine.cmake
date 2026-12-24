@@ -30,6 +30,8 @@ target_include_directories(test_native PRIVATE ${CMAKE_SOURCE_DIR}/engine/includ
 add_library(test_native_wrong SHARED ${CMAKE_SOURCE_DIR}/tests/mods/test-native/src/test_native.c)
 target_include_directories(test_native_wrong PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)
 target_compile_definitions(test_native_wrong PRIVATE IBLIS_TEST_WRONG_INTERFACE)
+add_library(test_ui SHARED ${CMAKE_SOURCE_DIR}/tests/mods/test-ui/src/test_ui.c)
+target_include_directories(test_ui PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)
 # The generated-level test mod's library (tests/mods/test-generate; it needs the Darkening's converted files).
 add_library(test_generate SHARED ${CMAKE_SOURCE_DIR}/tests/mods/test-generate/src/test_generate.c)
 target_include_directories(test_generate PRIVATE ${CMAKE_SOURCE_DIR}/engine/include)

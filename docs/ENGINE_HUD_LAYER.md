@@ -10,12 +10,17 @@ that size, and the game runs as with `-hud`: 600 rows tall at the screen's shape
 the view are 800x600's at every resolution; the art's pixels are larger. The menu shows the size chosen (1920x1080),
 not the game's own (1066x600). The layer is chosen with `-hudlayer`.
 
+Since 2026-12-24 (engine/patches/0660) Classic uses the layer too when Video Options' World rows (or `-hud HEIGHT`) is
+above 600: the world is drawn that many rows tall (at most the screen's) and scaled up, and the HUD and the panels stay
+at 600 rows. Before, the whole game was drawn that tall, so the panels lost their frames and shrank with the world.
+Layered left the menu, since its world was always the screen's full size: 2.4 times 800x600's at 1440 rows.
+
 | Flags | What you get |
 |---|---|
 | `-sdl`, `-sdl -res WxH`, or a size chosen in Video Options | The classic zoom: the whole game drawn 600 rows tall at the size's shape and scaled up to fill it |
 | `-sdl -hudlayer` | The HUD layer: the same HUD, the world at the full resolution (zoomed out) |
-| `-sdl -nohudlayer` | The high resolution with 1.14d's HUD at its own size (docs/ENGINE_RESOLUTION.md) |
-| `-sdl -hud [HEIGHT]` | The whole game drawn HEIGHT rows tall and scaled up (`-hud -hudlayer` gives the layer) |
+| `-sdl -nohudlayer` | The high resolution with 1.14d's HUD at its own size (docs/ENGINE_RESOLUTION.md), scaled by the largest whole number that leaves 800x600 (2 at 2560x1440) |
+| `-sdl -hud [HEIGHT]` | The classic zoom with the world HEIGHT rows tall (`-hud -hudlayer` gives the layer) |
 | no `-sdl` | 1.14d's renderers: no layer, as the replays run |
 
 How it works:
@@ -70,4 +75,4 @@ between the two: `IBLIS_HudLayerScale` (IblisResolution.h) for the cursor, label
 gdiCore.cpp (the HUD frame's starting picture) and SdlVideo.cpp (where the world is drawn). Both screens are centred on
 the same spot. At every other shape this gives the same result as before.
 
-With `-nosdl` (or another 1.14d renderer), with `-nohudlayer`, or with `-hud` alone, nothing here runs.
+With `-nosdl` (or another 1.14d renderer), with `-nohudlayer`, or with `-hud` at 600 rows, nothing here runs.

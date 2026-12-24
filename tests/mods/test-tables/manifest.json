@@ -1,0 +1,7 @@
+{
+  "id": "test-tables",
+  "name": "Fallen loot and experience test",
+  "version": "0.1.0",
+  "kind": "gameplay",
+  "description": "Gives ordinary Fallen a separate loot table with half the NoDrop weight and adds five to their experience field in Normal."
+}

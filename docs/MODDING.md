@@ -129,6 +129,10 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 - `events` lists the D2R events the mod turns on (see "Events" below): so far `"pandemonium"`.
 - `sharedStashPages` (0 to 16) gives the stash D2R's Personal and Shared tabs, with that many shared pages (see
   "Shared stash" under "Saves per profile"). The most any mod in the profile asks for wins.
+- `stashPageTabs` (true or false) draws the stash in the mods' frame with a tab for each page (see "Framed stash" under
+  "Saves per profile"; engine/patches/0662-stash-page-tabs.patch, `Mods/better-diablo` has it).
+- `stashCompendium` gives the framed stash side tabs that show every unique and set item, found or not (see "Stash
+  compendium" under "Saves per profile"; engine/patches/0664-stash-compendium.patch, `Mods/better-diablo` has it).
 - `advancedStash` gives the stash D2R's Gems, Materials and Runes tabs after its Shared one (see "Advanced stash"
   under "Saves per profile"; it needs `sharedStashPages`). It holds `slots`: per slot `[code, tab, x, y, width,
   height]`, where tab 0 is gems, 1 materials and 2 runes, and the square is on the stash panel. It also holds `limit`
@@ -151,6 +155,28 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   - `showMaxSockets`: "Max Sockets: N" on an item with no sockets yet whose type and level allow some.
 
   Either is on when any mod in the profile turns it on.
+- `itemCounts` lists item codes (`["tbk", "ibk"]`) whose quantity is drawn at the bottom left of their picture, in the
+  inventory, stash and cube (engine/patches/0661-item-hotkeys.patch). The lists of every mod in the profile are joined.
+- `itemHotkeys` lists clicks with Ctrl or Shift on an item, each `[keys, action]`: `["ctrl+shift+right", "cubeStack"]`
+  (engine/patches/0661; `Mods/better-diablo` has it). The keys are `ctrl`, `shift` or both, then `left` or `right`. The
+  first mod in the profile that has the list gives all of it. The actions:
+  - `transfer` moves the item: from the inventory to the open stash or cube, from there to the inventory;
+  - `transferStack` moves its stack, and joins stacks already there. The gems, runes, potions or scrolls of its kind on
+    the same page count as its stack;
+  - `transferOne` moves one of a stack. A tome always moves whole;
+  - `cubeOne` and `cubeStack` do the same into the cube, open or not, if it is in the inventory (or in the stash while
+    that is open);
+  - `identify` uses a Tome of Identify in the inventory, else a scroll there or in the belt;
+  - `drop` drops it on the ground, also from the belt, from the character and from his mercenary.
+
+  The same keys can have several actions: the first that fits the item where it is now runs, so `shift+left` can identify
+  an unidentified item and move an identified one. If none fits, the click does what it does without the mod. With a
+  trader or a trade open they are all off. An item's popup lists the clicks that work on it. Their words can be changed
+  in the mod's strings: `ItemHotkeyCtrl`, `ItemHotkeyShift`, `ItemHotkeyLeft`, `ItemHotkeyRight`, `ItemHotkeyIdentify`,
+  `ItemHotkeyDrop`, `ItemHotkeyTransfer`, `ItemHotkeyTransferOne`, `ItemHotkeyTransferStack`, `ItemHotkeyToInventory`,
+  `ItemHotkeyToStash` and `ItemHotkeyToCube`.
+- A cube wider than 3 columns needs only inventory.txt's `Transmogrify Box Page 1` and `Transmogrify Box2` rows (`gridX`,
+  `gridLeft`, `gridRight`): the engine draws the extra columns from the cube panel's own picture (0661). Its rows stay 4.
 - `identifiedTypes` lists itemtypes.txt codes (at most 4 letters each) whose items are made identified whatever
   their quality (engine/patches/0356). The Darkening lists its books (`dbok`): they are magic only to carry their spell
   as a suffix, and Diablo I always shows a book's spell. The lists of every mod in the profile are joined, up to 16
@@ -667,6 +693,35 @@ most often collide. Mods change them with **patch tables** rather than whole cop
   code	cost	namestr
   hp1	999	hp5
   ```
+- **Copy a named row** with a `*copy` column. Put the new key first and the source key under `*copy`.
+  The source must already exist exactly once, including changes made earlier in the load order or on earlier
+  lines. Later edits to it do not affect the copy. Blank fields inherit, and `*clear` empties a field.
+  The engine assigns a fresh `hcIdx` for monsters, `Id` for levels and `Def` for level presets unless you set one.
+  Check any other IDs and links yourself. A copy cannot replace an existing key, remove a row or use `*row`.
+- **Adjust an integer** by writing `*add:Field` or `*pct:Field` in the header. The first adds a signed amount.
+  The second multiplies the current value by the given percentage and rounds toward zero. Both read the value
+  after earlier patches and columns on the same line. A blank operand skips the change. The current value,
+  operand and result must be signed 32-bit decimal integers. Use a plain column to initialize an empty field.
+  Table-specific limits still apply, such as the range a byte can hold.
+
+  For example, give ordinary Fallen a separate drop table in Normal. In
+  `patches/base/treasureclassex.patch.txt`, copy the shared class, clear its upgrade group and halve its
+  NoDrop weight. This changes the weight, not necessarily the drop probability by the same factor.
+
+  ```tsv
+  Treasure Class	*copy	group	*pct:NoDrop
+  Fallen Cache	Act 1 H2H A	*clear	50
+  ```
+
+  In `patches/update/monstats.patch.txt`, point the Fallen at the new class and add five to its Normal
+  experience field. Other monsters that use the original class keep its drops.
+
+  ```tsv
+  Id	TreasureClass1	*add:Exp
+  fallen1	Fallen Cache	5
+  ```
+
+  The complete example is in `tests/mods/test-tables`. Use `-modlog` to check the results in `ModMerged`.
 - **Merging is by field.** If one mod sets a sword's damage and another its speed, both changes stay. Only when two
   mods set the same field of the same row to different values does the later one win, and that is reported.
 - **Three stages**, as in Factorio:
@@ -1842,6 +1897,54 @@ profiles and characters' `.mods` files that name the old ids load the new ones (
   `StashNav` (buysellbtn); the tab and page names are the mod's strings `personal`, `shared` and `SharedStashPage`,
   else D2R's English. The Resurrected tool's `--legacy-ui` copies them.
 
+### Framed stash
+
+With a mod's `stashPageTabs`, the Expansion's stash is drawn in the frame of `ui.panel` (engine/patches/0662-stash-page-tabs.patch;
+`Mods/better-diablo` has it). Its picture comes from the player's own archives, so the mod brings no art.
+
+- **The grid** is the size inventory.txt gives `Big Bank Page 1` and `Big Bank Page2` (`gridX`, `gridY`), up to 10 wide and
+  15 high. The engine places it, so the other columns can stay as they are.
+- **The tabs**, above the frame: `P` is the personal stash, `I`, `II` and so on are the shared pages, as many as
+  `sharedStashPages` gives. Everything under "Shared stash" holds for them. Without shared pages, as in a TCP/IP game,
+  there is no tab row.
+- It needs a HUD at least 600 rows high, which `-sdl` always gives. With less, the control panel covers the lowest rows.
+- A mod's `maps` adds its page as the last tab, `M`.
+- With a mod that has `advancedStash` in the same profile, the stash keeps the look and the tabs that gives it. That
+  panel holds 10 rows, so a taller grid runs over its foot: don't combine them.
+- Taking the mod out, or making the grid smaller, leaves items without a place. Empty the cells that go first.
+
+### Stash compendium
+
+With a mod's `stashCompendium` the framed stash (`stashPageTabs`) has three tabs at its left: Stash, Uniques and Set Items
+(engine/patches/0664-stash-compendium.patch; `Mods/better-diablo` has it).
+
+```json
+"stashCompendium": { "types": [ ["Helms", ["helm"]], ["Daggers and Claws", ["knif", "h2h"]] ] }
+```
+
+- **`types`**, 1 to 16 of them, are the tabs A, B, C and so on over the uniques. Each is a name and the itemtypes.txt codes it
+  takes, with the types under them (`helm` takes circlets and pelts too). An item goes in the first that takes it. One that
+  none takes is counted, and only the search finds it.
+- **The list** is every enabled row of uniqueitems.txt, or every row of setitems.txt, but for quest items. A found item's card
+  is lit. The button beside the progress goes through All, Found and Not found; the search goes through every type.
+- **The set items** have no types: each set of sets.txt has a page of its own, with all its items (more pages past six).
+  Found leaves the sets with a found item, Not found those with one missing; the search takes a set's name or an item's.
+- **Found** is an identified item a character of the profile has carried, worn or had in a stash page he opened. It is kept in
+  `Chronicle.json` beside the saves, the record a mod's `chronicle` keeps, and stays when the item is gone.
+- The side tabs are at the stash's left, or at its right where it is at the screen's edge (the Native HUD).
+- **Drop chances**: the pointer over a card shows the ten monsters likeliest to drop it in one kill, with their area and
+  difficulty, for the player's magic find and the players setting. They are worked out from the merged tables each time, so
+  what a mod adds is in them without more:
+  - every monster in a levels.txt row's `mon`, `nmon` and `umon` columns, at that level's own monster level. A level a mod's
+    `maps` opens counts in Hell alone, with the atlas's magic find;
+  - every superunique a mod adds, and every monster it adds with `boss` or `primeevil`. A map's `boss` is in its map, and an
+    endless one also with the deeper `treasureClass`;
+  - for the area of another boss, give its superuniques.txt or monstats.txt row the engine's column `IblisArea`: a level's
+    `Name` in levels.txt. Past Normal a boss that isn't `boss` or `noRatio` has that level's monster level, which decides what
+    it can drop. Without the column no area is shown and the level is monstats.txt's.
+  - Not counted: a boss's first-kill quest drop, chests, Terror Zones, Heralds, `monster.drop` behaviours, and what a map
+    item rolls. `tests/mods/test-boss` adds a zone, a boss in it and a map.
+
 ### Charm inventory
 
 With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
@@ -2173,6 +2276,7 @@ The kinds of behaviour so far:
 
 | Kind | Called | Gets |
 |---|---|---|
+| `ui.screen`, `ui.panel` | On the client each frame the player has the screen open | `IblisUi` with the controls of the stone screen or the framed panel. See Native screens below. |
 | `place.enter` | On the server, when a player comes into a place whose `places` entry names it as `"onEnter"` | `IblisPlaceEvent`: the level, the level he came from (0 when he starts there), his unit id and name, the place's name |
 | `level.populate` | On the server, once per game, level and difficulty, when the place's first room is filled | `IblisPopulateRequest`: the level, the place's `param`, the game's seed and difficulty; it writes the monsters and their squares |
 | `monster.ai` | On the server, each time a monster whose monai row names it is ready for its next action | `IblisMonster`; it gives one command through `IblisEngine`'s `Ai` functions |
@@ -2197,6 +2301,63 @@ the source and its release carries the DLL.
 
 On Linux the engine loads the `.so` of the same name beside the `.dll` the manifest names (`native/mymod.so`), so one mod
 carries both.
+
+### Native screens
+
+Register a screen during `IblisModInit` with `engine->Register("ui.screen", "K", (void*)&Journal)`.
+An uppercase letter binds Ctrl plus that letter in a game. O is reserved for Graphics. Check the return value.
+A duplicate binding returns zero and the first mod keeps the key. Use `-modreport` to check the owner.
+
+The client calls `int Journal(const IblisUi* ui)` once per frame while open. Return 1 to stay open or 0 to
+close. Keep the tab, page, selection and input buffers in the mod. Draw controls in a stable order. The
+interface and its functions are for the current frame only. A screen changes client state and grants no
+server commands. Escape, the close control or the same shortcut closes the screen. Close Chronicle, Loot
+Filter or Graphics before opening one. Tab cycles controls and Enter activates the focused control.
+
+Register it as `ui.panel` instead to draw it in the framed panel, described below. A key belongs to one screen or
+panel. Opening another by its key takes the place of the open one.
+
+Coordinates start at the top left of the 640 by 476 Chronicle stone panel. Keep controls within x 4 to 635
+and y 38 to 471. Out-of-bounds controls are skipped. Labels take UTF-8 text in the game's available fonts.
+
+| Call | Result |
+|---|---|
+| `Title(text)` | Centered gold heading above the content. |
+| `Label(x, y, width, text, color)` | One fitted line. Use 0 for white or 4 for gold. |
+| `Button(x, y, text)`, `Tab(x, y, text, selected)` | A 128 by 35 stone button. Returns 1 on activation. The selected tab stays pressed. |
+| `Input(x, y, buffer, capacity, hint)` | A 169 by 26 Chronicle search field. Returns 1 on edit. Supply a terminated buffer. It holds up to 38 characters plus the terminator. Letters are lowercased. Digits, spaces, hyphens, apostrophes and Backspace work too. |
+| `Grid(x, y, cellWidth, columns, labels, count, selected)` | A row-major grid of selectable text cells at least 48 pixels wide, 32 pixels per row. Returns the activated zero-based index or -1. Use -1 for no selection. Pass the visible page only. |
+| `Pager(x, y, page, pages)` | Returns the new zero-based page, clamped to the available range. Allow 384 by 35. The first pager takes Page Up, Page Down and wheel steps over the panel. |
+
+#### The framed panel
+
+`ui.panel` draws a 320 by 502 scrollwork frame in the style of the stash, with side tabs outside its left edge. Its
+art is cut from Lord of Destruction's own panels in the player's archives, so a mod ships none. Coordinates start at the
+frame's top left and controls must lie within it. The inside is x 15 to 304, y 21 to 456, and the footer below it runs
+to y 495. The engine draws no close button here: return 0 from a control of your own. Escape and the shortcut still
+close it. The panel needs a screen at least 600 rows high. At 640 by 480 the control panel covers its footer.
+
+These calls come after `Pager` in `IblisUi`. Check `ui->nSize` before using them if the mod must also load on an engine
+without them. All but `SideTabs` also work on the stone screen, and the older calls work in the panel where they fit.
+
+| Call | Result |
+|---|---|
+| `SideTabs(y, labels, count, selected)` | Pointed tabs down the frame's left edge, 24 high each, between two chained caps of 20. Returns the activated index or -1. |
+| `Cells(x, y, columns, labels, count, selected)` | A grid of 24 by 24 stone cells, such as the letters of an index. Returns the activated index or -1. |
+| `Pane(x, y, width, height)` | A gold-rimmed marble area, at least 100 by 40. Draw it before what goes on it. |
+| `Card(x, y, card)` | A 90 by 150 item card from an `IblisUiCard`: set `nSize`, the name (one or two lines) and the picture, the name of a file in `data\global\items` without `.dc6` (up to 39 characters). `lit` draws it in gold and colour, else grey and dimmed. `marked` adds the red gem. Returns 1 on activation. |
+| `Icon(x, y, icon, lit)` | A stone button: `IBLIS_UI_FILTER` and `IBLIS_UI_GEM` are 24 by 24, `IBLIS_UI_ACCEPT` and `IBLIS_UI_CANCEL` 34 by 34. Returns 1 on activation. |
+| `Progress(x, y, width, value, total)` | A 24 high box that reads `3% (15/425)`. |
+| `Field(x, y, width, icon, text)` | A 20 high text box, with `IBLIS_UI_COIN`, `IBLIS_UI_SEARCH` or `IBLIS_UI_NONE`. |
+| `Search(x, y, width, buffer, capacity, hint)` | A 20 high search field with a magnifier. The buffer follows `Input`'s rules. Returns 1 on edit. |
+| `Pages(x, y, page, pages)` | Two arrows and `3/3`, 101 by 24. Returns the new zero-based page. Page Up, Page Down and the wheel work as they do for `Pager`. |
+
+#### Trying the sample
+
+Build the `test_ui` CMake target. Copy `tests/mods/test-ui/manifest.json` into `Mods/test-ui/` in a test
+installation and the resulting DLL into `Mods/test-ui/native/test_ui.dll`. Add `test-ui` to a test profile
+and press Ctrl+K in a game for the framed panel, or Ctrl+L for the stone screen. The sample in
+`tests/mods/test-ui/src/test_ui.c` uses local entries to exercise every control without changing any game tables.
 
 ### Settings
 

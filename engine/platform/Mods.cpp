@@ -19,6 +19,7 @@
 #endif
 
 #include <cstdint>
+#include <charconv>
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
@@ -378,6 +379,9 @@ struct Mod
     std::vector<std::string> aScrollsTargeted;   // "readScrolls" "targeted": scroll skills that wait for a click (0440)
     std::string sTownPortalArt;              // "townPortalArt": the objects.txt row its SkillTownPortal's portals are drawn as (0433)
     std::vector<std::string> aIdentifiedTypes;   // "identifiedTypes": itemtypes.txt codes always made identified (0356)
+    std::vector<std::string> aItemCounts;   // "itemCounts": item codes whose quantity is drawn on their picture (0661)
+    struct ItemHotkey { int nKeys, nAction; };
+    std::vector<ItemHotkey> aItemHotkeys;   // "itemHotkeys": clicks with Shift or Ctrl on an item (IBLIS_ModItemHotkey, 0661)
     int nSharedStashPages = 0;          // "sharedStashPages": D2R's shared stash and its page count (IBLIS_ModSharedStashPages)
     struct AdvStashSlot { char szCode[5]; int nTab, nX, nY, nWidth, nHeight; };
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
@@ -396,6 +400,8 @@ struct Mod
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
     bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
     bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0648)
+    bool bStashPageTabs = false;        // "stashPageTabs": the framed stash, a tab for each page (IBLIS_ModStashPageTabs, 0662)
+    std::vector<std::pair<std::string, std::vector<std::string>>> aCompendiumTypes;   // "stashCompendium" "types": a name, its itemtypes.txt codes (0664)
     bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
     bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
@@ -1016,6 +1022,32 @@ int VersionInRange(const std::string& sVersion, const std::string& sRange, bool*
 // manifest.json's text from a mod, or "" when it has none.
 std::string ManifestText(Mod& tMod);
 
+// "itemHotkeys" (0661): the keys as a mouse message has them (2 the right button, 4 Shift, 8 Ctrl) and the action's
+// number, from 1, as D2Client/UI/inv.cpp's IBLIS_HK_ has them.
+const char* const kItemActions[] = { "identify", "transfer", "transferOne", "transferStack", "cubeOne", "cubeStack", "drop" };
+
+bool ParseItemHotkey(const std::string& sKeys, const std::string& sAction, int* pKeys, int* pAction)
+{
+    int nKeys = 0, nButtons = 0;
+    for (size_t nAt = 0; nAt <= sKeys.size();)
+    {
+        const size_t nEnd = std::min(sKeys.find('+', nAt), sKeys.size());
+        const std::string sKey = sKeys.substr(nAt, nEnd - nAt);
+        const int nKey = sKey == "shift" ? 4 : sKey == "ctrl" ? 8 : sKey == "right" ? 2 : 0;
+        if ((!nKey && sKey != "left") || (nKey & nKeys))
+            return false;
+        nButtons += nKey < 4;
+        nKeys |= nKey;
+        nAt = nEnd + 1;
+    }
+    *pKeys = nKeys;
+    *pAction = 0;
+    for (int i = 0; i < (int)(sizeof(kItemActions) / sizeof(kItemActions[0])); ++i)
+        if (sAction == kItemActions[i])
+            *pAction = i + 1;
+    return nButtons == 1 && (nKeys & 12) && *pAction;
+}
+
 // A list of mod ids: an array of strings.
 std::vector<std::string> IdList(const Mod& tMod, const Json& tManifest, const char* szKey)
 {
@@ -1129,6 +1161,52 @@ void ReadManifest(Mod& tMod)
             if (tItem.eType != Json::String || tItem.sValue.empty() || tItem.sValue.size() > 4)
                 Fail("The mod \"" + tMod.sId + "\": \"identifiedTypes\" in manifest.json lists something that isn't an itemtypes.txt code.");
             tMod.aIdentifiedTypes.push_back(tItem.sValue);
+        }
+    }
+    if (const Json* pCounts = tManifest.Get("itemCounts"))   // 0661
+    {
+        if (pCounts->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + "\": \"itemCounts\" in manifest.json is a list of item codes.");
+        for (const Json& tItem : pCounts->aItems)
+        {
+            if (tItem.eType != Json::String || tItem.sValue.empty() || tItem.sValue.size() > 4)
+                Fail("The mod \"" + tMod.sId + "\": \"itemCounts\" in manifest.json lists something that isn't an item code.");
+            tMod.aItemCounts.push_back(tItem.sValue);
+        }
+    }
+    if (const Json* pCompendium = tManifest.Get("stashCompendium"))   // 0664
+    {
+        const std::string sBad = "The mod \"" + tMod.sId + "\": \"stashCompendium\" in manifest.json is {\"types\": [[name, [itemtypes.txt code, ...]], ...]}, 1 to 16 of them.";
+        const Json* pTypes = pCompendium->eType == Json::Object ? pCompendium->Get("types") : nullptr;
+        if (!pTypes || pTypes->eType != Json::Array || pTypes->aItems.empty() || pTypes->aItems.size() > 16)
+            Fail(sBad);
+        for (const Json& tType : pTypes->aItems)
+        {
+            if (tType.eType != Json::Array || tType.aItems.size() != 2 || tType.aItems[0].eType != Json::String
+                || tType.aItems[0].sValue.empty() || tType.aItems[1].eType != Json::Array || tType.aItems[1].aItems.empty())
+                Fail(sBad);
+            std::vector<std::string> aCodes;
+            for (const Json& tCode : tType.aItems[1].aItems)
+            {
+                if (tCode.eType != Json::String || tCode.sValue.empty() || tCode.sValue.size() > 4)
+                    Fail(sBad);
+                aCodes.push_back(tCode.sValue);
+            }
+            tMod.aCompendiumTypes.emplace_back(tType.aItems[0].sValue, aCodes);
+        }
+    }
+    if (const Json* pKeys = tManifest.Get("itemHotkeys"))   // 0661
+    {
+        if (pKeys->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + "\": \"itemHotkeys\" in manifest.json is a list of [\"ctrl+shift+right\", action].");
+        for (const Json& tItem : pKeys->aItems)
+        {
+            Mod::ItemHotkey tKey = {};
+            if (tItem.eType != Json::Array || tItem.aItems.size() != 2 || tItem.aItems[0].eType != Json::String
+                || tItem.aItems[1].eType != Json::String || !ParseItemHotkey(tItem.aItems[0].sValue, tItem.aItems[1].sValue, &tKey.nKeys, &tKey.nAction))
+                Fail("The mod \"" + tMod.sId + "\": each \"itemHotkeys\" entry in manifest.json is [keys, action]: the keys are ctrl, shift or "
+                     "both, then left or right, joined by +; the action is identify, transfer, transferOne, transferStack, cubeOne, cubeStack or drop.");
+            tMod.aItemHotkeys.push_back(tKey);
         }
     }
     if (const Json* pArt = tManifest.Get("townPortalArt"))   // 0433
@@ -1387,6 +1465,7 @@ void ReadManifest(Mod& tMod)
         { "offlineContent", &tMod.bOfflineContent },
         { "charmInventory", &tMod.bCharmInventory },
         { "mercenaryGear", &tMod.bMercenaryGear },
+        { "stashPageTabs", &tMod.bStashPageTabs },
         { "damageNumbers", &tMod.bDamageNumbers },
         { "monsterCounter", &tMod.bMonsterCounter },
     };
@@ -3178,7 +3257,7 @@ void* NativeSymbol(HMODULE hLibrary, const char* szName) { return dlsym(hLibrary
 HMODULE OpenNative(const std::string& sPath) { return LoadLibraryA(sPath.c_str()); }
 void* NativeSymbol(HMODULE hLibrary, const char* szName) { return reinterpret_cast<void*>(GetProcAddress(hLibrary, szName)); }
 #endif
-const char* const kBehaviourKinds[] = { "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move", "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit", "object.label", "skill.summon", "level.fixture", "cube.transmute", "worn.effect", "worn.item", "missile.hit", "missile.stop" };
+const char* const kBehaviourKinds[] = { "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move", "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit", "object.label", "skill.summon", "level.fixture", "cube.transmute", "worn.effect", "worn.item", "missile.hit", "missile.stop", "ui.screen", "ui.panel" };
 
 void NativeLog(const char* szLine);
 void AppendFile(const std::string& sPath, const std::string& sText);
@@ -3186,12 +3265,19 @@ void WriteLockReport(ModState& tState);   // E6, at the end of the file
 // a missile may have one behaviour of each of its kinds (engine/patches/0298): its hit and its stop are kept under names of their own
 std::string BehaviourKey(const char* szKind, const char* szName)
 {
+    if (std::strncmp(szKind, "ui.", 3) == 0)
+        return std::string("ui:") + szName;   // a screen and a panel can't both have a key
     return std::strcmp(szKind, "missile.hit") == 0 || std::strcmp(szKind, "missile.stop") == 0 ? std::string(szKind) + ":" + szName : szName;
 }
 int NativeRegister(const char* szKind, const char* szName, void* pfnBehaviour)
 {
     if (!szKind || !szName || !*szName || !pfnBehaviour)
         return 0;
+    if (!std::strncmp(szKind, "ui.", 3) && (szName[1] || *szName < 'A' || *szName > 'Z' || *szName == 'O'))
+    {
+        BehaviourReport() += "  " + Initialising() + ": " + szKind + " needs one uppercase letter other than O.\r\n";
+        return 0;
+    }
     bool bKnown = false;
     for (const char* szKnown : kBehaviourKinds)
         bKnown |= std::strcmp(szKind, szKnown) == 0;
@@ -4140,6 +4226,15 @@ extern "C" int IBLIS_ModMercenaryGear()
     return 0;
 }
 
+// Whether a mod in the profile has the stash in the mods' frame, a tab for each page ("stashPageTabs"; engine/patches/0662).
+extern "C" int IBLIS_ModStashPageTabs()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bStashPageTabs)
+            return 1;
+    return 0;
+}
+
 // Whether a mod in the profile shows damage numbers over monsters ("damageNumbers"; engine/patches/0655).
 extern "C" int IBLIS_ModDamageNumbers()
 {
@@ -4995,6 +5090,36 @@ extern "C" int IBLIS_ModIdentifiedTypes(const char** aszCodes, int nMax)
             if (n < nMax)
                 aszCodes[n++] = sCode.c_str();
     return n;
+}
+
+// Whether an item shows its quantity on its picture: its code is in a mod's "itemCounts" (engine/patches/0661)
+extern "C" int IBLIS_ModItemCount(unsigned int dwCode)
+{
+    for (const auto& pMod : State().aMods)
+        for (const std::string& sCode : pMod->aItemCounts)
+        {
+            unsigned int nCode = 0;
+            for (size_t i = 0; i < 4; ++i)
+                nCode |= (unsigned int)(unsigned char)(i < sCode.size() ? sCode[i] : ' ') << (8 * i);
+            if (nCode == dwCode)
+                return 1;
+        }
+    return 0;
+}
+
+// The nIndex-th item hotkey (engine/patches/0661): its action (kItemActions, from 1) and its keys, as a mouse message has
+// them (2 the right button, 4 Shift, 8 Ctrl); 0 past the last. The first mod in the profile that has any gives them all.
+extern "C" int IBLIS_ModItemHotkey(int nIndex, int* pKeys)
+{
+    for (const auto& pMod : State().aMods)
+        if (!pMod->aItemHotkeys.empty())
+        {
+            if (nIndex < 0 || nIndex >= (int)pMod->aItemHotkeys.size())
+                return 0;
+            *pKeys = pMod->aItemHotkeys[nIndex].nKeys;
+            return pMod->aItemHotkeys[nIndex].nAction;
+        }
+    return 0;
 }
 
 // Whether a mod reads its scrolls as Diablo does ("readScrolls", 0440): a right click on a scroll in the inventory, or its
@@ -5876,6 +6001,24 @@ extern "C" int IBLIS_ModWayIn(int nLevelId, int nIndex)
 }
 
 
+static int FindColumn(const std::vector<std::string>& aHeader, const std::string& sName)
+{
+    for (size_t i = 0; i < aHeader.size(); ++i)
+    {
+        if (_stricmp(aHeader[i].c_str(), sName.c_str()) == 0)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+static int AutoNumberColumn(const std::string& sTable, const std::vector<std::string>& aHeader)
+{
+    if (sTable == "monstats") return FindColumn(aHeader, "hcIdx");
+    if (sTable == "levels") return FindColumn(aHeader, "Id");
+    if (sTable == "lvlprest") return FindColumn(aHeader, "Def");
+    return -1;
+}
+
 // The tables a place needs numbers in: levels.txt rows a mod adds get their Id (their row's number, the
 // "Expansion" line not counted), lvlprest.txt rows their Def, and lvlprest.txt's LevelId and lvlmaze.txt's Level may name a level; and
 // monstats.txt rows a mod adds their hcIdx.
@@ -5885,10 +6028,7 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
     if (sTable == "monstats")
     {
         // monstats.txt rows a mod adds with hcIdx blank get the number after the row before them
-        int nColumn = -1;
-        for (size_t i = 0; i < aHeader.size(); ++i)
-            if (Lower(aHeader[i]) == "hcidx")
-                nColumn = static_cast<int>(i);
+        const int nColumn = AutoNumberColumn(sTable, aHeader);
         int nLast = -1;
         for (auto& aRow : aRows)
         {
@@ -5902,14 +6042,8 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
     }
     if (!bLevels && !bPresets && !bMazes)
         return;
-    const auto Column = [&](const char* szName) {
-        for (size_t i = 0; i < aHeader.size(); ++i)
-            if (Lower(aHeader[i]) == Lower(szName))
-                return static_cast<int>(i);
-        return -1;
-    };
-    const int nNumber = bMazes ? -1 : Column(bLevels ? "Id" : "Def");
-    const int nLevel = bPresets ? Column("LevelId") : bMazes ? Column("Level") : -1;
+    const int nNumber = AutoNumberColumn(sTable, aHeader);
+    const int nLevel = bPresets ? FindColumn(aHeader, "LevelId") : bMazes ? FindColumn(aHeader, "Level") : -1;
     int nIndex = 0;
     for (auto& aRow : aRows)
     {
@@ -5934,7 +6068,7 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
     // a level's Vis0 to Vis7 may name a level too (0514), one further down included
     for (int nVis = 0; bLevels && nVis < 8; ++nVis)
     {
-        const int nColumn = Column(("Vis" + std::to_string(nVis)).c_str());
+        const int nColumn = FindColumn(aHeader, "Vis" + std::to_string(nVis));
         for (auto& aRow : aRows)
             if (nColumn >= 0 && static_cast<int>(aRow.size()) > nColumn
                 && aRow[nColumn].find_first_not_of("-0123456789 ") != std::string::npos)
@@ -6363,16 +6497,6 @@ std::string PatchPath(const char* szStage, const std::string& sTable)
     return std::string("patches\\") + szStage + "\\" + sTable + ".patch.txt";
 }
 
-int FindColumn(const std::vector<std::string>& aHeader, const std::string& sName)
-{
-    for (size_t i = 0; i < aHeader.size(); ++i)
-    {
-        if (_stricmp(aHeader[i].c_str(), sName.c_str()) == 0)
-            return static_cast<int>(i);
-    }
-    return -1;
-}
-
 struct FieldSet
 {
     std::string sMod;
@@ -6714,6 +6838,7 @@ static const char* const kStrColumns[][2] = {
     { "superuniques", "consumestat3" }, { "superuniques", "consumepar3" }, { "superuniques", "consumecalc3" },
     { "superuniques", "consumestat4" }, { "superuniques", "consumepar4" }, { "superuniques", "consumecalc4" },
     { "superuniques", "consumestat5" }, { "superuniques", "consumepar5" }, { "superuniques", "consumecalc5" },
+    { "superuniques", "iblisarea" }, { "monstats", "iblisarea" },   // 0664: the levels.txt Name of the level a boss lives in
     { "uniqueitems", "dropconditioncalc" },   // 0227: D2R's condition on a unique's random roll (the Sunder charms: Hell)
     { "charstats", "twohandedoffhandrestrictitemtype" },   // 0252: what a class may hold beside a two-handed melee weapon
     { "missiles", "ondiedsound" },   // 0254: D2R's sound when a missile ends
@@ -8014,6 +8139,25 @@ extern "C" int IBLIS_SkillExtraParam(int nSkillId, int nParam)
 size_t gnIblisBaseRows = 0;
 bool gbIblisBaseRowRemoved = false;
 
+enum class PatchOp { Set, Remove, Copy, Add, Percent };
+
+static std::string AdjustField(PatchOp eOp, const std::string& sCurrent, const std::string& sOperand, const std::string& sWhere)
+{
+    const auto Integer = [&](const std::string& s) -> std::int64_t {
+        int n;
+        const char* pEnd = s.data() + s.size();
+        const auto tResult = std::from_chars(s.data(), pEnd, n);
+        if (tResult.ec != std::errc{} || tResult.ptr != pEnd)
+            Fail(sWhere + ": expected a signed 32-bit integer, got \"" + s + "\".");
+        return n;
+    };
+    const std::int64_t nBase = Integer(sCurrent), nAmount = Integer(sOperand);
+    const std::int64_t nResult = eOp == PatchOp::Add ? nBase + nAmount : nBase * nAmount / 100;
+    if (nResult < INT32_MIN || nResult > INT32_MAX)
+        Fail(sWhere + ": result outside the signed 32-bit range.");
+    return std::to_string(nResult);
+}
+
 void ApplyPatch(const Mod& tMod, const char* szStage, const std::string& sTable, const std::string& sPatch,
                 std::vector<std::string>& aHeader, std::vector<std::vector<std::string>>& aRows,
                 std::map<std::string, FieldSet>& aSet, std::string& sConflicts)
@@ -8027,25 +8171,43 @@ void ApplyPatch(const Mod& tMod, const char* szStage, const std::string& sTable,
     const int nKey = bByRow ? -1 : FindColumn(aHeader, aPatchHeader[0]);
     if (!bByRow && nKey < 0)
         Fail(sWhere + ": the key column \"" + aPatchHeader[0] + "\" isn't in " + sTable + ".txt (or use *row for row numbers).");
-    std::vector<int> aColumns;   // the table's column for each patch column; -2 for *remove
+    struct PatchColumn { int nIndex; PatchOp eOp; };
+    std::vector<PatchColumn> aColumns;
+    size_t nCopy = 0;
     for (size_t i = 1; i < aPatchHeader.size(); ++i)
     {
-        if (_stricmp(aPatchHeader[i].c_str(), "*remove") == 0)
+        const std::string sName = Lower(aPatchHeader[i]);
+        if (sName == "*copy")
         {
-            aColumns.push_back(-2);
+            if (bByRow || nCopy)
+                Fail(sWhere + ": *copy needs a named key and can appear only once.");
+            nCopy = i;
+            aColumns.push_back({-1, PatchOp::Copy});
             continue;
         }
-        int nColumn = FindColumn(aHeader, aPatchHeader[i]);
-        if (nColumn < 0 && IsEngineColumn(sTable, aPatchHeader[i]))
+        if (sName == "*remove")
+        {
+            aColumns.push_back({-1, PatchOp::Remove});
+            continue;
+        }
+        const PatchOp eOp = sName.compare(0, 5, "*add:") == 0 ? PatchOp::Add :
+                            sName.compare(0, 5, "*pct:") == 0 ? PatchOp::Percent : PatchOp::Set;
+        const std::string sColumn = eOp == PatchOp::Set ? aPatchHeader[i] : aPatchHeader[i].substr(5);
+        int nColumn = FindColumn(aHeader, sColumn);
+        if (nColumn < 0 && IsEngineColumn(sTable, sColumn))
         {
             // a column the engine keeps beside the table (kEngineColumns): added after the table's own
-            aHeader.push_back(aPatchHeader[i]);
+            aHeader.push_back(sColumn);
             nColumn = static_cast<int>(aHeader.size()) - 1;
         }
         if (nColumn < 0)
             Fail(sWhere + ": the column \"" + aPatchHeader[i] + "\" isn't in " + sTable + ".txt.");
-        aColumns.push_back(nColumn);
+        if (eOp != PatchOp::Set && (sColumn.empty() || nColumn == nKey))
+            Fail(sWhere + ": " + aPatchHeader[i] + " needs a non-key column.");
+        aColumns.push_back({nColumn, eOp});
     }
+    if (nCopy && std::any_of(aColumns.begin(), aColumns.end(), [nKey](PatchColumn c) { return c.nIndex == nKey; }))
+        Fail(sWhere + ": a patch with *copy cannot rewrite its key column.");
     // The rows by key, as the table stands before this patch.
     std::map<std::string, std::vector<size_t>> aByKey;
     if (!bByRow)
@@ -8086,9 +8248,12 @@ void ApplyPatch(const Mod& tMod, const char* szStage, const std::string& sTable,
         bool bRemove = false;
         for (size_t i = 0; i < aColumns.size(); ++i)
         {
-            if (aColumns[i] == -2 && i + 1 < aCells.size() && aCells[i + 1] == "1")
+            if (aColumns[i].eOp == PatchOp::Remove && i + 1 < aCells.size() && aCells[i + 1] == "1")
                 bRemove = true;
         }
+        const bool bCopy = nCopy && nCopy < aCells.size() && !aCells[nCopy].empty();
+        if (bCopy && (bRemove || nRow >= 0))
+            Fail(sWhere + ", line " + std::to_string(nLine + 1) + ": *copy requires a new key, without *remove.");
         if (bRemove)
         {
             if (nRow < 0)
@@ -8098,8 +8263,20 @@ void ApplyPatch(const Mod& tMod, const char* szStage, const std::string& sTable,
         }
         if (nRow < 0)
         {
-            // A new row: the key and the patch's cells, every other field blank.
-            aRows.emplace_back(aHeader.size());
+            std::vector<std::string> aNew;
+            if (bCopy)
+            {
+                const auto it = aByKey.find(Lower(aCells[nCopy]));
+                if (it == aByKey.end() || it->second.size() != 1 || aRemove[it->second[0]])
+                    Fail(sWhere + ", line " + std::to_string(nLine + 1) + ": *copy needs one existing row named \"" + aCells[nCopy] + "\".");
+                aNew = aRows[it->second[0]];
+                // NumberAddedRows assigns fresh record numbers after all stages.
+                const int nNumber = AutoNumberColumn(sTable, aHeader);
+                if (nNumber >= 0 && nNumber < static_cast<int>(aNew.size()))
+                    aNew[nNumber].clear();
+            }
+            aNew.resize(aHeader.size());
+            aRows.push_back(std::move(aNew));
             aRemove.push_back(false);
             nRow = static_cast<long>(aRows.size()) - 1;
             if (!bByRow)
@@ -8113,15 +8290,18 @@ void ApplyPatch(const Mod& tMod, const char* szStage, const std::string& sTable,
             aRow.resize(aHeader.size());
         for (size_t i = 0; i < aColumns.size(); ++i)
         {
-            if (aColumns[i] < 0 || i + 1 >= aCells.size() || aCells[i + 1].empty())
+            const int nColumn = aColumns[i].nIndex;
+            if (nColumn < 0 || i + 1 >= aCells.size() || aCells[i + 1].empty())
                 continue;
-            const std::string sValue = aCells[i + 1] == "*clear" ? std::string() : aCells[i + 1];
-            const std::string sField = (bByRow ? "row " + std::to_string(nRow + 1) : sKey) + " | " + aHeader[static_cast<size_t>(aColumns[i])];
+            const std::string sField = (bByRow ? "row " + std::to_string(nRow + 1) : sKey) + " | " + aHeader[nColumn];
+            std::string sValue = aCells[i + 1] == "*clear" ? std::string() : aCells[i + 1];
+            if (aColumns[i].eOp != PatchOp::Set)
+                sValue = AdjustField(aColumns[i].eOp, aRow[nColumn], aCells[i + 1], sWhere + ", line " + std::to_string(nLine + 1) + ", " + sField);
             const auto itSet = aSet.find(Lower(sField));
             if (itSet != aSet.end() && _stricmp(itSet->second.sMod.c_str(), tMod.sId.c_str()) != 0 && itSet->second.sValue != sValue)
                 sConflicts += "  " + sTable + ": " + sField + "\r\n      " + itSet->second.sMod + " \"" + itSet->second.sValue + "\", then " + tMod.sId + " \"" + sValue + "\"  ->  " + tMod.sId + " wins\r\n";
             aSet[Lower(sField)] = FieldSet{tMod.sId, sValue};
-            aRow[static_cast<size_t>(aColumns[i])] = sValue;
+            aRow[nColumn] = sValue;
         }
     }
     std::vector<std::vector<std::string>> aKept;
@@ -8859,6 +9039,18 @@ extern "C" int IBLIS_ModD1SquareSeen(int nLevelId, int nSquareX, int nSquareY)
     if (nLevelId != s_nD1SeenLevel || nSquareX < 0 || nSquareY < 0 || nSquareX >= s_nD1SeenWidth || nSquareY >= s_nD1SeenHeight)
         return 1;
     return s_abD1Seen[nSquareX + s_nD1SeenWidth * nSquareY] != 0;
+}
+
+extern "C" IblisUiScreenFn IBLIS_ModScreenForKey(int nKey, int* pPanel)
+{
+    if (nKey < 'A' || nKey > 'Z')
+        return nullptr;
+    const char szKey[] = { static_cast<char>(nKey), 0 };
+    const auto it = Behaviours().find(BehaviourKey("ui.screen", szKey));
+    if (it == Behaviours().end())
+        return nullptr;
+    *pPanel = it->second.sKind == "ui.panel";
+    return reinterpret_cast<IblisUiScreenFn>(it->second.pfn);
 }
 
 extern "C" int IBLIS_ModD1Automap(int nLevelId, unsigned int nGameSeed, int bDraw, int nX256, int nY256, int nDir, int nLeft, int nTop,
@@ -14952,6 +15144,20 @@ const Mod* ChronicleMod()
     return nullptr;
 }
 
+const Mod* CompendiumMod()
+{
+    for (const auto& pMod : State().aMods)
+        if (!pMod->aCompendiumTypes.empty())
+            return pMod.get();
+    return nullptr;
+}
+
+// Whether the record is kept: for a mod's Chronicle, or for the stash's compendium (0664)
+bool ChronicleKept()
+{
+    return ChronicleMod() || CompendiumMod();
+}
+
 void ChronicleLoad()
 {
     ChronicleState& tState = Chronicle();
@@ -14963,7 +15169,10 @@ void ChronicleLoad()
     Json tFile;
     JsonReader tReader(sText);
     if (!tReader.Read(tFile) || tFile.eType != Json::Object)
+    {
+        IBLIS_ModKeepDamaged(ChronicleFile().c_str());   // the next save writes over it
         return;
+    }
     if (const Json* pOff = tFile.Get("rewardsOff"))
         if (pOff->eType == Json::Number)
             tState.nRewardsOff = (int)pOff->fValue & 7;
@@ -15044,7 +15253,7 @@ extern "C" int IBLIS_ModChronicleExcluded(int nType, const char* szName)
 // Records an entry (UTF-8 texts); 1 when it is new, 0 when the Chronicle has it already.
 extern "C" int IBLIS_ChronicleRecord(int nType, const char* szKey, const char* szName, const char* szFoundBy, const char* szDroppedBy)
 {
-    if (!ChronicleMod() || !szKey)
+    if (!ChronicleKept() || !szKey)
         return 0;
     ChronicleState& tState = ChronicleLoaded();
     for (const ChronicleEntry& tEntry : tState.aEntries)
@@ -15077,7 +15286,7 @@ extern "C" void IBLIS_ChronicleSetRewardOff(int nReward, int bOff)
 // Whether the Chronicle has an entry.
 extern "C" int IBLIS_ChronicleHas(int nType, const char* szKey)
 {
-    if (!ChronicleMod() || !szKey)
+    if (!ChronicleKept() || !szKey)
         return 0;
     for (const ChronicleEntry& tEntry : ChronicleLoaded().aEntries)
         if (tEntry.nType == nType && tEntry.sKey == szKey)
@@ -15089,7 +15298,7 @@ extern "C" int IBLIS_ChronicleHas(int nType, const char* szKey)
 extern "C" int IBLIS_ChronicleFound(int nType)
 {
     int n = 0;
-    if (ChronicleMod())
+    if (ChronicleKept())
         for (const ChronicleEntry& tEntry : ChronicleLoaded().aEntries)
             n += tEntry.nType == nType;
     return n;
@@ -15269,6 +15478,49 @@ void ChronicleCopy(const std::string& sText, char* szOut, int nOut)
     szOut[nCopy] = 0;
 }
 }   // namespace
+
+// The level a superunique's or a boss's row names in "IblisArea" (engine/patches/0664), 0 without one.
+extern "C" int IBLIS_ModBossArea(int bSuperUnique, int nRow)
+{
+    static const int anColumn[2] = { IBLIS_ModTextColumnId("monstats", "iblisarea"), IBLIS_ModTextColumnId("superuniques", "iblisarea") };
+    const std::string sLevel = IBLIS_ModColumnText(anColumn[bSuperUnique != 0], nRow);
+    if (sLevel.empty())
+        return 0;
+    const int nLevel = LevelIdByName(sLevel);
+    if (nLevel <= 0)
+        Fail(std::string(bSuperUnique ? "superuniques.txt" : "monstats.txt") + ": the IblisArea \"" + sLevel + "\" is no level's Name in levels.txt.");
+    return nLevel;
+}
+
+// The map (its place in "maps") that opens nLevel, -1 for none.
+extern "C" int IBLIS_ModMapOfLevel(int nLevel)
+{
+    if (const Mod* pMod = nLevel > 0 ? MapsMod() : 0)
+        for (size_t i = 0; i < pMod->aMaps.size(); ++i)
+            for (const std::string& sLevel : pMod->aMaps[i].aLevels)
+                if (LevelIdByName(sLevel) == nLevel)
+                    return (int)i;
+    return -1;
+}
+
+// The item types of the stash's compendium, a mod's "stashCompendium" (engine/patches/0664): how many, 0 without one; and a
+// type's name (nCode -1) or its itemtypes.txt codes, 0 past the last.
+extern "C" int IBLIS_ModCompendiumTypes()
+{
+    const Mod* pMod = CompendiumMod();
+    return pMod ? (int)pMod->aCompendiumTypes.size() : 0;
+}
+
+extern "C" int IBLIS_ModCompendiumType(int nType, int nCode, char* szOut, int nOut)
+{
+    if (nType < 0 || nType >= IBLIS_ModCompendiumTypes())
+        return 0;
+    const auto& tType = CompendiumMod()->aCompendiumTypes[nType];
+    if (nCode >= (int)tType.second.size())
+        return 0;
+    ChronicleCopy(nCode < 0 ? tType.first : tType.second[nCode], szOut, nOut);
+    return 1;
+}
 
 // The loot filter category an item goes in (as the loot filter places it: its own, else its type's), -1 for none, and
 // its parent's row; the Uniques list is grouped by them.

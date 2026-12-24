@@ -43,7 +43,8 @@ LAYER = '-nohudlayer' not in _F and '-hudlayer' in _F
 if (_HUD or LAYER) and H > 600:
     FW, FH = max(800, (W * 600 // H) & ~1), 600
 else:
-    FW, FH = W, H
+    _K = max(1, min(W // 800, H // 600)) if _SDL else 1   # Native under SDL: a whole-number scale (0660)
+    FW, FH = (W // _K) & ~1, H // _K
 FS = W / FW
 
 def menu(x, y):

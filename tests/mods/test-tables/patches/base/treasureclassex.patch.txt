@@ -1,0 +1,2 @@
+Treasure Class	*copy	group	*pct:NoDrop
+Fallen Cache	Act 1 H2H A	*clear	50

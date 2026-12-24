@@ -1,0 +1,7 @@
+{
+  "id": "test-ui",
+  "name": "Field journal",
+  "version": "0.1.0",
+  "description": "Press Ctrl+K in a game for the framed panel with every control, or Ctrl+L for the stone journal screen.",
+  "native": { "library": "native\\test_ui.dll", "interface": 1 }
+}

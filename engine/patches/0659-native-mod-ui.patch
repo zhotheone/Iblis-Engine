@@ -1,0 +1,874 @@
+--- /dev/null
++++ b/Source/D2Client/IblisModUi.inl
+@@ -0,0 +1,731 @@
++// Native mod screens share the Chronicle's stone, buttons, fonts and text editor (0659).
++#include "../../../../engine/include/IblisModApi.h"
++extern "C" IblisUiScreenFn IBLIS_ModScreenForKey(int nKey, int* pPanel);
++
++struct IblisScreenState
++{
++    IblisUiScreenFn draw;
++    int left, top, mouseX, mouseY, clickX, clickY;
++    int clicked, activate, focus, controls, pageStep;
++    int panel, tabsTop, tabsBottom;   // ui.panel: the framed panel, and the rows its side tabs cover
++    int keys[32], keyCount;
++};
++static IblisScreenState gModUi;
++#define UI_PANEL_W 320
++#define UI_PANEL_H 502
++#define UI_TABS_W 110
++
++static void UiBox(int* left, int* top)
++{
++    if (!gModUi.panel)
++    {
++        IBLIS_ChrBox(left, top);
++        return;
++    }
++    *left = (gnScreenWidth - UI_PANEL_W - UI_TABS_W) / 2 + UI_TABS_W;
++    *top = (gnScreenHeight - 47 - UI_PANEL_H) / 2;   // clear of the control panel at 600 rows and up
++    if (*top < 0)
++        *top = 0;
++}
++
++static void IBLIS_CloseModScreen()
++{
++    memset(&gModUi, 0, sizeof(gModUi));
++}
++
++extern "C" int IBLIS_ModScreenKey(int key, int ctrl)
++{
++    IblisScreenState& s = gModUi;
++    if (ctrl && !gbIblisChr && !gbIblisLf && !gbIblisGx)
++    {
++        int panel = 0;
++        IblisUiScreenFn draw = IBLIS_ModScreenForKey(key, &panel);
++        if (draw)
++        {
++            const int closing = s.draw == draw;
++            IBLIS_CloseModScreen();
++            if (!closing)
++            {
++                s.draw = draw;
++                s.panel = panel;
++            }
++            return 1;
++        }
++    }
++    if (!s.draw)
++        return 0;
++    if (key == 0x1B)
++        IBLIS_CloseModScreen();
++    else if (key == 9 && s.controls)
++        s.focus = s.focus % s.controls + 1;
++    else if (key == 0x21 || key == 0x22)
++        s.pageStep = key == 0x21 ? -1 : 1;
++    else if (key == 13)
++        s.activate = 1;
++    else if (!ctrl && s.keyCount < 32)
++        s.keys[s.keyCount++] = key;
++    return 1;
++}
++
++extern "C" int IBLIS_ModScreenOver(int x, int y)
++{
++    if (!gModUi.draw)
++        return 0;
++    int left, top;
++    UiBox(&left, &top);
++    if (gModUi.panel)
++        return IBLIS_ChrOver(x, y, left, top, left + UI_PANEL_W, top + UI_PANEL_H)
++            || IBLIS_ChrOver(x, y, left - UI_TABS_W, top + gModUi.tabsTop, left, top + gModUi.tabsBottom);
++    return IBLIS_ChrOver(x, y, left, top, left + IBLIS_CHR_W, top + IBLIS_CHR_H);
++}
++
++static int IBLIS_ModScreenClick(int x, int y)
++{
++    if (!IBLIS_ModScreenOver(x, y))
++        return 0;
++    int left, top;
++    UiBox(&left, &top);
++    if (!gModUi.panel && IBLIS_ChrOver(x, y, left + 604, top + 4, left + 636, top + 36))
++        IBLIS_CloseModScreen();
++    else
++    {
++        gModUi.clicked = 1;
++        gModUi.clickX = x - left;
++        gModUi.clickY = y - top;
++        gModUi.focus = 0;
++    }
++    return 1;
++}
++
++static int UiFits(int x, int y, int w, int h)
++{
++    if (gModUi.panel)
++        return x >= 0 && y >= 0 && w > 0 && h > 0 && x <= UI_PANEL_W - w && y <= UI_PANEL_H - h;
++    return x >= 4 && y >= 38 && w > 0 && h > 0 && x <= 636 - w && y <= 472 - h;
++}
++
++static int UiHit(int x, int y, int w, int h)
++{
++    IblisScreenState& s = gModUi;
++    ++s.controls;
++    if (s.clicked && IBLIS_ChrOver(s.clickX, s.clickY, x, y, x + w, y + h))
++    {
++        s.clicked = 0;
++        return 1;
++    }
++    return s.activate && s.focus == s.controls;
++}
++
++static int UiLit(int x, int y, int w, int h)
++{
++    return gModUi.focus == gModUi.controls || IBLIS_ChrOver(gModUi.mouseX, gModUi.mouseY, x, y, x + w, y + h);
++}
++
++static void UiTitle(const char* text)
++{
++    Unicode title[80];
++    IBLIS_ChrFromUtf8(text, title, 80);
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_TITLE);
++    const int w = IBLIS_ChrWidth(title), centre = gModUi.panel ? UI_PANEL_W / 2 : 320, fit = gModUi.panel ? 280 : 512;
++    IBLIS_ChrDrawFit(title, gModUi.left + centre - (w > fit ? fit : w) / 2, gModUi.top + 25, 4, fit);
++    D2Win_10127_SetFont(font);
++}
++
++static void UiLabel(int x, int y, int w, const char* text, int color)
++{
++    if (w < 24 || !UiFits(x, y, w, 20))
++        return;
++    Unicode line[128];
++    IBLIS_ChrFromUtf8(text, line, 128);
++    IBLIS_ChrDrawFit(line, gModUi.left + x, gModUi.top + y + 16, color >= 0 && color <= 12 ? color : 0, w);
++}
++
++static int UiTab(int x, int y, const char* text, int selected)
++{
++    if (!UiFits(x, y, 128, 35))
++        return 0;
++    const int hit = UiHit(x, y, 128, 35);
++    const int left = gModUi.left + x, top = gModUi.top + y;
++    IBLIS_ChrDrawCel(IBLIS_CEL_BUTTON, selected || hit, left, top + 35, 5);
++    if (UiLit(x, y, 128, 35))
++        IBLIS_ChrEdge(left, top, left + 127, top + 34, IBLIS_CHR_GOLD);
++    Unicode label[64];
++    IBLIS_ChrFromUtf8(text, label, 64);
++    int n = 0;
++    while (label[n].wChar)
++        ++n;
++    while (n && IBLIS_ChrWidth(label) > 112)
++        label[--n].wChar = 0;
++    IBLIS_ChrButtonText(label, left + 64, top + 23, selected || hit);
++    return hit;
++}
++
++static int UiButton(int x, int y, const char* text)
++{
++    return UiTab(x, y, text, 0);
++}
++
++// Gives the keys to the field UiHit has just registered: 1 when they changed its text, -1 when the buffer has no end.
++static int UiType(char* text, int capacity)
++{
++    if (capacity > 39)
++        capacity = 39;
++    int n = 0;
++    while (n < capacity && text[n])
++        ++n;
++    if (n == capacity)
++        return -1;
++    IblisScreenState& s = gModUi;
++    if (s.focus != s.controls)
++        return 0;
++    char before[39];
++    memcpy(before, text, n + 1);
++    for (int i = 0; i < s.keyCount; ++i)
++        IBLIS_SearchType(text, capacity, &s.focus, s.keys[i]);
++    if (s.activate)
++        s.focus = 0;
++    return strcmp(before, text) != 0;
++}
++
++static int UiInput(int x, int y, char* text, int capacity, const char* hint)
++{
++    if (!text || capacity < 2 || !UiFits(x, y, 169, 26))
++        return 0;
++    IblisScreenState& s = gModUi;
++    if (UiHit(x, y, 169, 26))
++        s.focus = s.controls;
++    const int changed = UiType(text, capacity);
++    if (changed < 0)
++        return 0;
++    Unicode placeholder[64];
++    IBLIS_ChrFromUtf8(hint, placeholder, 64);
++    IBLIS_DrawSearch(s.left + x, s.top + y + 26, text, s.focus == s.controls, placeholder);
++    return changed;
++}
++
++static int UiGrid(int x, int y, int width, int columns, const char* const* labels, int count, int selected)
++{
++    if (!labels || width < 48 || columns < 1 || columns > 640 / width || count < 1 || count > 13 * columns
++        || !UiFits(x, y, width * columns, ((count + columns - 1) / columns) * 32))
++        return -1;
++    int choice = -1;
++    for (int i = 0; i < count; ++i)
++    {
++        const int cx = x + i % columns * width, cy = y + i / columns * 32;
++        const int left = gModUi.left + cx, top = gModUi.top + cy;
++        if (UiHit(cx, cy, width - 4, 28))
++            choice = i;
++        const int lit = UiLit(cx, cy, width - 4, 28);
++        IBLIS_ChrRow(left, top, left + width - 5, top + 27, selected == i || lit);
++        UiLabel(cx + 6, cy + 4, width - 16, labels[i], selected == i ? 4 : lit ? 9 : 0);
++    }
++    return choice;
++}
++
++static int UiClampPage(int page, int pages)
++{
++    return page < 0 ? 0 : page >= pages ? pages - 1 : page;
++}
++
++static int UiPager(int x, int y, int page, int pages)
++{
++    if (pages < 1)
++        return 0;
++    page = UiClampPage(page, pages);
++    if (!UiFits(x, y, 384, 35))
++        return page;
++    int step = gModUi.pageStep;
++    gModUi.pageStep = 0;
++    if (page && UiButton(x, y, "Previous"))
++        step = -1;
++    if (page + 1 < pages && UiButton(x + 256, y, "Next"))
++        step = 1;
++    page = UiClampPage(page + step, pages);
++    char line[32];
++    wsprintfA(line, "%d / %d", page + 1, pages);
++    Unicode text[32];
++    IBLIS_ChrAscii(line, text, 32);
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawCentred(text, gModUi.left + x + 192, gModUi.top + y + 22, 4);
++    D2Win_10127_SetFont(font);
++    return page;
++}
++
++// The framed panel's controls (ui.panel). Their art is cut from LoD's own panels in the player's archives: the stash's
++// scrollwork, the character screen's chains and label points, the quest log's stone, the shop's buttons.
++struct IblisUiPart
++{
++    char file[48];
++    int frame, x, y, w, h, fit, mirror;
++    D2CelFileStrc* cel;
++    int width, height;
++    unsigned int used;
++};
++static IblisUiPart gaUiParts[64];   // the oldest makes way; one frame's art and cards take about 40
++static unsigned int gnUiPartClock;
++enum { UI_PLAIN, UI_DIM, UI_CHAIN, UI_CHAIN_GREY, UI_SHADES };
++static unsigned char gaUiShade[UI_SHADES][256];   // palette remaps: colours at 45%; the chains without the stone behind them, gold and grey
++static int gbUiShade;
++
++static void UiFreeParts()
++{
++    for (int i = 0; i < 64; ++i)
++        if (gaUiParts[i].cel)
++            ARCHIVE_FreeClientCellFile(gaUiParts[i].cel);
++    memset(gaUiParts, 0, sizeof(gaUiParts));
++}
++
++static unsigned char* UiShade(int shade)
++{
++    if (shade == UI_PLAIN)
++        return 0;
++    if (!gbUiShade)
++    {
++        char path[128];
++        wsprintfA(path, "%s\\palette\\act1\\pal.dat", gszDataGlobal);
++        unsigned int size = 0;
++        unsigned char* pal = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(0, path, &size, __FILE__, __LINE__);
++        if (!pal || size < 768)
++        {
++            if (pal)
++                FOG_Free(pal, __FILE__, __LINE__, 0);
++            return 0;
++        }
++        for (int i = 0; i < 256; ++i)
++        {
++            const int b = pal[i * 3], g = pal[i * 3 + 1], r = pal[i * 3 + 2], grey = (r * 30 + g * 59 + b * 11) * 60 / 10000;
++            const int stone = r - b < 16;   // the stone is bluish, the metal warm; black adds nothing in the chains' draw mode
++            const int want[UI_SHADES][3] = { { 0, 0, 0 }, { b * 45 / 100, g * 45 / 100, r * 45 / 100 },
++                                             { stone ? 0 : b, stone ? 0 : g, stone ? 0 : r },
++                                             { stone ? 0 : grey, stone ? 0 : grey, stone ? 0 : grey } };
++            for (int k = UI_DIM; k < UI_SHADES; ++k)
++            {
++                int best = 0x7FFFFFFF;
++                for (int j = 0; j < 256; ++j)
++                {
++                    const int db = pal[j * 3] - want[k][0], dg = pal[j * 3 + 1] - want[k][1], dr = pal[j * 3 + 2] - want[k][2];
++                    const int far = db * db + dg * dg + dr * dr;
++                    if (far < best)
++                    {
++                        best = far;
++                        gaUiShade[k][i] = (unsigned char)j;
++                    }
++                }
++            }
++        }
++        FOG_Free(pal, __FILE__, __LINE__, 0);
++        gbUiShade = 1;
++    }
++    return gaUiShade[shade];
++}
++
++// A rectangle of a DC6 frame under data\global (w 0: all of it, shrunk to fit), kept until the game ends.
++static IblisUiPart* UiPart(const char* file, int frame, int x, int y, int w, int h, int mirror, int fit)
++{
++    IblisUiPart* oldest = &gaUiParts[0];
++    for (int i = 0; i < 64; ++i)
++    {
++        IblisUiPart& p = gaUiParts[i];
++        if (p.used && p.frame == frame && p.x == x && p.y == y && p.w == w && p.h == h && p.mirror == mirror && p.fit == fit
++            && !strcmp(p.file, file))
++        {
++            p.used = ++gnUiPartClock;
++            return p.cel ? &p : 0;
++        }
++        if (p.used < oldest->used)
++            oldest = &p;
++    }
++    if (oldest->cel)
++        ARCHIVE_FreeClientCellFile(oldest->cel);
++    memset(oldest, 0, sizeof(*oldest));
++    strcpy(oldest->file, file);
++    oldest->frame = frame;
++    oldest->x = x;
++    oldest->y = y;
++    oldest->w = w;
++    oldest->h = h;
++    oldest->mirror = mirror;
++    oldest->fit = fit;
++    oldest->used = ++gnUiPartClock;
++    char path[128];
++    wsprintfA(path, "%s\\%s.dc6", gszDataGlobal, file);
++    oldest->cel = IBLIS_ChrCelPart(path, frame, x, y, w, h, fit, &oldest->width, &oldest->height, mirror);
++    return oldest->cel ? oldest : 0;
++}
++
++static void UiDrawPart(IblisUiPart* part, int x, int y, int shade, int mode)
++{
++    if (!part)
++        return;
++    D2GfxDataStrc context;
++    memset(&context, 0, sizeof(context));
++    context.pCelFile = part->cel;
++    TEXTURE_CelDraw(&context, gModUi.left + x, gModUi.top + y + part->height, -1, mode, UiShade(shade));
++}
++
++#define UI_STASH "UI\\PANEL\\TradeStash"
++#define UI_CHAR "UI\\PANEL\\invchar6"
++#define UI_BUTTONS "UI\\PANEL\\buysellbtn"
++#define UI_BEVEL 29        // palette indices the five acts share: greys and reds
++#define UI_BEVEL_LIGHT 224
++#define UI_GOLD 167
++#define UI_RED 10
++#define UI_RED_DARK 54
++#define UI_RED_LIGHT 96
++
++static void UiFill(int x, int y, int w, int h, int color)
++{
++    D2GFX_DrawBox(gModUi.left + x, gModUi.top + y, gModUi.left + x + w, gModUi.top + y + h, color, 5);
++}
++
++static void UiEdge(int x, int y, int w, int h, int color)
++{
++    IBLIS_ChrEdge(gModUi.left + x, gModUi.top + y, gModUi.left + x + w - 1, gModUi.top + y + h - 1, color);
++}
++
++// Small pictures: r, R and d are the gem's reds, k the ink.
++static void UiGlyph(const char* const* rows, int count, int x, int y, int ink)
++{
++    for (int j = 0; j < count; ++j)
++        for (int i = 0; rows[j][i];)
++        {
++            const char c = rows[j][i];
++            int n = 1;
++            while (rows[j][i + n] == c)
++                ++n;
++            if (c != '.')
++                UiFill(x + i, y + j, n, 1, c == 'r' ? UI_RED : c == 'R' ? UI_RED_LIGHT : c == 'd' ? UI_RED_DARK : ink);
++            i += n;
++        }
++}
++static const char* const gaUiGem[11] = { ".....k.....", "....kRk....", "...kRrdk...", "..kRrrddk..", ".kRrrrrddk.", "kRrrrrrdddk",
++    ".kdrrrdddk.", "..kdrdddk..", "...kdddk...", "....kdk....", ".....k....." };
++static const char* const gaUiArrow[2][9] = {
++    { ".....kk", "...kkk.", ".kkk...", "kkk....", "kk.....", "kkk....", ".kkk...", "...kkk.", ".....kk" },
++    { "kk.....", ".kkk...", "...kkk.", "....kkk", ".....kk", "....kkk", "...kkk.", ".kkk...", "kk....." } };
++static const char* const gaUiFunnel[11] = { "kkkkkkkkkkk", "kkkkkkkkkkk", ".kkkkkkkkk.", "..kkkkkkk..", "...kkkkk...", "....kkk....",
++    "....kkk....", "....kkk....", "....kkk....", "....kk.....", "....k......" };
++static const char* const gaUiLens[12] = { "..kkkk......", ".kk..kk.....", "kk....kk....", "k......k....", "k......k....", "kk....kk....",
++    ".kk..kk.....", "..kkkkk.....", "......kkk...", ".......kkk..", "........kkk.", ".........kk." };
++
++// The dark box the stash sets its gold and buttons in: a gold edge, bevelled at the left and the bottom.
++static void UiWell(int x, int y, int w, int h, int lit)
++{
++    UiFill(x, y, w, h, 0);
++    UiFill(x + 1, y + 1, 2, h - 2, UI_BEVEL);
++    UiFill(x + 1, y + h - 3, w - 2, 2, UI_BEVEL);
++    UiEdge(x, y, w, h, lit ? IBLIS_CHR_LIGHT : IBLIS_CHR_GOLD);
++}
++
++// The quest log's stone, dimmed, in mirrored tiles as IBLIS_ChrStone lays them.
++static void UiMarble(int x, int y, int w, int h, int shade)
++{
++    for (int row = 0; row * 180 < h; ++row)
++        for (int column = 0; column * 250 < w; ++column)
++        {
++            const int cw = w - column * 250 < 250 ? w - column * 250 : 250, ch = h - row * 180 < 180 ? h - row * 180 : 180;
++            UiDrawPart(UiPart("UI\\MENU\\questbackground", 0, 6 + (column & 1 ? 250 - cw : 0), 36 + (row & 1 ? 180 - ch : 0), cw, ch,
++                              (column & 1) | (row & 1) << 1, 0), x + column * 250, y + row * 180, shade, 5);
++        }
++}
++
++// The character screen's chain, its barbed end to both sides, 90 wide and 13 high; below: hanging, else standing.
++static void UiChain(int x, int y, int below, int lit)
++{
++    const int from = below ? 102 : 69;
++    UiDrawPart(UiPart(UI_CHAR, 0, 43, from, 45, 13, 1, 0), x, y, lit ? UI_CHAIN : UI_CHAIN_GREY, 3);
++    UiDrawPart(UiPart(UI_CHAR, 0, 43, from, 45, 13, 0, 0), x + 45, y, lit ? UI_CHAIN : UI_CHAIN_GREY, 3);
++}
++
++static void UiPanelFrame()
++{
++    UiFill(0, 0, UI_PANEL_W, UI_PANEL_H, 0);
++    UiMarble(12, 10, UI_PANEL_W - 24, UI_PANEL_H - 20, UI_DIM);
++    D2GFX_DrawBox(gModUi.left + 12, gModUi.top + 10, gModUi.left + UI_PANEL_W - 12, gModUi.top + UI_PANEL_H - 10, 0, 1);
++    for (int y = 10; y < UI_PANEL_H - 10; y += 170)
++    {
++        const int h = UI_PANEL_H - 10 - y < 170 ? UI_PANEL_H - 10 - y : 170;
++        UiDrawPart(UiPart(UI_STASH, 0, 0, 84, 13, h, 0, 0), 0, y, UI_PLAIN, 5);
++        UiDrawPart(UiPart(UI_STASH, 0, 0, 84, 13, h, 1, 0), UI_PANEL_W - 13, y, UI_PLAIN, 5);
++    }
++    for (int bottom = 0; bottom < 2; ++bottom)
++    {
++        const int y = bottom ? UI_PANEL_H - 10 : 0;
++        UiDrawPart(UiPart(UI_STASH, 0, 0, 0, 256, 10, bottom << 1, 0), 0, y, UI_PLAIN, 5);
++        UiDrawPart(UiPart(UI_STASH, 1, 0, 0, 64, 10, bottom << 1, 0), 256, y, UI_PLAIN, 5);
++    }
++    UiDrawPart(UiPart(UI_STASH, 0, 72, 10, 177, 11, 0, 0), 71, 9, UI_PLAIN, 5);
++    UiEdge(14, 20, 292, 438, IBLIS_CHR_GOLD);
++    UiDrawPart(UiPart(UI_STASH, 0, 22, 24, 23, 36, 0, 0), 49, 460, UI_PLAIN, 5);
++    UiDrawPart(UiPart(UI_STASH, 0, 22, 24, 23, 36, 1, 0), 249, 460, UI_PLAIN, 5);
++}
++
++static void UiPane(int x, int y, int w, int h)
++{
++    if (w < 100 || h < 40 || !UiFits(x, y, w, h))
++        return;
++    UiMarble(x, y, w, h, UI_DIM);
++    UiEdge(x, y, w, h, IBLIS_CHR_GOLD);
++    UiEdge(x + 2, y + 2, w - 4, h - 4, IBLIS_CHR_DIM);
++    UiChain(x + w / 2 - 45, y + h - 14, 0, 1);
++}
++
++static int UiSideTabs(int y, const char* const* labels, int count, int selected)
++{
++    IblisScreenState& s = gModUi;
++    if (!s.panel || !labels || count < 1 || count > 19 || y < 0 || y > UI_PANEL_H - 40 - count * 24)
++        return -1;
++    s.tabsTop = y;
++    s.tabsBottom = y + 40 + count * 24;
++    for (int end = 0; end < 2; ++end)
++    {
++        const int top = end ? s.tabsBottom - 20 : y;
++        UiFill(-96, top, 96, 20, 0);
++        UiEdge(-96, top, 96, 20, IBLIS_CHR_DIM);
++        UiChain(-93, end ? top + 2 : top + 6, end, 1);
++    }
++    int choice = -1;
++    for (int i = 0; i < count; ++i)
++    {
++        const int top = y + 20 + i * 24;
++        if (UiHit(-UI_TABS_W, top, UI_TABS_W, 24))
++            choice = i;
++        const int lit = selected == i || UiLit(-UI_TABS_W, top, UI_TABS_W, 24);
++        UiFill(-100, top, 100, 24, 0);
++        UiDrawPart(UiPart(UI_CHAR, 0, 115, 82, 10, 20, 1, 0), -110, top + 2, lit ? UI_PLAIN : UI_DIM, 5);
++        UiEdge(-100, top + 2, 98, 20, lit ? IBLIS_CHR_LIGHT : IBLIS_CHR_DIM);
++        Unicode text[64];
++        IBLIS_ChrFromUtf8(labels[i] ? labels[i] : "", text, 64);
++        const int w = IBLIS_ChrWidth(text);
++        IBLIS_ChrDrawFit(text, s.left - 51 - (w > 90 ? 90 : w) / 2, s.top + top + 18, selected == i ? 4 : 0, 90);
++    }
++    return choice;
++}
++
++static int UiCells(int x, int y, int columns, const char* const* labels, int count, int selected)
++{
++    if (!labels || columns < 1 || columns > 26 || count < 1 || count > 20 * columns
++        || !UiFits(x, y, (count < columns ? count : columns) * 24, (count + columns - 1) / columns * 24))
++        return -1;
++    int choice = -1;
++    for (int i = 0; i < count; ++i)
++    {
++        const int cx = x + i % columns * 24, cy = y + i / columns * 24;
++        if (UiHit(cx, cy, 24, 24))
++            choice = i;
++        const int lit = UiLit(cx, cy, 24, 24);
++        UiMarble(cx, cy, 24, 24, selected == i ? UI_PLAIN : UI_DIM);
++        UiEdge(cx, cy, 24, 24, selected == i || lit ? IBLIS_CHR_LIGHT : IBLIS_CHR_DIM);
++        Unicode text[8];
++        IBLIS_ChrFromUtf8(labels[i] ? labels[i] : "", text, 8);
++        IBLIS_ChrDrawCentred(text, gModUi.left + cx + 12, gModUi.top + cy + 18, selected == i ? 4 : lit ? 0 : 5);
++    }
++    return choice;
++}
++
++// A name in the card's plaque: one line, or two broken at the last space that fits.
++static void UiCardName(int x, int y, const char* name, int color)
++{
++    Unicode text[64];
++    IBLIS_ChrFromUtf8(name, text, 64);
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    Unicode* second = 0;
++    if (IBLIS_ChrWidth(text) > 78)
++        for (int i = 0; text[i].wChar; ++i)
++            if (text[i].wChar == ' ')
++            {
++                text[i].wChar = 0;
++                const int fits = IBLIS_ChrWidth(text) <= 78;
++                text[i].wChar = ' ';
++                if (!fits)
++                    break;
++                second = text + i;
++            }
++    if (second)
++        (second++)->wChar = 0;
++    for (int line = 0; line < (second ? 2 : 1); ++line)
++    {
++        const Unicode* part = line ? second : text;
++        const int w = IBLIS_ChrWidth(part);
++        IBLIS_ChrDrawFit(part, gModUi.left + x + 45 - (w > 78 ? 78 : w) / 2, gModUi.top + y + (second ? 14 + line * 10 : 19), color, 78);
++    }
++    D2Win_10127_SetFont(font);
++}
++
++static int UiCard(int x, int y, const IblisUiCard* card)
++{
++    if (!card || card->nSize < (int)sizeof(IblisUiCard) || !UiFits(x, y, 90, 150))
++        return 0;
++    const int hit = UiHit(x, y, 90, 150);
++    const int lit = card->lit || UiLit(x, y, 90, 150), gold = lit ? IBLIS_CHR_GOLD : 22;
++    UiMarble(x + 10, y + 34, 70, 110, UI_DIM);
++    UiEdge(x + 10, y + 34, 70, 110, gold);
++    UiEdge(x + 12, y + 36, 66, 106, 0);
++    UiEdge(x + 15, y + 37, 60, 104, gold);
++    UiFill(x + 3, y + 1, 84, 28, 0);
++    UiMarble(x + 5, y + 3, 80, 24, UI_DIM);
++    UiEdge(x + 3, y + 1, 84, 28, gold);
++    UiEdge(x + 5, y + 3, 80, 24, gold);
++    UiChain(x, y + 27, 1, lit);
++    UiChain(x, y + 137, 1, lit);
++    if (card->szPicture && card->szPicture[0] && strlen(card->szPicture) < 40)
++    {
++        char file[48];
++        wsprintfA(file, "items\\%s", card->szPicture);
++        IblisUiPart* picture = UiPart(file, 0, 0, 0, 0, 0, 0, 100);
++        if (picture)
++            UiDrawPart(picture, x + 45 - picture->width / 2, y + 89 - picture->height / 2, card->lit ? UI_PLAIN : UI_DIM, 5);
++    }
++    if (card->marked)
++        UiGlyph(gaUiGem, 11, x + 40, y + 27, 0);
++    UiCardName(x, y, card->szName ? card->szName : "", card->lit ? 4 : 5);
++    return hit;
++}
++
++static int UiIcon(int x, int y, int icon, int lit)
++{
++    const int size = icon == IBLIS_UI_ACCEPT || icon == IBLIS_UI_CANCEL ? 34 : 24;
++    if (icon < IBLIS_UI_FILTER || icon > IBLIS_UI_CANCEL || !UiFits(x, y, size, size))
++        return 0;
++    const int hit = UiHit(x, y, size, size);
++    UiWell(x, y, size, size, lit || UiLit(x, y, size, size));
++    if (size == 34)
++    {
++        const int frame = (icon == IBLIS_UI_ACCEPT ? 16 : 10) + (lit || hit);
++        UiDrawPart(UiPart(UI_BUTTONS, frame, 0, 0, 0, 0, 0, 32), x + 1, y + 1, UI_PLAIN, 5);
++        return hit;
++    }
++    UiDrawPart(UiPart(UI_BUTTONS, 0, 0, 0, 0, 0, 0, 22), x + 1, y + 1, UI_PLAIN, 5);
++    UiGlyph(icon == IBLIS_UI_GEM ? gaUiGem : gaUiFunnel, 11, x + 7, y + 6, lit && icon != IBLIS_UI_GEM ? UI_GOLD : 0);
++    return hit;
++}
++
++static void UiProgress(int x, int y, int w, int value, int total)
++{
++    if (w < 60 || value < 0 || total < 1 || !UiFits(x, y, w, 24))
++        return;
++    UiWell(x, y, w, 24, 0);
++    char line[48];
++    wsprintfA(line, "%d%% (%d/%d)", (int)((long long)value * 100 / total), value, total);
++    Unicode text[48];
++    IBLIS_ChrAscii(line, text, 48);
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawFit(text, gModUi.left + x + 8, gModUi.top + y + 17, 4, w - 12);
++    D2Win_10127_SetFont(font);
++}
++
++// A field's box, 20 high, its icon in a box of its own; the text's left edge.
++static int UiFieldBox(int x, int y, int w, int icon, int lit)
++{
++    UiFill(x, y, w, 20, 0);
++    const int at = icon == IBLIS_UI_COIN ? 22 : 0;
++    UiFill(x + at + 1, y + 1, 2, 18, UI_BEVEL_LIGHT);
++    UiFill(x + at + 1, y + 17, w - at - 2, 2, UI_BEVEL);
++    if (at)
++    {
++        UiDrawPart(UiPart("UI\\PANEL\\goldcoinbtn", 0, 0, 0, 0, 0, 0, 20), x + 1, y + 1, UI_PLAIN, 5);
++        UiEdge(x, y, at + 1, 20, IBLIS_CHR_GOLD);
++    }
++    else if (icon == IBLIS_UI_SEARCH)
++        UiGlyph(gaUiLens, 12, x + 6, y + 3, IBLIS_CHR_LIGHT);
++    UiEdge(x, y, w, 20, lit ? IBLIS_CHR_LIGHT : IBLIS_CHR_GOLD);
++    return x + (icon ? 28 : 8);
++}
++
++static void UiField(int x, int y, int w, int icon, const char* text)
++{
++    if (w < 60 || (icon && icon != IBLIS_UI_COIN && icon != IBLIS_UI_SEARCH) || !UiFits(x, y, w, 20))
++        return;
++    const int at = UiFieldBox(x, y, w, icon, 0);
++    Unicode line[64];
++    IBLIS_ChrFromUtf8(text ? text : "", line, 64);
++    IBLIS_ChrDrawFit(line, gModUi.left + at, gModUi.top + y + 16, 0, x + w - 6 - at);
++}
++
++static int UiSearch(int x, int y, int w, char* text, int capacity, const char* hint)
++{
++    if (!text || capacity < 2 || w < 60 || !UiFits(x, y, w, 20))
++        return 0;
++    IblisScreenState& s = gModUi;
++    if (UiHit(x, y, w, 20))
++        s.focus = s.controls;
++    const int changed = UiType(text, capacity);
++    if (changed < 0)
++        return 0;
++    const int focus = s.focus == s.controls;
++    const int at = UiFieldBox(x, y, w, IBLIS_UI_SEARCH, focus), room = x + w - 6 - at;
++    Unicode line[64];
++    if (*text || focus)
++    {
++        char shown[41];
++        wsprintfA(shown, "%s%s", text, focus && ((GetTickCount() / 500) & 1) ? "_" : "");
++        IBLIS_ChrAscii(shown, line, 64);
++        const Unicode* from = line;
++        while (from->wChar && IBLIS_ChrWidth(from) > room)
++            ++from;
++        IBLIS_ChrDraw(from, s.left + at, s.top + y + 16, 0);
++    }
++    else
++    {
++        IBLIS_ChrFromUtf8(hint ? hint : "", line, 64);
++        IBLIS_ChrDrawFit(line, s.left + at, s.top + y + 16, 0, room);
++    }
++    return changed;
++}
++
++static int UiPages(int x, int y, int page, int pages)
++{
++    if (pages < 1)
++        return 0;
++    page = UiClampPage(page, pages);
++    if (!UiFits(x, y, 101, 24))
++        return page;
++    int step = gModUi.pageStep;
++    gModUi.pageStep = 0;
++    for (int next = 0; next < 2; ++next)
++    {
++        const int bx = x + next * 65, can = next ? page + 1 < pages : page > 0;
++        const int hit = UiHit(bx, y, 36, 24);
++        if (hit)
++            step = next ? 1 : -1;
++        UiWell(bx, y, 36, 24, can && UiLit(bx, y, 36, 24));
++        UiDrawPart(UiPart(UI_BUTTONS, 0, 0, 0, 32, 11, 0, 0), bx + 2, y + 1, can ? UI_PLAIN : UI_DIM, 5);
++        UiDrawPart(UiPart(UI_BUTTONS, 0, 0, 21, 32, 11, 0, 0), bx + 2, y + 12, can ? UI_PLAIN : UI_DIM, 5);
++        UiGlyph(gaUiArrow[next], 9, bx + 15, y + 7, 0);
++    }
++    page = UiClampPage(page + step, pages);
++    char line[32];
++    wsprintfA(line, "%d/%d", page + 1, pages);
++    Unicode text[32];
++    IBLIS_ChrAscii(line, text, 32);
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
++    IBLIS_ChrDrawCentred(text, gModUi.left + x + 51, gModUi.top + y + 17, 0);
++    D2Win_10127_SetFont(font);
++    return page;
++}
++
++static void IBLIS_DrawModScreen()
++{
++    IblisScreenState& s = gModUi;
++    UiBox(&s.left, &s.top);
++    s.mouseX = sub_00468730() - s.left;
++    s.mouseY = sub_00468740() - s.top;
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_FONT);
++    if (s.panel)
++        UiPanelFrame();
++    else
++    {
++        IBLIS_ChrStone(s.left, s.top, s.left + 640, s.top + 476);
++        IBLIS_ChrRow(s.left + 56, s.top + 3, s.left + 584, s.top + 31, 0);
++        IBLIS_ChrDrawCel(IBLIS_CEL_CLOSE, IBLIS_ChrOver(s.mouseX, s.mouseY, 604, 4, 636, 36) ? 11 : 10, s.left + 604, s.top + 36, 5);
++    }
++    s.controls = 0;
++    const IblisUi ui = { sizeof(IblisUi), UiTitle, UiLabel, UiButton, UiTab, UiInput, UiGrid, UiPager,
++                         UiSideTabs, UiCells, UiPane, UiCard, UiIcon, UiProgress, UiField, UiSearch, UiPages };
++    if (!s.draw(&ui))
++        IBLIS_CloseModScreen();
++    if (s.focus > s.controls)
++        s.focus = 0;
++    s.clicked = s.activate = s.pageStep = s.keyCount = 0;
++    D2Win_10127_SetFont(font);
++}
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -3980,8 +3980,12 @@
+ static IblisChrShrunk gaIblisChrShrunk[24];
+ static unsigned int gnIblisChrShrunkClock;
+ 
++static void IBLIS_CloseModScreen();
++static void UiFreeParts();
+ static void IBLIS_ChrFreeCels()
+ {
++    IBLIS_CloseModScreen();
++    UiFreeParts();
+     for (int i = 0; i < IBLIS_CEL_COUNT; ++i)
+     {
+         if (gapIblisChrCels[i])
+@@ -4909,9 +4913,12 @@
+     }
+ }
+ 
++static int IBLIS_ModScreenClick(int x, int y);
+ // A click while the screen is open: 1 when it was on the screen (taken).
+ extern "C" int IBLIS_ChronicleScreenClick(int nX, int nY)
+ {
++    if (IBLIS_ModScreenClick(nX, nY))
++        return 1;
+     if (!gbIblisChr)
+         return 0;
+     int nLeft, nTop;
+@@ -5678,9 +5685,12 @@
+ }
+ 
+ // The Chronicle, the loot filter or the graphics screen is open: no ground labels over it (SHOWITEMS_DrawUnitNames)
++static int IBLIS_SearchType(char* szSearch, int nSize, int* pFocus, int nKey);
++#include "IblisModUi.inl"
++
+ extern "C" int IBLIS_ScreenOpen()
+ {
+-    return gbIblisChr || gbIblisLf || gbIblisGx;
++    return gModUi.draw || gbIblisChr || gbIblisLf || gbIblisGx;
+ }
+ 
+ // Iblis Engine (0646): the graphics screen, Ctrl+O as D2GL's menu: the effects (engine/platform/Effects.cpp) and what
+@@ -5876,6 +5886,11 @@
+ 
+ extern "C" void IBLIS_LootScreenDraw()
+ {
++    if (gModUi.draw)
++    {
++        IBLIS_DrawModScreen();
++        return;
++    }
+     gnIblisLfHits = 0;
+     if (gbIblisChr)
+         gbIblisLf = gbIblisGx = 0;   // the Chronicle screen opened over it: one screen at a time
+@@ -6259,6 +6274,8 @@
+ // Iblis Engine: whether the Chronicle or the loot filter screen covers the point (GAME/Select.cpp, the hovered unit; 0234).
+ extern "C" int IBLIS_ScreenUnderMouse(int nX, int nY)
+ {
++    if (IBLIS_ModScreenOver(nX, nY))
++        return 1;
+     int nLeft, nTop;
+     if (gbIblisChr)
+     {
+@@ -6291,7 +6308,12 @@
+     const int nSteps = nDelta > 0 ? -(nDelta + 119) / 120 : (-nDelta + 119) / 120;
+     const int nX = sub_00468730(), nY = sub_00468740();
+     int bTaken = 0;
+-    if (gbIblisChr)
++    if (IBLIS_ModScreenOver(nX, nY))
++    {
++        gModUi.pageStep = nSteps < 0 ? -1 : 1;
++        bTaken = 1;
++    }
++    else if (gbIblisChr)
+     {
+         int nLeft, nTop;
+         IBLIS_ChrBox(&nLeft, &nTop);
+--- a/Source/D2Client/UI/CmdTbl.cpp
++++ b/Source/D2Client/UI/CmdTbl.cpp
+@@ -2329,6 +2329,8 @@
+ extern "C" int IBLIS_LootScreenKey(int nKey, int bLBound);         // Iblis Engine: Unknown_004A6460.cpp (0217)
+ extern "C" int IBLIS_ChronicleSearchKey(int nKey);                  // Iblis Engine: Unknown_004A6460.cpp (0231)
+ 
++extern "C" int IBLIS_ModScreenKey(int key, int ctrl);
++
+ // 0x0046A840
+ void __stdcall SCMD_HandleHotkeyMessage(SMSGHANDLER_PARAMS* pMsg)
+ {
+@@ -2336,6 +2338,13 @@
+     {
+         return;
+     }
++    if (gnHotkeyMode != 2 && IBLIS_ModScreenKey((int)pMsg->wParam, GetKeyState(VK_CONTROL) & 0x8000))
++    {
++        pMsg->bReturn = 1;
++        pMsg->lResult = 0;
++        SMsgBreakHandlerChain(pMsg);
++        return;
++    }
+     // Iblis Engine: H mounts/dismounts the local player (docs/MOUNTED_MODES.md). Runs only in-game and after
+     // chat/UI consume keys, so typing H elsewhere is unaffected. Key-repeat is already filtered above. Only a class
+     // with mounted art takes H (0410): otherwise the key goes on to its own binding (1.14d's Help).
+--- a/Source/D2Client/UI/panel.cpp
++++ b/Source/D2Client/UI/panel.cpp
+@@ -3704,8 +3704,16 @@
+ }
+ 
+ // 0x00499D10
++extern "C" int IBLIS_ModScreenOver(int x, int y);
+ void __stdcall PANEL_BeltClickMsg(SMSGHANDLER_PARAMS* pMsg)
+ {
++    if (IBLIS_ModScreenOver(pMsg->nXpos, pMsg->nYpos))
++    {
++        pMsg->bReturn = 1;
++        pMsg->lResult = 0;
++        SMsgBreakHandlerChain(pMsg);
++        return;
++    }
+     IblisHudScope tHud(&pMsg->nXpos);   // Iblis Engine: -hud's centred control panel
+     if (GAME_IsExitPending() || CUNIT_IsPlayerDeadOrMissing())
+     {
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -2373,8 +2373,16 @@
+ }
+ 
+ // 0x0044C180
++extern "C" int IBLIS_ModScreenOver(int x, int y);
+ void __stdcall GAME_HandleRightButtonDown(SMSGHANDLER_PARAMS* pMsg)
+ {
++    if (IBLIS_ModScreenOver(pMsg->nXpos, pMsg->nYpos))
++    {
++        pMsg->bReturn = 1;
++        pMsg->lResult = 0;
++        SMsgBreakHandlerChain(pMsg);
++        return;
++    }
+     gnRightClickState = 4;
+     gbClickHandled = 0;
+     SELECT_UnlockHover();

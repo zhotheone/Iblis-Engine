@@ -45,7 +45,55 @@ typedef void (*IblisPlaceEnterFn)(const IblisPlaceEvent* pEvent);
 
 /* The kinds: "place.enter", "level.generate", "level.populate", "monster.ai", "skill.cast", "skill.damage", "missile.move",
  * "item.use", "item.requirement", "monster.drop", "object.operate", "quest.event", "automap.draw", "combat.hit",
- * "level.fixture", "cube.transmute", "worn.effect", "worn.item". */
+ * "level.fixture", "cube.transmute", "worn.effect", "worn.item", "ui.screen", "ui.panel". */
+
+/* Icons for the framed panel's controls. */
+enum
+{
+    IBLIS_UI_NONE,
+    IBLIS_UI_FILTER, IBLIS_UI_GEM,      /* Icon: 24x24 */
+    IBLIS_UI_ACCEPT, IBLIS_UI_CANCEL,   /* Icon: 34x34 */
+    IBLIS_UI_COIN, IBLIS_UI_SEARCH      /* Field */
+};
+
+/* One item card: a name plaque over a framed picture. */
+typedef struct IblisUiCard
+{
+    int nSize;                          /* sizeof(IblisUiCard), set by the mod */
+    const char* szName;                 /* UTF-8, on one or two lines */
+    const char* szPicture;              /* data\global\items\<this>.dc6 without the extension, or null */
+    int lit;                            /* 1 gold and in colour, 0 grey and dimmed */
+    int marked;                         /* 1 a red gem between the plaque and the picture */
+} IblisUiCard;
+
+/* "ui.screen": register an uppercase letter for Ctrl+letter (except O). Called once per drawn frame
+ * while open. Return 1 to keep the screen open or 0 to close. Controls use the 640x476 stone panel's
+ * top-left origin. The mod owns its state and strings. The engine retains no pointers to these controls.
+ * "ui.panel": the same, in a 320x502 scrollwork frame with room for side tabs to its left; the origin is the frame's
+ * top left. Both kinds share the shortcuts. The controls after Pager are made for the panel and, but for SideTabs, work
+ * on both. */
+typedef struct IblisUi
+{
+    int nSize;
+    void (*Title)(const char* szText);
+    void (*Label)(int x, int y, int width, const char* szText, int color);
+    int (*Button)(int x, int y, const char* szText);             /* 128x35, returns 1 on activation */
+    int (*Tab)(int x, int y, const char* szText, int selected);  /* 128x35 */
+    int (*Input)(int x, int y, char* text, int capacity, const char* hint); /* 169x26, returns 1 on edit */
+    int (*Grid)(int x, int y, int cellWidth, int columns, const char* const* labels, int count, int selected);
+    /* Grid rows are 32 high. Returns clicked index or -1. Pager returns the new zero-based page. */
+    int (*Pager)(int x, int y, int page, int pages);           /* 384x35 */
+    int (*SideTabs)(int y, const char* const* labels, int count, int selected); /* ui.panel only: 24 a tab + 40. Clicked index or -1 */
+    int (*Cells)(int x, int y, int columns, const char* const* labels, int count, int selected); /* 24x24 each. Clicked index or -1 */
+    void (*Pane)(int x, int y, int width, int height);         /* gold-rimmed marble: draw it before what goes on it */
+    int (*Card)(int x, int y, const IblisUiCard* card);        /* 90x150, returns 1 on activation */
+    int (*Icon)(int x, int y, int icon, int lit);              /* returns 1 on activation */
+    void (*Progress)(int x, int y, int width, int value, int total); /* 24 high: "3% (15/425)" */
+    void (*Field)(int x, int y, int width, int icon, const char* szText); /* 20 high */
+    int (*Search)(int x, int y, int width, char* text, int capacity, const char* hint); /* 20 high, returns 1 on edit */
+    int (*Pages)(int x, int y, int page, int pages);           /* 101x24 arrows. Returns the new zero-based page */
+} IblisUi;
+typedef int (*IblisUiScreenFn)(const IblisUi* ui);
 
 /* "level.generate": the layout of a Diablo I place (manifest "places", "d1": { "generate": the behaviour's name,
  * "param": any text for it }), made when the place is first needed in a game, on the server and on each client

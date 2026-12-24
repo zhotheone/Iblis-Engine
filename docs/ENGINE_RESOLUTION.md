@@ -6,6 +6,8 @@
 `-res WIDTHxHEIGHT` plays the game at that size, drawn 1:1. It isn't an upscale: more of the world is in view, as
 in the owner's target screenshot. Any size from 800×600 to 7680×4320 is accepted. Without `-res`, every mode is
 1.14d's. The menus stay at their stock 800×600 in the middle of the window; the game itself runs at the full size.
+Under SDL this is the Native HUD (`-nohudlayer`), and from 1600×1200 up it is drawn at the size divided by a whole
+number and scaled back (engine/patches/0660): 1280×720 at 2560×1440.
 
 ## How it works
 

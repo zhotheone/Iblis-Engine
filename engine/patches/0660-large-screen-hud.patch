@@ -1,0 +1,185 @@
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1197,8 +1197,9 @@
+         IBLIS_ChangeVideoValue(option, (IBLIS_VideoValue(option) + gnIblisOptionStep + count) % count);
+         return;
+     }
+-    IBLIS_ChangeVideoValue(option, entry->nValue);
+-    entry->nValue = IBLIS_VideoValue(option);
++    const int step = option == IBLIS_HUD ? 2 : 1;   // the saved values: 0 Classic, 2 Native (1: -hudlayer)
++    IBLIS_ChangeVideoValue(option, entry->nValue * step);
++    entry->nValue = IBLIS_VideoValue(option) / step;
+     if ((option == IBLIS_HUD || option == IBLIS_HEIGHT) && D2GFX_GetResolutionMode() == 3)
+     {
+         GAME_SetResolution(2);   // rebuild the surfaces as for a change between two high resolutions
+@@ -1215,7 +1216,7 @@
+ {
+     static const D2OptionEntryStrc rows[] = {
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Fullscreen", "Windowed", "Borderless" } },
+-        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Classic", "Layered", "Native" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Classic", "Native" } },
+         { 1, 0, 0, "", IBLIS_HeightEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "600", "720", "900", "1080" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } },
+@@ -1239,13 +1240,13 @@
+     for (int i = 0; i < count; ++i)
+     {
+         gpVideoRows[i] = rows[i];
+-        gpVideoRows[i].nValue = (i == IBLIS_LOOK || i == IBLIS_MONITOR) ? 0 : IBLIS_VideoValue(i);
++        gpVideoRows[i].nValue = (i == IBLIS_LOOK || i == IBLIS_MONITOR) ? 0 : i == IBLIS_HUD ? IBLIS_VideoValue(i) / 2 : IBLIS_VideoValue(i);
+     }
+ }
+ 
+ static void IBLIS_DrawVideoRow(D2OptionEntryStrc* entry, int y, int enabled)
+ {
+-    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync", "Look", "Monitor" };
++    static const char* const labels[] = { "Display", "HUD", "World rows", "VSync", "Look", "Monitor" };
+     const int resolution = entry->pfnChanged == ESCMENU_ResolutionChanged;
+     const char* label = resolution ? "Resolution" : labels[entry - gpVideoRows];
+     const int oldFont = D2Win_10127_SetFont(1);
+--- a/Source/D2Gfx/SRC/Window.cpp
++++ b/Source/D2Gfx/SRC/Window.cpp
+@@ -712,6 +712,8 @@
+             if (SRegLoadValue("Diablo II", gVideoKeys[i], 0, &value) && value < limits[i])
+                 gVideoValues[i] = value;
+         }
++        if (gVideoValues[IBLIS_HUD] == 1)   // the menu's former Layered (0660); -hudlayer still gives it
++            gVideoValues[IBLIS_HUD] = 0;
+         const int monitor = IBLIS_StartupMonitor();
+         if (monitor > 0)
+             gVideoValues[IBLIS_MONITOR] = (unsigned int)monitor <= limits[IBLIS_MONITOR] ? monitor - 1 : 0;
+@@ -771,16 +773,47 @@
+ }
+ static D2_LONG gnIblisScreenWidth, gnIblisScreenHeight;
+ 
++// Iblis Engine (0660): above 600 rows only the world gets them, on its own layer (docs/ENGINE_HUD_LAYER.md); the HUD
++// and the panels stay 600 rows' size, framed. Glide has no layer: the whole game is drawn that tall.
++static int IBLIS_ClassicLayer()
++{
++    return gnIblisClassicHeight > 600 && IBLIS_SDL_Requested();
++}
++
++static int IBLIS_ClassicScales(D2_LONG nHeight)
++{
++    return nHeight > (IBLIS_ClassicLayer() ? 600 : gnIblisClassicHeight);
++}
++
+ static void IBLIS_SetClassicSize(D2_LONG nWidth, D2_LONG nHeight)
+ {
+     gnIblisScreenWidth = nWidth;
+     gnIblisScreenHeight = nHeight;
+-    const D2_LONG nGameWidth = (nWidth * gnIblisClassicHeight / nHeight) & ~1L;
++    gbIblisHudLayer = IBLIS_ClassicLayer();
++    if (gbIblisHudLayer)
++    {
++        gnIblisWorldHeight = gnIblisClassicHeight < nHeight ? gnIblisClassicHeight : nHeight;
++        gnIblisWorldWidth = (nWidth * gnIblisWorldHeight / nHeight) & ~1L;
++    }
++    gnIblisResHeight = gbIblisHudLayer ? 600 : gnIblisClassicHeight;
++    const D2_LONG nGameWidth = (nWidth * gnIblisResHeight / nHeight) & ~1L;
+     gnIblisResWidth = nGameWidth < 800 ? 800 : nGameWidth;
+-    gnIblisResHeight = gnIblisClassicHeight;
+     gbIblisHud = 1;
+ }
+ 
++// Iblis Engine (0660): the native HUD's size under SDL: the screen's, divided by the largest whole number that leaves
++// 800x600, so every pixel of the game is that many of the screen's (2 at 2560x1440: 1280x720).
++static void IBLIS_SetNativeSize(D2_LONG nWidth, D2_LONG nHeight)
++{
++    const D2_LONG nScale = nHeight / 600 < nWidth / 800 ? nHeight / 600 : nWidth / 800;
++    if (nScale < 2)
++        return;
++    gnIblisScreenWidth = nWidth;
++    gnIblisScreenHeight = nHeight;
++    gnIblisResWidth = (nWidth / nScale) & ~1L;
++    gnIblisResHeight = nHeight / nScale;
++}
++
+ int __stdcall IBLIS_HudCentered()
+ {
+     // Only in the high-resolution mode itself: 1.14d's 640x480 and 800x600 (chosen in Video Options) keep their own panel.
+@@ -936,8 +969,10 @@
+             }
+         }
+         // The classic zoom: the size found is the screen's; the game's own is HEIGHT rows at its shape.
+-        if (gbIblisClassic && gnIblisResWidth && gnIblisResHeight > gnIblisClassicHeight)
++        if (gbIblisClassic && gnIblisResWidth && IBLIS_ClassicScales(gnIblisResHeight))
+             IBLIS_SetClassicSize(gnIblisResWidth, gnIblisResHeight);
++        else if (bNoLayer && IBLIS_SDL_Requested() && gnIblisResWidth)
++            IBLIS_SetNativeSize(gnIblisResWidth, gnIblisResHeight);
+         // The HUD layer: the size found is the world's; the game's own is 600 rows at its shape.
+         gbLayerRequested = bHudLayer;   // a window may start at 800x600 and grow later
+         if (gnIblisResWidth && gnIblisResHeight > 600 && bHudLayer)
+@@ -1030,8 +1065,6 @@
+ // zoom's screen, or the high resolution's own. 0 outside mode 3.
+ int __stdcall IBLIS_GetShownResolution(D2_LONG* pWidth, D2_LONG* pHeight)
+ {
+-    if (IBLIS_GetHudLayer(pWidth, pHeight))
+-        return 1;
+     if (D2GFX_GetResolutionMode() != 3)
+         return 0;
+     if (gnIblisScreenWidth)
+@@ -1042,7 +1075,7 @@
+             *pHeight = gnIblisScreenHeight;
+         return 1;
+     }
+-    return IBLIS_GetHighResolution(pWidth, pHeight);
++    return IBLIS_GetHudLayer(pWidth, pHeight) || IBLIS_GetHighResolution(pWidth, pHeight);
+ }
+ 
+ // The world layer's drawing bounds (WINDOW_SetPanelCoords) for a frame of this size.
+@@ -1099,10 +1132,10 @@
+         add(nHudWidth < 800 ? 800 : nHudWidth, 600);
+     }
+     D2_LONG nWidth = 0, nHeight = 0;
+-    if (gbIblisHudLayer && gnIblisWorldWidth)
+-        add(gnIblisWorldWidth, gnIblisWorldHeight);
+-    else if (gnIblisScreenWidth)
++    if (gnIblisScreenWidth)
+         add(gnIblisScreenWidth, gnIblisScreenHeight);
++    else if (gbIblisHudLayer && gnIblisWorldWidth)
++        add(gnIblisWorldWidth, gnIblisWorldHeight);
+     else if (IBLIS_GetHighResolution(&nWidth, &nHeight))
+         add(nWidth, nHeight);
+     // smallest first (by area, then width); 640x480 and 800x600 stay first
+@@ -1140,7 +1173,7 @@
+         gnIblisResWidth = nHudWidth < 800 ? 800 : nHudWidth;
+         gnIblisResHeight = 600;
+     }
+-    else if (gbIblisClassic && nWidth >= 800 && nHeight > gnIblisClassicHeight)
++    else if (gbIblisClassic && nWidth >= 800 && IBLIS_ClassicScales(nHeight))
+     {
+         // The classic zoom: the screen's size; the game's own stays HEIGHT rows at its shape.
+         IBLIS_SetClassicSize(nWidth, nHeight);
+@@ -1149,6 +1182,8 @@
+     {
+         gnIblisResWidth = nWidth;
+         gnIblisResHeight = nHeight;
++        if (!gbIblisClassic && !gbLayerRequested && IBLIS_SDL_Requested())
++            IBLIS_SetNativeSize(nWidth, nHeight);
+     }
+     else
+     {
+@@ -1201,16 +1236,16 @@
+     WINDOW_GetResolutionSize(nResolution, pWidth, pHeight);
+     if (nResolution != 3 || !IBLIS_SDL_Requested())
+         return;
+-    if (gbIblisHudLayer && gnIblisWorldWidth)
+-    {
+-        *pWidth = gnIblisWorldWidth;
+-        *pHeight = gnIblisWorldHeight;
+-    }
+-    else if (gnIblisScreenWidth)
++    if (gnIblisScreenWidth)
+     {
+         *pWidth = gnIblisScreenWidth;
+         *pHeight = gnIblisScreenHeight;
+     }
++    else if (gbIblisHudLayer && gnIblisWorldWidth)
++    {
++        *pWidth = gnIblisWorldWidth;
++        *pHeight = gnIblisWorldHeight;
++    }
+ }
+ 
+ static int IBLIS_PlaceWindow(int mode, int monitor)

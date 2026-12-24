@@ -1,0 +1,2 @@
+Name	*copy	Id	MonLvl3Ex	nmon1	LevelName	Layer
+Test Zone	Act 1 - Cave 2		97	zombie5	The Pit	100

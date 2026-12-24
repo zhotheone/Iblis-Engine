@@ -34,8 +34,8 @@ renderer checks. Perspective still requires a renderer that implements it.
 |---|---|---|
 | Resolution | The sizes below | Immediately |
 | Display | Fullscreen (default), Windowed, Borderless | Immediately |
-| HUD | Classic (default), Layered, Native | Immediately |
-| Classic height | 600 (default), 720, 900 or 1080 rows | Immediately, Classic HUD only |
+| HUD | Classic (default), Native | Immediately |
+| World rows | 600 (default), 720, 900 or 1080 | Immediately, Classic HUD only |
 | VSync | Off (default), On | Immediately |
 | Look | Off (default), fourteen color profiles, then your own | Immediately |
 | Monitor | Connected displays, with the primary first | Immediately |
@@ -52,8 +52,10 @@ Borderless keeps a frameless window at desktop size from startup through menus a
 Resolution changes the game image inside it. The menus scale to fit at 4:3 with side bars on wide
 displays. For gameplay without bars, select a resolution matching the desktop aspect ratio.
 Fullscreen also covers the desktop. Windowed keeps a framed window.
-Classic scales the whole game up when the output is taller than the chosen height. Layered draws
-the world at full resolution under a scaled HUD. Native draws both at the selected resolution.
+Classic keeps the HUD and the panels at 800×600's proportions on every screen. World rows sets how
+much of the world shows behind them: more rows zoom the camera out. Native lays the HUD out along
+the screen's edges and scales the game by a whole number: 2 at 2560×1440, 3 at 3840×2160, 1 below
+1600×1200. A saved Layered choice from before engine/patches/0660 is read as Classic.
 The original 640×480 and 800×600 layouts stay intact.
 
 The new rows save their zero-based choices alongside Resolution as `Iblis Display`, `Iblis HUD`,

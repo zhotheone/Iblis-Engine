@@ -1,0 +1,2 @@
+{"id":"test-boss","name":"Zone, boss and map test","version":"0.1.0","kind":"gameplay","description":"Adds a zone, a superunique in it (IblisArea) and a map with a boss, for the stash compendium's drop chances.",
+"maps":{"treasureClass":"Act 1 Good","chance":[15,100,60,800],"atlasBonus":5,"list":[{"item":"ma1","levels":["Act 1 - Crypt 1 A"],"boss":"Axe Dweller"}],"endless":{"item":"ma1","treasureClass":"Mephisto (H)","life":1,"damage":1,"resist":1,"drop":1}}}

@@ -842,17 +842,25 @@ void DrawTwoGrids(Screen e, float x, float w)
     if (!Has(szGrid))
     {
         // a mod's tab without a plain grid (gems, runes): its whole panel, larger
-        const float k = std::min((lw - U(20)) / 320, (r.h - U(20)) / 432);
-        AddLens({ left.x + (lw - 320 * k) / 2, left.y + (r.h - 432 * k) / 2, 320 * k, 432 * k }, px, bStash ? float(Int("stash.top")) : py + 0x20, 320, 432, false, "panel");
+        // the framed stash's compendium (0664) is 526 high, its tabs with it, and has side tabs 80 wide
+        const bool bSide = bStash && Int("stash.side");
+        const float pw = bSide ? 400.f : 320.f, ph = bSide ? 526.f : 432.f, k = std::min((lw - U(20)) / pw, (r.h - U(20)) / ph);
+        AddLens({ left.x + (lw - pw * k) / 2, left.y + (r.h - ph * k) / 2, pw * k, ph * k }, px - (Int("stash.side") == 2 ? 0 : pw - 320), bStash ? float(Int("stash.top")) : py + 0x20, pw, ph, false, "panel");
     }
     else
     {
         float fTop = U(12), fBottom = U(12);
         const float ks = (lw - U(24)) / 320;
+        if (bStash && Int("stash.side"))   // the side tabs (0664), in a row
+        {
+            for (int i = 0; i < 3; ++i)
+                AddLens({ left.x + U(12) + i * 107 * ks, left.y + fTop, 80 * ks, 24 * ks }, px + (Int("stash.side") == 2 ? 320 : -80), float(Int("stash.top") + 24 + 32 + i * 24), 80, 24, false, "panel");
+            fTop += 24 * ks + U(12);
+        }
         if (bStash && Int("stash.pages"))
         {
             const int nTabs = Int("stash.tabs"), nTab = Int("stash.tab");
-            AddLens({ left.x + U(12), left.y + U(12), 320 * ks, nTabs * ks }, px, float(Int("stash.top")), 320, float(nTabs), false, "panel");
+            AddLens({ left.x + U(12), left.y + fTop, 320 * ks, nTabs * ks }, px, float(Int("stash.top")), 320, float(nTabs), false, "panel");
             fTop += nTabs * ks + U(12);
             if (nTab >= 1 && nTab <= Int("stash.pages"))
             {

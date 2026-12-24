@@ -1,0 +1,13 @@
+--- a/Source/D2Client/UNIT/Item.cpp
++++ b/Source/D2Client/UNIT/Item.cpp
+@@ -1822,6 +1822,10 @@
+         }
+         else
+         {
++            // Iblis Engine (0663): an item moved from slot to slot, never on the cursor: out of its old cells while it
++            // still has their place, or they keep showing it
++            if (pItem->dwAnimMode == 0 && INVENTORY_RemoveItemFromInventory(pPlayer->pInventory, pItem))
++                INV_ResetHover();
+             ITEM_PlaceItem(pItem, tItemSave.nX, tItemSave.nY, tItemSave.bMode, 0, tItemSave.nStorePage);
+             ITEMS_SetItemFlag(pItem, -1, 0);
+             ITEMS_SetItemFlag(pItem, tItemSave.dwFlags, 1);

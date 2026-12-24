@@ -1,0 +1,3 @@
+code	maxstack
+tbk	100
+ibk	100

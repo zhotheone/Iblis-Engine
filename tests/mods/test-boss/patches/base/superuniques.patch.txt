@@ -1,0 +1,2 @@
+Superunique	*copy	Name	Class	hcIdx	TC	TC(N)	TC(H)	IblisArea
+Test Warden	Pindleskin	Flamespike the Crawler	zombie1	66	Andariel	Mephisto (N)	Baal (H)	Test Zone

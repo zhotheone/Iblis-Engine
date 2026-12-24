@@ -1,0 +1,40 @@
+{
+  "id": "better-diablo",
+  "name": "BetterDiablo",
+  "version": "1.2.0",
+  "engine": ">=0.1 <0.2",
+  "kind": "gameplay",
+  "author": "Iblis Engine",
+  "description": "A stash of ten 10x15 tabs, one personal and nine shared by all your characters, with a compendium of every unique and set item beside it, a 4x4 Horadric Cube, tomes that hold 100 scrolls and show how many are left, and Ctrl and Shift clicks that move, identify and drop items. An item's popup lists the clicks that work on it.",
+  "sharedStashPages": 9,
+  "stashPageTabs": true,
+  "stashCompendium": {
+    "types": [
+      ["Helms", ["helm"]],
+      ["Body Armor", ["tors"]],
+      ["Shields", ["shld"]],
+      ["Gloves", ["glov"]],
+      ["Boots", ["boot"]],
+      ["Belts", ["belt"]],
+      ["Axes", ["axe"]],
+      ["Swords", ["swor"]],
+      ["Daggers and Claws", ["knif", "h2h"]],
+      ["Maces and Hammers", ["mace", "hamm", "club"]],
+      ["Polearms, Spears and Javelins", ["pole", "spea"]],
+      ["Bows and Crossbows", ["bow", "xbow"]],
+      ["Staves, Wands, Scepters and Orbs", ["staf", "wand", "scep", "orb"]],
+      ["Rings and Amulets", ["ring", "amul"]],
+      ["Charms and Jewels", ["char", "jewl"]]
+    ]
+  },
+  "itemCounts": ["tbk", "ibk"],
+  "itemHotkeys": [
+    ["ctrl+shift+right", "cubeStack"],
+    ["ctrl+shift+left", "cubeOne"],
+    ["ctrl+right", "drop"],
+    ["shift+right", "transfer"],
+    ["shift+left", "identify"],
+    ["shift+left", "transferStack"],
+    ["ctrl+left", "transferOne"]
+  ]
+}

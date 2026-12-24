@@ -1,0 +1,2 @@
+Id	TreasureClass1	*add:Exp
+fallen1	Fallen Cache	5

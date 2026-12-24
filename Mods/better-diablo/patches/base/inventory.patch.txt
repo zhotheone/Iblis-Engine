@@ -1,0 +1,5 @@
+class	gridX	gridY	gridLeft	gridRight
+Transmogrify Box Page 1	4	4	103	219
+Transmogrify Box2	4	4	183	299
+Big Bank Page 1	10	15		
+Big Bank Page2	10	15		
