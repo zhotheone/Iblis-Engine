@@ -390,6 +390,7 @@ struct Mod
     std::string sMapEndless, sMapEndlessTreasure;   // its "endless": the "item" that goes on a depth at each boss, its boss's
     int aMapPerDepth[4] = {};           // "treasureClass" from depth 1, and what a depth adds: "life", "damage", "resist", "drop"
     bool bShowLevelInfo = false;
+    bool bMonsterCounter = false;       // "monsterCounter": top-right location monster counter default when mod is active
     bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
@@ -1387,6 +1388,7 @@ void ReadManifest(Mod& tMod)
         { "charmInventory", &tMod.bCharmInventory },
         { "mercenaryGear", &tMod.bMercenaryGear },
         { "damageNumbers", &tMod.bDamageNumbers },
+        { "monsterCounter", &tMod.bMonsterCounter },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -6493,13 +6495,14 @@ enum GameplayOptionId
     kOptLevelInfo = 5,
     kOptLanguage = 6,   // 0 = Auto, 1 = English
     kOptPlayers = 7,    // 0 = off, else the /players setting each game starts with
-    kOptCount = 8
+    kOptMonsterCounter = 8,
+    kOptCount = 9
 };
 
 struct GameplaySettings
 {
     bool bLoaded = false;
-    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 GameplaySettings& GetGameplaySettings()
@@ -6551,6 +6554,11 @@ GameplaySettings& GetGameplaySettings()
         if (pPlayers->eType == Json::Number && pPlayers->fValue >= 0 && pPlayers->fValue <= 8)
             sSettings.aVal[kOptPlayers] = (int)pPlayers->fValue;
     }
+    if (const Json* pMonCounter = tJson.Get("monsterCounter"))
+    {
+        if (pMonCounter->eType == Json::Bool)
+            sSettings.aVal[kOptMonsterCounter] = pMonCounter->bValue ? 1 : 0;
+    }
     return sSettings;
 }
 
@@ -6575,7 +6583,10 @@ void SaveGameplaySettings()
     const int nLang = IBLIS_GameplayOptionValue(kOptLanguage);
     sOut += "  \"language\": \"";
     sOut += kLangNames[(nLang >= 0 && nLang < 2) ? nLang : 0];
-    sOut += "\",\n  \"players\": " + std::to_string(IBLIS_GameplayOptionValue(kOptPlayers)) + "\n}\n";
+    sOut += "\",\n  \"players\": " + std::to_string(IBLIS_GameplayOptionValue(kOptPlayers));
+    sOut += ",\n  \"monsterCounter\": ";
+    sOut += (IBLIS_GameplayOptionValue(kOptMonsterCounter) ? "true" : "false");
+    sOut += "\n}\n";
 
     const std::string sPath = ExeFolder() + "IblisSettings.json";
     HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
@@ -6599,6 +6610,7 @@ bool ModDefaultForOption(int nOption)
         case kOptAutosave: if (pMod->bAutosave) return true; break;
         case kOptOfflineContent: if (pMod->bOfflineContent) return true; break;
         case kOptLevelInfo: if (pMod->bShowLevelInfo) return true; break;
+        case kOptMonsterCounter: if (pMod->bMonsterCounter) return true; break;
         default: break;
         }
     }
@@ -6623,6 +6635,12 @@ extern "C" int IBLIS_GameplayOptionValue(int nOption)
         return tS.aVal[nOption];
     if (nOption == kOptPlayers)
         return std::min(std::max(SwitchValue("players", 0), 0), 8);
+    if (nOption == kOptMonsterCounter)
+    {
+        if (HasFlag("monstercounter"))
+            return 1;
+        return ModDefaultForOption(kOptMonsterCounter) ? 1 : 0;
+    }
     static const char* const kFlags[6] = {
         "quickcast", "autogold", "showitemstoggle", "autosave", "offlinecontent", "levelinfo"
     };
@@ -6675,6 +6693,11 @@ extern "C" int IBLIS_ForceEnglish()
 extern "C" int IBLIS_ShowItemsToggle()
 {
     return IBLIS_GameplayOptionValue(kOptShowItemsToggle);
+}
+
+extern "C" int IBLIS_MonsterCounterEnabled()
+{
+    return IBLIS_GameplayOptionValue(kOptMonsterCounter);
 }
 
 // D2R's text columns the engine keeps beside a table, by record, as kIntColumns (engine/patches/0225): monpet.txt's

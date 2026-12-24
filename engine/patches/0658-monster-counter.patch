@@ -1,0 +1,360 @@
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2026-12-24 06:55:41.493358485 +0000
++++ b/Source/D2Client/GAME/Game.cpp	2026-12-24 06:55:17.993370301 +0000
+@@ -3384,6 +3384,7 @@
+ extern "C" void IBLIS_SetMercGear(int bOn);   // D2Common ITEMS/Items.cpp
+ extern "C" int IBLIS_ModDamageNumbers();   // engine/platform/Mods.cpp (0655)
+ extern "C" void IBLIS_SetDamageNumbers(int bOn);   // UI/showitems.cpp
++extern "C" void IBLIS_ResetMonsterCounter();   // UI/automap.cpp (0658)
+ 
+ // 0x0044D5F0
+ void __fastcall GAME_ApplyConfigGame(D2ConfigStrc* pConfig)
+@@ -3395,6 +3396,7 @@
+     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0648)
+     IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0653)
+     IBLIS_SetDamageNumbers((gnGameType == 0 || gnGameType == 1) && IBLIS_ModDamageNumbers());   // Iblis Engine (0655)
++    IBLIS_ResetMonsterCounter();   // Iblis Engine (0658)
+     gwJoinId = pConfig->wJoinID;
+     gnServerHash = pConfig->dwGameHash;
+ }
+diff -ruN a/Source/D2Client/UI/automap.cpp b/Source/D2Client/UI/automap.cpp
+--- a/Source/D2Client/UI/automap.cpp	2026-12-24 06:55:41.442454003 +0000
++++ b/Source/D2Client/UI/automap.cpp	2026-12-24 06:55:17.645370484 +0000
+@@ -3450,9 +3450,29 @@
+ 
+ extern "C" int IBLIS_LevelInfoModCount();
+ extern "C" int IBLIS_GameplayOptionValue(int nOption);
++extern "C" int IBLIS_MonsterCounterEnabled();
+ extern int gnVirtualPlayerCount; // 0x00883D70
+ int __stdcall DATATBLS_GetMonsterLevelInArea(int nLevelId, unsigned char nDifficulty, int bExpansion);
+ 
++static int gnIblisMonLevel;
++static int gnIblisMonCount = -1;
++static int gbIblisMonMore;
++
++extern "C" void IBLIS_SetMonsterCounter(unsigned int nParam)
++{
++    const int nRaw = (int)(nParam & 0xFFFF);
++    gnIblisMonLevel = (int)((nParam >> 16) & 0x7FFF);
++    gbIblisMonMore = (int)((nParam >> 31) & 1);
++    gnIblisMonCount = nRaw == 0xFFFF ? -1 : nRaw;
++}
++
++extern "C" void IBLIS_ResetMonsterCounter()
++{
++    gnIblisMonLevel = 0;
++    gnIblisMonCount = -1;
++    gbIblisMonMore = 0;
++}
++
+ static void AUTOMAP_DrawInfoNumber(const char* format, int value)
+ {
+     char line[64];
+@@ -3489,6 +3509,14 @@
+     const int type = GAME_GetConnectionType();
+     if ((mods >= 0 || IBLIS_GameplayOptionValue(7)) && (!type || type == 1 || type == 6 || type == 8))
+         AUTOMAP_DrawInfoNumber("Players: %d", gnVirtualPlayerCount > 1 ? gnVirtualPlayerCount : 1);
++
++    if (IBLIS_MonsterCounterEnabled())   // Iblis Engine (0658)
++    {
++        D2ActiveRoomStrc* room = CUNIT_GetPlayerRoom();
++        const int nLevel = room ? DUNGEON_GetLevelIdFromRoom(room) : 0;
++        if (room && !DUNGEON_IsRoomInTown(room) && nLevel == gnIblisMonLevel && gnIblisMonCount >= 0)
++            AUTOMAP_DrawInfoNumber(gbIblisMonMore ? "Monsters: %d+" : "Monsters: %d", gnIblisMonCount);
++    }
+ }
+ 
+ // 0x0045A120
+diff -ruN a/Source/D2Client/UI/text.cpp b/Source/D2Client/UI/text.cpp
+--- a/Source/D2Client/UI/text.cpp	2026-12-24 06:55:41.449197902 +0000
++++ b/Source/D2Client/UI/text.cpp	2026-12-24 06:55:17.813370395 +0000
+@@ -2270,6 +2270,7 @@
+ 
+ extern "C" const char* IBLIS_ChrUniqueKey(int i);
+ extern "C" void IBLIS_BestiaryRecord(unsigned int nParam);
++extern "C" void IBLIS_SetMonsterCounter(unsigned int nParam);
+ static void IBLIS_TextChronicleRecorded(unsigned int dwParam, Unicode* wszBuffer)
+ {
+     const int nType = (int)(dwParam >> 30);
+@@ -2423,6 +2424,11 @@
+         IBLIS_StartEnding((int)(pPacket->dwParam & 0xFFFF), (int)(pPacket->dwParam >> 16), pBytes[0] | (pBytes[1] << 8), pBytes[2] | (pBytes[3] << 8));
+         return;
+     }
++    if (pPacket->nType == 120)
++    {
++        IBLIS_SetMonsterCounter(pPacket->dwParam);   // Iblis Engine (0658): location monster counter
++        return;
++    }
+     if (pPacket->nType == 119)
+     {
+         IBLIS_NpcTradeOpen((int)pPacket->dwParam, pPacket->nParam);   // Iblis Engine: a mod's trader (0290)
+diff -ruN a/Source/D2Client/Unknown_0047CC90.cpp b/Source/D2Client/Unknown_0047CC90.cpp
+--- a/Source/D2Client/Unknown_0047CC90.cpp	2026-12-24 06:55:41.513499375 +0000
++++ b/Source/D2Client/Unknown_0047CC90.cpp	2026-12-24 06:55:17.181370728 +0000
+@@ -1271,12 +1271,12 @@
+ extern "C" int IBLIS_GameplayOptionValue(int nOption);
+ extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue);
+ 
+-static D2OptionHeaderStrc gtGameplayOptionHeader = { 10, 40, 32, 46, 36 };
++static D2OptionHeaderStrc gtGameplayOptionHeader = { 11, 36, 32, 46, 36 };
+ void __fastcall sub_0047F460_ShowPage1Twin(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*);
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ 
+-static D2OptionEntryStrc gaGameplayOptionEntries[10] = {
++static D2OptionEntryStrc gaGameplayOptionEntries[11] = {
+     { -1, 0, 0, "" },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+@@ -1286,6 +1286,7 @@
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Auto", "English" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "", "" } },   // Players: Off, 1 to 8, stepped in IBLIS_GameplayChanged
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
+ };
+ 
+@@ -1307,8 +1308,12 @@
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg)
+ {
+     UI_SetUIVar(9, 0, 0);
+-    for (int i = 0; i < 7; ++i)
++    for (int i = 0; i < 9; ++i)
++    {
++        if (i == 7)
++            continue;
+         gaGameplayOptionEntries[1 + i].nValue = IBLIS_GameplayOptionValue(i);
++    }
+     gpOptionHeader = &gtGameplayOptionHeader;
+     gpOptionEntries = gaGameplayOptionEntries;
+     gnOptionSelected = gpOptionHeader->nCount - 1;
+@@ -1331,10 +1336,11 @@
+ {
+     static const char* const labels[] = {
+         "Quick Cast", "Auto-Gold", "Show Items Toggle", "Autosave",
+-        "Offline Content", "Level Info", "Language (Restart)", "Players"
++        "Offline Content", "Level Info", "Language (Restart)", "Players",
++        "Monster Counter"
+     };
+     const int option = (int)(entry - &gaGameplayOptionEntries[1]);
+-    const char* label = (option >= 0 && option < 8) ? labels[option] : "";
++    const char* label = (option >= 0 && option < 9) ? labels[option] : "";
+     char players[4] = "Off";
+     if (option == 7 && IBLIS_GameplayOptionValue(option))
+         sprintf(players, "%d", IBLIS_GameplayOptionValue(option));
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-24 06:55:41.461358497 +0000
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-24 06:55:25.169366533 +0000
+@@ -2650,6 +2650,10 @@
+ 
+ extern "C" int IBLIS_AutosaveEnabled();
+ extern "C" int IBLIS_GameplayOptionValue(int nOption);
++extern "C" int IBLIS_MonsterCounterEnabled();
++extern "C" void IBLIS_MonsterCounterResetGame(D2GameStrc* pGame);
++extern "C" void IBLIS_MonsterCounterClearClient(D2GameStrc* pGame, int nClientId);
++extern "C" void IBLIS_UpdatePlayerMonsterCounter(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nClientId);
+ void __fastcall PLAYER_SetVirtualPlayerCount(int nPlayers); // 0x00535780
+ 
+ // 0x0052D440
+@@ -2692,6 +2696,7 @@
+                 GAME_LogMessage(6, "[JOIN 6] %d clientid, sUpdateClients: SCMD_STARTACT - Player(%s)", pClient->dwClientId, pClient->szName);
+                 D2GAME_PACKETS_SendHeaderOnlyPacket(pClient, 4);
+                 CLIENTS_SetClientState(pClient, 4);
++                IBLIS_MonsterCounterClearClient(pGame, pClient->dwClientId);   // Iblis Engine (0658)
+ 
+                 D2UnitStrc* pPlayer = CLIENTS_GetPlayerFromClient(pClient, 0);
+                 if (pPlayer)
+@@ -2735,6 +2740,15 @@
+         case 4:
+         {
+             CLIENTS_SynchronizePlayer(pGame, pClient);
++            if (IBLIS_MonsterCounterEnabled())   // Iblis Engine (0658)
++            {
++                if (D2UnitStrc* pPlayer = CLIENTS_GetPlayerFromClient(pClient, 1))
++                    IBLIS_UpdatePlayerMonsterCounter(pGame, pPlayer, pClient->dwClientId);
++            }
++            else
++            {
++                IBLIS_MonsterCounterResetGame(0);
++            }
+             break;
+         }
+         case 5:
+@@ -4330,6 +4344,7 @@
+     memset(pGame->unused0x1DCC, 0, sizeof(pGame->unused0x1DCC));   // Iblis Engine: Diablo's clone (UNIT/SUNITNPC.CPP)
+     pGame->pad0x6F = 0;   // Iblis Engine: the acts Worldstone Shards terrorized (SKILLS/SkillItem.cpp)
+     IBLIS_MapResetGame();   // Iblis Engine: maps (MONSTER/MonsterUnique.cpp, 0654)
++    IBLIS_MonsterCounterResetGame(pGame);   // Iblis Engine (0658)
+     IBLIS_StashResetGame(pGame);   // Iblis Engine: D2R's shared stash (PLAYER/PlrSave.cpp, 0113)
+ 
+     pGame->nDifficulty = (nFlags >> 12) & 7;
+diff -ruN a/Source/D2Game/UNIT/SUnitInactive.cpp b/Source/D2Game/UNIT/SUnitInactive.cpp
+--- a/Source/D2Game/UNIT/SUnitInactive.cpp	2026-12-24 06:55:41.155565963 +0000
++++ b/Source/D2Game/UNIT/SUnitInactive.cpp	2026-12-24 06:55:17.337370646 +0000
+@@ -1621,3 +1621,166 @@
+     }
+     return pItem->dwUnitId;
+ }
++
++// Iblis Engine (0658): per-location remaining hostile monster count sent over event packet 0x5A subtype 120.
++extern "C" int IBLIS_MonsterCounterEnabled();
++extern "C" void IBLIS_SendStashEvent(D2UnitStrc* pPlayer, int nType, unsigned int nParam);
++
++static int IBLIS_IsCountableMonsterClass(int nClassId)
++{
++    D2MonStatsTxt* pStats = DATATBLS_GetMonStatsTxtRecordInl(nClassId);
++    if (!pStats)
++        return 0;
++    if (!(pStats->nMonStatsFlags[1] & 0x80))   // bit 15: killable
++        return 0;
++    if (pStats->nMonStatsFlags[1] & 0x01)      // bit 8: npc
++        return 0;
++    if (pStats->nMonStatsFlags[2] & 0x04)      // bit 18: neverCount
++        return 0;
++    return 1;
++}
++
++static int IBLIS_CountLevelMonsters(D2GameStrc* pGame, D2ActiveRoomStrc* pPlayerRoom, int* pbHasUnpopulated)
++{
++    *pbHasUnpopulated = 0;
++    if (!pGame || !pPlayerRoom || !pPlayerRoom->pDrlgRoom || !pPlayerRoom->pDrlgRoom->ptDrlgLevel || DUNGEON_IsRoomInTown(pPlayerRoom))
++        return -1;
++    D2DrlgLevelStrc* pLevel = pPlayerRoom->pDrlgRoom->ptDrlgLevel;
++    const int nLevelId = pLevel->eLevelId;
++    const int nAct = DRLG_GetActNoFromLevelId(nLevelId);
++    if (nAct < 0 || nAct >= 5)
++        return -1;
++    const int bChaosCleared = (nLevelId == LEVEL_CHAOSSANCTUM && ACT4Q2_IsChaosSanctumCleared(pGame));
++    int nCount = 0;
++    int bHasUnpopulated = 0;
++    for (D2DrlgRoomStrc* pDrlgRoom = pLevel->ptRoomFirst; pDrlgRoom; pDrlgRoom = pDrlgRoom->pDrlgRoomNext)
++    {
++        D2ActiveRoomStrc* pActive = pDrlgRoom->pRoom;
++        const int bPopulated = (pDrlgRoom->dwOtherFlags & 1) || (pActive && (pActive->dwFlags & 1));
++        if (!(pDrlgRoom->dwFlags & 0x800000) && !bPopulated && !bChaosCleared)
++            bHasUnpopulated = 1;
++        if (pActive && DUNGEON_AreRoomUnitsActive(pActive))
++        {
++            for (D2UnitStrc* pUnit = pActive->pUnitFirst; pUnit; pUnit = pUnit->ptRoomNext)
++            {
++                if (pUnit->dwUnitType == UNIT_MONSTER && !SUNIT_IsDead(pUnit) && !MONSTER_CheckSummonerFlag(pUnit, 2)
++                    && STATLIST_GetUnitAlignment(pUnit) == 0 && IBLIS_IsCountableMonsterClass(pUnit->dwClassId))
++                {
++                    ++nCount;
++                }
++            }
++        }
++        else if (pDrlgRoom->dwOtherFlags & 1)
++        {
++            int nSubX = pDrlgRoom->pDrlgCoord.nPosX;
++            int nSubY = pDrlgRoom->pDrlgCoord.nPosY;
++            SKILLS_GameTileToSubtileCoords(&nSubX, &nSubY);
++            D2InactiveUnitListStrc* pList = SUNITINACTIVE_GetListNodeFromActAndCoordinates(pGame, nAct, nSubX, nSubY, 0);
++            if (pList)
++            {
++                for (D2InactiveMonsterNodeStrc* pNode = pList->pInactiveMonsters; pNode; pNode = pNode->pNext)
++                {
++                    if ((pNode->nTypeFlags & 4) || (pNode->nTypeFlags & 0x40) || !(pNode->nTypeFlags & 0x200))
++                        continue;
++                    if (bChaosCleared && pNode->nClassId != 243)
++                        continue;
++                    if (!IBLIS_IsCountableMonsterClass(pNode->nClassId))
++                        continue;
++                    ++nCount;
++                }
++            }
++        }
++    }
++    if (nCount > 0xFFFE)
++        nCount = 0xFFFE;
++    *pbHasUnpopulated = bHasUnpopulated;
++    return nCount;
++}
++
++struct IblisMonCountCache
++{
++    D2GameStrc* pGame;
++    int nClientId;
++    unsigned int nParam;
++    int bValid;
++};
++static IblisMonCountCache gaIblisMonCountCache[16];
++static int gbIblisMonCountAny;
++
++extern "C" void IBLIS_MonsterCounterResetGame(D2GameStrc* pGame)
++{
++    if (!gbIblisMonCountAny)
++        return;
++    int bAny = 0;
++    for (int i = 0; i < 16; ++i)
++    {
++        if (!pGame || gaIblisMonCountCache[i].pGame == pGame)
++        {
++            gaIblisMonCountCache[i].pGame = 0;
++            gaIblisMonCountCache[i].nClientId = 0;
++            gaIblisMonCountCache[i].nParam = 0;
++            gaIblisMonCountCache[i].bValid = 0;
++        }
++        else if (gaIblisMonCountCache[i].bValid)
++        {
++            bAny = 1;
++        }
++    }
++    gbIblisMonCountAny = bAny;
++}
++
++extern "C" void IBLIS_MonsterCounterClearClient(D2GameStrc* pGame, int nClientId)
++{
++    if (!gbIblisMonCountAny)
++        return;
++    int bAny = 0;
++    for (int i = 0; i < 16; ++i)
++    {
++        if (gaIblisMonCountCache[i].bValid && gaIblisMonCountCache[i].pGame == pGame && gaIblisMonCountCache[i].nClientId == nClientId)
++        {
++            gaIblisMonCountCache[i].pGame = 0;
++            gaIblisMonCountCache[i].nClientId = 0;
++            gaIblisMonCountCache[i].nParam = 0;
++            gaIblisMonCountCache[i].bValid = 0;
++        }
++        else if (gaIblisMonCountCache[i].bValid)
++        {
++            bAny = 1;
++        }
++    }
++    gbIblisMonCountAny = bAny;
++}
++
++extern "C" void IBLIS_UpdatePlayerMonsterCounter(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nClientId)
++{
++    D2ActiveRoomStrc* pRoom = pPlayer ? UNITS_GetRoom(pPlayer) : 0;
++    if (!pRoom)
++        return;
++    const int nLevelId = DUNGEON_GetLevelIdFromRoom(pRoom);
++    int bHasUnpopulated = 0;
++    const int nCount = IBLIS_CountLevelMonsters(pGame, pRoom, &bHasUnpopulated);
++    const unsigned int nParam = ((unsigned int)(bHasUnpopulated ? 1 : 0) << 31)
++        | (((unsigned int)nLevelId & 0x7FFF) << 16)
++        | (nCount < 0 ? 0xFFFFu : ((unsigned int)nCount & 0xFFFFu));
++    IblisMonCountCache* pSlot = 0;
++    for (int i = 0; i < 16; ++i)
++    {
++        if (gaIblisMonCountCache[i].bValid && gaIblisMonCountCache[i].pGame == pGame && gaIblisMonCountCache[i].nClientId == nClientId)
++        {
++            pSlot = &gaIblisMonCountCache[i];
++            break;
++        }
++        if (!pSlot && !gaIblisMonCountCache[i].bValid)
++            pSlot = &gaIblisMonCountCache[i];
++    }
++    if (!pSlot)
++        pSlot = &gaIblisMonCountCache[0];
++    if (pSlot->bValid && pSlot->pGame == pGame && pSlot->nClientId == nClientId && pSlot->nParam == nParam)
++        return;
++    pSlot->pGame = pGame;
++    pSlot->nClientId = nClientId;
++    pSlot->nParam = nParam;
++    pSlot->bValid = 1;
++    gbIblisMonCountAny = 1;
++    IBLIS_SendStashEvent(pPlayer, 120, nParam);
++}
