@@ -482,7 +482,7 @@ HWND CreateWindowExA(DWORD nExStyle, LPCSTR szClass, LPCSTR szTitle, DWORD nStyl
         return nullptr;
     }
 #ifndef __ANDROID__
-    if (x >= 0 && y >= 0 && x != (int)0x80000000)
+    if (x != (int)0x80000000 && y != (int)0x80000000)
         SDL_SetWindowPosition(p->pSdl, x, y);
     SDL_StartTextInput(p->pSdl);
 #endif

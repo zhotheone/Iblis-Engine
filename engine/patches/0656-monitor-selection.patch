@@ -1,0 +1,302 @@
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1190,11 +1190,11 @@
+ static void __fastcall IBLIS_VideoChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*)
+ {
+     const int option = (int)(entry - gpVideoRows);
+-    if (option == IBLIS_LOOK)
++    if (option == IBLIS_LOOK || option == IBLIS_MONITOR)
+     {
+         // more than the four values an entry holds: nValue only toggles, as the resolution list's does
+-        const int nLooks = IBLIS_LookCount();
+-        IBLIS_ChangeVideoValue(option, (IBLIS_VideoValue(option) + gnIblisOptionStep + nLooks) % nLooks);
++        const int count = option == IBLIS_LOOK ? IBLIS_LookCount() : IBLIS_MonitorCount();
++        IBLIS_ChangeVideoValue(option, (IBLIS_VideoValue(option) + gnIblisOptionStep + count) % count);
+         return;
+     }
+     IBLIS_ChangeVideoValue(option, entry->nValue);
+@@ -1218,7 +1218,8 @@
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Classic", "Layered", "Native" } },
+         { 1, 0, 0, "", IBLIS_HeightEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "600", "720", "900", "1080" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } },
+-        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } }   // its look's name (IBLIS_DrawVideoRow)
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } }
+     };
+     if (header->nCount == 7)   // Classic has no Resolution cel
+     {
+@@ -1229,30 +1230,31 @@
+         entries[1].szCelName[0] = 0;
+         header->nCount = 8;
+     }
+-    if (header->nCount == 8)
+-    {
+-        entries[7 + IBLIS_VIDEO_COUNT] = entries[7];   // Previous
+-        header->nCount += IBLIS_VIDEO_COUNT;
+-        header->nHeight = 30;   // thirteen rows in 400 pixels at 640x480
+-        header->nArrowOffset = 40;
+-    }
++    const int count = IBLIS_MonitorCount() > 1 ? IBLIS_VIDEO_COUNT : IBLIS_MONITOR;
++    entries[7 + count] = entries[header->nCount - 1];   // Previous
++    header->nCount = 8 + count;
++    header->nHeight = 400 / header->nCount;
++    header->nArrowOffset = 40;
+     gpVideoRows = entries + 7;
+-    for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
++    for (int i = 0; i < count; ++i)
+     {
+         gpVideoRows[i] = rows[i];
+-        gpVideoRows[i].nValue = i == IBLIS_LOOK ? 0 : IBLIS_VideoValue(i);
++        gpVideoRows[i].nValue = (i == IBLIS_LOOK || i == IBLIS_MONITOR) ? 0 : IBLIS_VideoValue(i);
+     }
+ }
+ 
+ static void IBLIS_DrawVideoRow(D2OptionEntryStrc* entry, int y, int enabled)
+ {
+-    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync", "Look" };
++    static const char* const labels[] = { "Display", "HUD", "Classic height", "VSync", "Look", "Monitor" };
+     const int resolution = entry->pfnChanged == ESCMENU_ResolutionChanged;
+     const char* label = resolution ? "Resolution" : labels[entry - gpVideoRows];
+     const int oldFont = D2Win_10127_SetFont(1);
+     for (int side = 0; side < (resolution ? 1 : 2); ++side)
+     {
+-        const char* text = !side ? label : entry - gpVideoRows == IBLIS_LOOK ? IBLIS_LookName(IBLIS_VideoValue(IBLIS_LOOK)) : entry->szValueCels[entry->nValue];
++        const char* text = !side ? label :
++            entry - gpVideoRows == IBLIS_LOOK ? IBLIS_LookName(IBLIS_VideoValue(IBLIS_LOOK)) :
++            entry - gpVideoRows == IBLIS_MONITOR ? IBLIS_MonitorName(IBLIS_VideoValue(IBLIS_MONITOR)) :
++            entry->szValueCels[entry->nValue];
+         Unicode line[40];
+         int i = 0;
+         for (; text[i] && i < 39; ++i)
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -5721,6 +5721,8 @@
+ 
+ static int IBLIS_GxVideoCount(int nOption)
+ {
++    if (nOption == IBLIS_MONITOR)
++        return IBLIS_MonitorCount();
+     return nOption == IBLIS_LOOK ? IBLIS_LookCount() : nOption == IBLIS_DISPLAY ? 3 : 2;
+ }
+ 
+@@ -5745,6 +5747,8 @@
+         szValue = IBLIS_FxText(nRow);
+     else if (nRow == IBLIS_GX_VIDEO + IBLIS_LOOK)
+         szValue = IBLIS_LookName(IBLIS_VideoValue(IBLIS_LOOK));
++    else if (nRow == IBLIS_GX_VIDEO + IBLIS_MONITOR)
++        szValue = IBLIS_MonitorName(IBLIS_VideoValue(IBLIS_MONITOR));
+     else if (nRow == IBLIS_GX_VIDEO + IBLIS_DISPLAY)
+         szValue = aszDisplay[IBLIS_VideoValue(IBLIS_DISPLAY)];
+     else
+@@ -5834,6 +5838,8 @@
+     D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+     IBLIS_GxRow("Display", nX, nY + 23, IBLIS_GX_VIDEO + IBLIS_DISPLAY);
+     IBLIS_GxRow("VSync", nX, nY + 45, IBLIS_GX_VIDEO + IBLIS_VSYNC);
++    if (IBLIS_MonitorCount() > 1)
++        IBLIS_GxRow("Monitor", nX, nY + 67, IBLIS_GX_VIDEO + IBLIS_MONITOR);
+     IBLIS_LfBoxButton("All effects off", nX, nBottom - 14, IBLIS_GX_RESET, 0, 0, 0);
+     D2Win_10127_SetFont(nOldFont);
+ }
+--- a/Source/D2Gfx/SRC/Window.cpp
++++ b/Source/D2Gfx/SRC/Window.cpp
+@@ -694,7 +694,7 @@
+ static int gbIblisHudLayer;
+ static D2_LONG gnIblisWorldWidth, gnIblisWorldHeight;
+ static int IBLIS_HasFlag(const char* szName);
+-static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync", "Iblis Look" };
++static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync", "Iblis Look", "Iblis Monitor" };
+ static const int gHudRows[] = { 600, 720, 900, 1080 };
+ static int gVideoValues[IBLIS_VIDEO_COUNT];
+ static int gbLayerRequested;
+@@ -705,13 +705,16 @@
+     if (!loaded)
+     {
+         loaded = 1;
+-        const unsigned int limits[] = { 3, 3, 4, 2, (unsigned int)IBLIS_LookCount() };
++        const unsigned int limits[] = { 3, 3, 4, 2, (unsigned int)IBLIS_LookCount(), (unsigned int)IBLIS_MonitorCount() };
+         for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
+         {
+             D2_ULONG value = 0;
+             if (SRegLoadValue("Diablo II", gVideoKeys[i], 0, &value) && value < limits[i])
+                 gVideoValues[i] = value;
+         }
++        const int monitor = IBLIS_StartupMonitor();
++        if (monitor > 0)
++            gVideoValues[IBLIS_MONITOR] = (unsigned int)monitor <= limits[IBLIS_MONITOR] ? monitor - 1 : 0;
+         if (IBLIS_HasFlag("borderless"))
+             gVideoValues[IBLIS_DISPLAY] = 2;
+         else if (IBLIS_SDL_WindowedRequested() && !gVideoValues[IBLIS_DISPLAY])
+@@ -726,6 +729,8 @@
+             gVideoValues[IBLIS_VSYNC] = 1;
+         IBLIS_LookSet(gVideoValues[IBLIS_LOOK]);
+     }
++    if (option == IBLIS_MONITOR && gVideoValues[option] >= IBLIS_MonitorCount())
++        gVideoValues[option] = 0;
+     return gVideoValues[option];
+ }
+ 
+@@ -810,6 +815,17 @@
+     return gnIblisDrawShiftY;
+ }
+ 
++static int IBLIS_DesktopSize(D2_LONG* width, D2_LONG* height)
++{
++    const int monitor = IBLIS_SDL_Requested() ? IBLIS_VideoValue(IBLIS_MONITOR) : 0;
++    int x, y, w = 0, h = 0;
++    if (!monitor || !IBLIS_MonitorRect(monitor, 0, &x, &y, &w, &h))
++        return IBLIS_SDL_GetDesktopSize(width, height);
++    *width = w;
++    *height = h;
++    return 1;
++}
++
+ int __stdcall IBLIS_GetHighResolution(D2_LONG* pWidth, D2_LONG* pHeight)
+ {
+     if (gnIblisResWidth < 0)
+@@ -904,7 +920,7 @@
+             gnIblisGlideScreenHeight = nDesktopHeight;
+         }
+         if (!gnIblisResWidth && !bMenuChose800 && (IBLIS_Borderless() || (!gVideoValues[IBLIS_DISPLAY] && !IBLIS_SDL_WindowedRequested())) &&
+-            ((bGlide && nDesktopWidth) || (IBLIS_SDL_Requested() && IBLIS_SDL_GetDesktopSize(&nDesktopWidth, &nDesktopHeight))) &&
++            ((bGlide && nDesktopWidth) || (IBLIS_SDL_Requested() && IBLIS_DesktopSize(&nDesktopWidth, &nDesktopHeight))) &&
+             nDesktopWidth >= 800 && nDesktopHeight >= 600 && (nDesktopWidth > 800 || nDesktopHeight > 600) &&
+             nDesktopWidth <= 7680 && nDesktopHeight <= 4320)
+         {
+@@ -1053,7 +1069,7 @@
+         { 3440, 1440 }, { 3840, 2160 },
+     };
+     D2_LONG nDesktopWidth = 0, nDesktopHeight = 0;
+-    if (!IBLIS_SDL_GetDesktopSize(&nDesktopWidth, &nDesktopHeight))
++    if (!IBLIS_DesktopSize(&nDesktopWidth, &nDesktopHeight))
+     {
+         nDesktopWidth = GetSystemMetrics(0);
+         nDesktopHeight = GetSystemMetrics(1);
+@@ -1197,21 +1213,30 @@
+     }
+ }
+ 
++static int IBLIS_PlaceWindow(int mode, int monitor)
++{
++    D2_LONG width, height;
++    IBLIS_GetWindowSize(gnResolutionMode, &width, &height);
++    if (!IBLIS_SetDisplay(ghWnd, mode == 1, width, height, monitor))
++        return 0;
++    GetWindowRect(ghWnd, &gtWindowRect);
++    tagRECT client = {};
++    GetClientRect(ghWnd, &client);
++    gnCaptionHeight = gtWindowRect.bottom - gtWindowRect.top - client.bottom;
++    return 1;
++}
++
+ void IBLIS_ChangeVideoValue(int option, int value)
+ {
+     if (option == IBLIS_VSYNC && !IBLIS_SetVSync(ghWnd, value))
+         return;
+-    if (option == IBLIS_DISPLAY)
++    if (option == IBLIS_DISPLAY || option == IBLIS_MONITOR)
+     {
+-        D2_LONG width, height;
+-        IBLIS_GetWindowSize(gnResolutionMode, &width, &height);
+-        if (!IBLIS_SetDisplay(ghWnd, value == 1, width, height))
++        const int mode = option == IBLIS_DISPLAY ? value : gVideoValues[IBLIS_DISPLAY];
++        const int monitor = option == IBLIS_MONITOR ? value : IBLIS_VideoValue(IBLIS_MONITOR);
++        if (!IBLIS_PlaceWindow(mode, monitor))
+             return;
+-        gbIsWindowed = value != 0;
+-        GetWindowRect(ghWnd, &gtWindowRect);
+-        tagRECT client = {};
+-        GetClientRect(ghWnd, &client);
+-        gnCaptionHeight = gtWindowRect.bottom - gtWindowRect.top - client.bottom;
++        gbIsWindowed = mode != 0;
+     }
+     gVideoValues[option] = value;
+     if (option == IBLIS_LOOK)
+@@ -1297,6 +1322,9 @@
+         nHeight = GetSystemMetrics(1) > 600 ? GetSystemMetrics(1) : 600;
+     }
+ 
++    if (IBLIS_SDL_Requested() && IBLIS_VideoValue(IBLIS_MONITOR))
++        IBLIS_MonitorRect(gVideoValues[IBLIS_MONITOR], gbIsWindowed && !IBLIS_Borderless(), &nX, &nY, &nWidth, &nHeight);
++
+     if (GetSystemMetrics(0) < 800)
+     {
+         D2DevModeStrc tDevMode;
+@@ -1335,6 +1363,9 @@
+ 
+     WINDOW_LoadGammaSettings();
+     SetWindowPos(ghWnd, (void*)-2, 0, 0, nWidth, nHeight, 2);
++    // Now that SDL wraps the window it can measure the selected monitor's frame at its own DPI.
++    if (bResult && gbIsWindowed && !IBLIS_Borderless() && IBLIS_SDL_Requested() && IBLIS_VideoValue(IBLIS_MONITOR))
++        IBLIS_PlaceWindow(1, gVideoValues[IBLIS_MONITOR]);
+     return bResult;
+ }
+ 
+@@ -1463,7 +1494,7 @@
+             tRect.top = 0;
+             WINDOW_GetResolutionSize(nResolution, &tRect.right, &tRect.bottom);
+             AdjustWindowRectEx(&tRect, IBLIS_WindowStyle(), 0, 0x40000);
+-            if (IBLIS_GetHighResolution(0, 0))
++            if (IBLIS_GetHighResolution(0, 0) || (IBLIS_SDL_Requested() && IBLIS_VideoValue(IBLIS_MONITOR)))
+                 WINDOW_CenterWindow(nResolution);   // Iblis Engine: recentre as the window changes size
+             else
+                 SetWindowPos(ghWnd, (void*)-2, 0, 0, tRect.right - tRect.left, tRect.bottom - tRect.top, 0x16);
+@@ -1489,6 +1520,8 @@
+         GetClientRect(hWnd, &tClientRect);
+         if ((tClientRect.right - tClientRect.left <= 800 && tClientRect.bottom - tClientRect.top <= 600) || IBLIS_GetHighResolution(0, 0))
+         {
++            if (IBLIS_SDL_Requested() && IBLIS_VideoValue(IBLIS_MONITOR) && IBLIS_PlaceWindow(1, gVideoValues[IBLIS_MONITOR]))
++                return 1;
+             tagRECT tWorkArea = { 0 };
+             SystemParametersInfoA(0x30, 0, &tWorkArea, 0);
+             const int nWorkHeight = tWorkArea.bottom - tWorkArea.top;
+--- a/Source/D2Win/Src/D2WinMain.cpp
++++ b/Source/D2Win/Src/D2WinMain.cpp
+@@ -1341,19 +1341,19 @@
+             tRect.bottom -= 9;
+             tRect.left = (nWorkWidth - tRect.right) / 2 + tWorkArea.left;
+             tRect.top = (nWorkHeight - tRect.bottom) / 2 + tWorkArea.top;
+-            if (tRect.top < 0)
++            if (tRect.top < tWorkArea.top)
+             {
+-                tRect.top = 0;
++                tRect.top = tWorkArea.top;
+             }
+-            if (tRect.left < 0)
++            if (tRect.left < tWorkArea.left)
+             {
+-                tRect.left = 0;
++                tRect.left = tWorkArea.left;
+             }
+             gtWindowRect = tPlacement.rcNormalPosition;
+             SetWindowPos(hWnd, (void*)-2, tRect.left, tRect.top, tRect.right, tRect.bottom, 0x14);
+         }
+     }
+-    else if (tRect.bottom < tWorkArea.bottom && tRect.right < tWorkArea.right)
++    else if (tRect.bottom < nWorkHeight && tRect.right < nWorkWidth)
+     {
+         tagRECT tNewRect = { 0 };
+         const int nResolution = D2GFX_GetResolutionMode();
+--- a/Source/Include/IblisPlatform.h
++++ b/Source/Include/IblisPlatform.h
+@@ -6,7 +6,7 @@
+ extern "C" int IBLIS_SDL_WindowedRequested();                               // -w, -window or -windowed
+ extern "C" int IBLIS_SDL_GetDesktopSize(D2_LONG* pWidth, D2_LONG* pHeight);
+ // Engine video preferences (0409).
+-enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_LOOK, IBLIS_VIDEO_COUNT };
++enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_LOOK, IBLIS_MONITOR, IBLIS_VIDEO_COUNT };
+ int IBLIS_VideoValue(int option);
+ int IBLIS_Borderless();
+ int IBLIS_VSyncActive();
+@@ -15,7 +15,11 @@
+ int IBLIS_RefreshScene(int owner, void (__cdecl* drawCursor)());
+ void IBLIS_ApplyVSync(void* window);
+ void IBLIS_ChangeVideoValue(int option, int value);
+-extern "C" int IBLIS_SetDisplay(void* hWnd, int framed, int width, int height);
++extern "C" int IBLIS_StartupMonitor();
++extern "C" int IBLIS_MonitorCount();
++extern "C" const char* IBLIS_MonitorName(int index);
++extern "C" int IBLIS_MonitorRect(int index, int framed, int* x, int* y, int* width, int* height);
++extern "C" int IBLIS_SetDisplay(void* hWnd, int framed, int width, int height, int monitor);
+ extern "C" int IBLIS_SetVSync(void* hWnd, int enabled);
+ extern "C" int IBLIS_LookCount();               // the color profiles (engine/platform/Looks.cpp), 0 being none
+ extern "C" const char* IBLIS_LookName(int nLook);

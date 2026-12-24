@@ -16,7 +16,7 @@ upscalers, FXAA and sharpening do nothing and the screen says so; looks, HD text
 | Sharpen, its limit and radius | D2GL's sharpening: how much, the most a pixel changes by (thousandths), and how far around it looks (tenths of a pixel) |
 | HD text | Draws the game's text from outline fonts at the screen's resolution |
 | HD cursor | Enlarges the cursor, and an item it holds, smoothly |
-| Display, VSync | As in Video Options |
+| Display, VSync, Monitor | As in [Video Options](ENGINE_SETTINGS.md#sdl-video-options). Monitor appears with multiple displays. |
 
 They are applied in this order: upscaler, bloom and vignette, a HUD drawn apart, FXAA, sharpening, HD text, cursor.
 

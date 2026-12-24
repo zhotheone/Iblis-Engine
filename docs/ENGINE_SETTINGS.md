@@ -38,6 +38,15 @@ renderer checks. Perspective still requires a renderer that implements it.
 | Classic height | 600 (default), 720, 900 or 1080 rows | Immediately, Classic HUD only |
 | VSync | Off (default), On | Immediately |
 | Look | Off (default), fourteen color profiles, then your own | Immediately |
+| Monitor | Connected displays, with the primary first | Immediately |
+
+With two or more displays, choose **Monitor** here or under **Ctrl+O → Screen**. Use the arrows
+to move the game. The setting is saved as `Iblis Monitor` and applies to all three display modes.
+Switching monitors keeps the game resolution. Choose **Resolution** to change it for the new screen.
+
+To start on a particular display, add `-monitor 2` to the command line or `IblisEngine.ini`.
+Use `1` for the primary display. The numbers follow SDL's display order and can differ from
+Windows display numbers. An unavailable number falls back to the primary display.
 
 Borderless keeps a frameless window at desktop size from startup through menus and gameplay.
 Resolution changes the game image inside it. The menus scale to fit at 4:3 with side bars on wide
@@ -48,7 +57,7 @@ the world at full resolution under a scaled HUD. Native draws both at the select
 The original 640×480 and 800×600 layouts stay intact.
 
 The new rows save their zero-based choices alongside Resolution as `Iblis Display`, `Iblis HUD`,
-`Iblis HUD Height`, `Iblis VSync` and `Iblis Look`. Startup flags still apply on every launch, including flags
+`Iblis HUD Height`, `Iblis VSync`, `Iblis Look` and `Iblis Monitor`. Startup flags still apply on every launch, including flags
 in `IblisEngine.ini`. Use `-borderless` for a desktop-sized window or `-w` to request a window
 with the saved border preference. Use `-vsync` to start with synchronization on. The HUD flags
 in [ENGINE_HUD_LAYER.md](ENGINE_HUD_LAYER.md) select the startup layout and `-hud HEIGHT`
@@ -56,7 +65,7 @@ can still supply a custom height. Remove startup overrides to use the saved choi
 
 ### The graphics screen
 
-Ctrl+O in a game opens it: the looks below, effects, upscalers, HD text and cursor, Display and VSync. See
+Ctrl+O opens the looks below, effects, upscalers, HD text and cursor, Display, VSync and Monitor. See
 docs/ENGINE_EFFECTS.md.
 
 ### Looks

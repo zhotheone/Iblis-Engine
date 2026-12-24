@@ -19,7 +19,10 @@ extern "C" void IBLIS_SDL_SaveScene(int, const unsigned char*, int, int, const u
 extern "C" int IBLIS_SDL_RestoreScene(int, unsigned char*);
 extern "C" void IBLIS_SDL_PresentScene();
 extern "C" void IBLIS_SDL_Present(const unsigned char*, int, int, const unsigned char*);
-extern "C" int IBLIS_SetDisplay(void*, int, int, int);
+extern "C" int IBLIS_MonitorCount();
+extern "C" const char* IBLIS_MonitorName(int);
+extern "C" int IBLIS_MonitorRect(int, int, int*, int*, int*, int*);
+extern "C" int IBLIS_SetDisplay(void*, int, int, int, int);
 extern "C" int IBLIS_SetVSync(void*, int);
 extern "C" int IBLIS_LookCount();
 extern "C" const char* IBLIS_LookName(int);
@@ -91,6 +94,41 @@ extern "C" SDL_Window* IblisWin_SdlWindow(void* window)
     return static_cast<SDL_Window*>(window);
 }
 
+static void TestMonitors(SDL_Window* window, void* handle)
+{
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    assert(displays && count == IBLIS_MonitorCount() && displays[0] == SDL_GetPrimaryDisplay());
+    // Move a framed window directly between displays, including different DPI scales.
+    for (int i = 0; count > 1 && i < count; ++i)
+    {
+        SDL_Rect work, rect;
+        int top, left, bottom, right;
+        assert(SDL_GetDisplayUsableBounds(displays[i], &work));
+        assert(IBLIS_SetDisplay(handle, 1, work.w, work.h, i));
+        assert(SDL_GetDisplayForWindow(window) == displays[i]);
+        assert(SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right));
+        assert(SDL_GetWindowPosition(window, &rect.x, &rect.y) && SDL_GetWindowSize(window, &rect.w, &rect.h));
+        assert(rect.x - left >= work.x && rect.x + rect.w + right <= work.x + work.w);
+        assert(rect.y - top >= work.y && rect.y + rect.h + bottom <= work.y + work.h);
+    }
+    for (int i = count - 1; i >= 0; --i)
+    {
+        SDL_Rect bounds, rect = {};
+        assert(SDL_GetDisplayBounds(displays[i], &bounds));
+        assert(IBLIS_MonitorRect(i, 0, &rect.x, &rect.y, &rect.w, &rect.h));
+        assert(SDL_RectsEqual(&bounds, &rect));
+        assert(SDL_atoi(IBLIS_MonitorName(i)) == i + 1);
+        assert(IBLIS_SetDisplay(handle, 0, 800, 600, i));
+        assert(SDL_GetDisplayForWindow(window) == displays[i]);
+        assert(SDL_GetWindowPosition(window, &rect.x, &rect.y) && SDL_GetWindowSize(window, &rect.w, &rect.h));
+        assert(SDL_RectsEqual(&bounds, &rect));
+    }
+    assert(!IBLIS_SetDisplay(handle, 0, 800, 600, count));
+    assert(SDL_GetDisplayForWindow(window) == displays[0]);
+    SDL_free(displays);
+}
+
 int main()
 {
     TestHdText();
@@ -105,18 +143,18 @@ int main()
     assert(IBLIS_SetVSync(window, 1));
     assert(SDL_GetRenderVSync(renderer, &interval) && interval == 1);
     SDL_Rect desktop;
-    assert(SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &desktop));
-    assert(IBLIS_SetDisplay(window, 0, 800, 600));
+    assert(SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &desktop));
+    TestMonitors(window, window);
     assert(SDL_SyncWindow(window));
     int width, height;
     assert(SDL_GetWindowSize(window, &width, &height) && width == desktop.w && height == desktop.h);
     if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") != 0)
     {
-        assert(IBLIS_SetDisplay(window, 1, 800, 600));
+        assert(IBLIS_SetDisplay(window, 1, 800, 600, 0));
         assert(SDL_SyncWindow(window));
         assert(!(SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS));
         assert(SDL_GetWindowSize(window, &width, &height) && width == 800 && height == 600);
-        assert(IBLIS_SetDisplay(window, 0, 800, 600));
+        assert(IBLIS_SetDisplay(window, 0, 800, 600, 0));
         assert(SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS);
     }
     assert(SDL_SetWindowSize(window, 1024, 768));

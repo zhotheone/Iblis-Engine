@@ -455,6 +455,11 @@ int SwitchValue(const char* szName, int nDefault)
     return nDefault;
 }
 
+extern "C" int IBLIS_StartupMonitor()
+{
+    return SwitchValue("monitor", 0);
+}
+
 extern "C" const char* IBLIS_PortableFolder();   // Portable.cpp
 
 // The mods of ours that were renamed: a profile, a character's .mods and a shared stash with the old id go on working
