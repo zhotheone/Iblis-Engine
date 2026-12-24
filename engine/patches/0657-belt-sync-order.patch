@@ -1,0 +1,226 @@
+diff -ruN a/Source/D2Client/UNIT/Item.cpp b/Source/D2Client/UNIT/Item.cpp
+--- a/Source/D2Client/UNIT/Item.cpp	2026-12-24 06:28:29.014349178 +0000
++++ b/Source/D2Client/UNIT/Item.cpp	2026-12-24 06:28:12.366065759 +0000
+@@ -3398,17 +3398,20 @@
+             pItem = CUNIT_FindClientUnit(pPacket->nItemId, 4);
+             if (pItem)
+             {
+-                D2_ASSERT(INVENTORY_RemoveItemFromInventory(hInventory, pItem) == pItem, 0xC5E);
+-                D2COMMON_10267_Return(hInventory, CLIENTS_GetUnitX(pItem));
+-                VIEW_SetBeltSlotValue(CLIENTS_GetUnitX(pItem), 0);
+-                if (pUnit->dwUnitType == UNIT_PLAYER)
++                // Iblis Engine (0657): guard against a stale/detached client belt item instead of halting at 0xC5E.
++                if (INVENTORY_RemoveItemFromInventory(hInventory, pItem) == pItem)
+                 {
+-                    INVENTORY_GetLeftHandWeapon(pUnit->pInventory);
+-                }
++                    D2COMMON_10267_Return(hInventory, CLIENTS_GetUnitX(pItem));
++                    VIEW_SetBeltSlotValue(CLIENTS_GetUnitX(pItem), 0);
++                    if (pUnit->dwUnitType == UNIT_PLAYER)
++                    {
++                        INVENTORY_GetLeftHandWeapon(pUnit->pInventory);
++                    }
+ 
+-                if (!ITEMS_CheckItemFlag(pItem, 0x100, 0x96, ".\\UNIT\\Item.cpp"))
+-                {
+-                    STATLIST_ExpireUnitStatlist(pUnit, pItem);
++                    if (!ITEMS_CheckItemFlag(pItem, 0x100, 0x96, ".\\UNIT\\Item.cpp"))
++                    {
++                        STATLIST_ExpireUnitStatlist(pUnit, pItem);
++                    }
+                 }
+ 
+                 CUNIT_RemoveClientSideUnit(pItem->dwUnitId, pItem->dwUnitType);
+diff -ruN a/Source/D2Game/INVENTORY/InvMode.cpp b/Source/D2Game/INVENTORY/InvMode.cpp
+--- a/Source/D2Game/INVENTORY/InvMode.cpp	2026-12-17 19:06:42.128137720 +0000
++++ b/Source/D2Game/INVENTORY/InvMode.cpp	2026-12-24 06:28:12.062065895 +0000
+@@ -238,6 +238,58 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0657): belt slot order helper for deferred belt sync packets.
++static int INVMODE_BeltSlot(D2UnitStrc* pItem)
++{
++    return (pItem && pItem->pStaticPath) ? pItem->pStaticPath->nXPos : 0;
++}
++
++static void INVMODE_InsertBeltItem(D2UnitStrc** apBeltItems, int* pnBeltCount, D2UnitStrc* pItem)
++{
++    const int nSlot = INVMODE_BeltSlot(pItem);
++    int nInsert = *pnBeltCount;
++    while (nInsert > 0 && INVMODE_BeltSlot(apBeltItems[nInsert - 1]) > nSlot)
++    {
++        apBeltItems[nInsert] = apBeltItems[nInsert - 1];
++        --nInsert;
++    }
++    apBeltItems[nInsert] = pItem;
++    ++(*pnBeltCount);
++}
++
++static int INVMODE_IsPrivateSyncItem(D2UnitStrc* pItem)
++{
++    if (!pItem)
++    {
++        return 0;
++    }
++
++    if (UNIT_HasFlagEx(pItem, UNITFLAGEX_ISVENDORITEM)
++        || UNIT_HasFlagEx(pItem, UNITFLAGEX_ITEMINIT)
++        || UNIT_HasFlagEx(pItem, UNITFLAGEX_HASINV))
++    {
++        return 0;
++    }
++
++    if (pItem->dwAnimMode == IMODE_EQUIP
++        || ITEMS_CheckItemFlag(pItem, IFLAG_BROKEN, 183, ".\\INVENTORY\\InvMode.cpp")
++        || ITEMS_CheckItemFlag(pItem, IFLAG_REPAIRED, 197, ".\\INVENTORY\\InvMode.cpp"))
++    {
++        return 0;
++    }
++
++    static const unsigned int adwPublicCmdFlags[] = { 8, 0x10, 0x20, 0x200, 0x4000, 0x8000, 0x10000, 0x200000 };
++    for (int i = 0; i < (int)(sizeof(adwPublicCmdFlags) / sizeof(adwPublicCmdFlags[0])); ++i)
++    {
++        if (ITEMS_CheckItemCMDFlag(pItem, adwPublicCmdFlags[i]))
++        {
++            return 0;
++        }
++    }
++
++    return 1;
++}
++
+ // 0x00597890
+ void __fastcall D2GAME_INVMODE_First(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ClientStrc* pClient, D2InventoryStrc* pInventoryArg)
+ {
+@@ -255,23 +307,39 @@
+         return;
+     }
+ 
++    D2UnitStrc* apBeltItems[16];
++    int nBeltCount = 0;
++
+     do
+     {
+         D2UnitStrc* pItem = SUNIT_GetServerUnit(pGame, UNIT_ITEM, INVENTORY_GetItemGUIDFromNode(pNode));
+         if (pItem)
+         {
+-            INVMODE_SendItemToClient(pUnit, pItem, 0, pClient);
+-
+-            if (UNIT_HasFlagEx(pItem, UNITFLAGEX_HASINV))
++            // Iblis Engine (0657): defer non-vendor, non-container belt items and send them in ascending slot order
++            // so compacting updates vacate lower slots before higher-slot PutInBelt packets arrive.
++            if (pItem->dwAnimMode == IMODE_INBELT
++                && !UNIT_HasFlagEx(pItem, UNITFLAGEX_ISVENDORITEM)
++                && !UNIT_HasFlagEx(pItem, UNITFLAGEX_ITEMINIT)
++                && !UNIT_HasFlagEx(pItem, UNITFLAGEX_HASINV)
++                && nBeltCount < 16)
++            {
++                INVMODE_InsertBeltItem(apBeltItems, &nBeltCount, pItem);
++            }
++            else
+             {
+-                D2_ASSERT(pItem->pInventory, 264);
++                INVMODE_SendItemToClient(pUnit, pItem, 0, pClient);
+ 
+-                for (D2InventoryNodeStrc* i = INVENTORY_GetTradeInventory(pItem->pInventory); i; i = INVENTORY_GetNextNode(i))
++                if (UNIT_HasFlagEx(pItem, UNITFLAGEX_HASINV))
+                 {
+-                    D2UnitStrc* pNestedItem = SUNIT_GetServerUnit(pGame, UNIT_ITEM, INVENTORY_GetItemGUIDFromNode(i));
+-                    if (pNestedItem)
++                    D2_ASSERT(pItem->pInventory, 264);
++
++                    for (D2InventoryNodeStrc* i = INVENTORY_GetTradeInventory(pItem->pInventory); i; i = INVENTORY_GetNextNode(i))
+                     {
+-                        INVMODE_SendItemToClient(pUnit, pItem, pNestedItem, pClient);
++                        D2UnitStrc* pNestedItem = SUNIT_GetServerUnit(pGame, UNIT_ITEM, INVENTORY_GetItemGUIDFromNode(i));
++                        if (pNestedItem)
++                        {
++                            INVMODE_SendItemToClient(pUnit, pItem, pNestedItem, pClient);
++                        }
+                     }
+                 }
+             }
+@@ -281,6 +349,11 @@
+     }
+     while (pNode);
+ 
++    for (int i = 0; i < nBeltCount; ++i)
++    {
++        INVMODE_SendItemToClient(pUnit, apBeltItems[i], 0, pClient);
++    }
++
+     if (MONSTERS_GetHirelingTypeId(pUnit))
+     {
+         D2GAME_ITEMS_UpdateInventoryItems(pGame, pUnit, 0, 1);
+@@ -307,6 +380,49 @@
+     }
+ }
+ 
++// Iblis Engine (0657): flush pending private belt/inventory sync updates for pUnit in ascending belt-slot order
++// before an immediate PutInBelt packet (e.g. Rcv0x63), without disturbing public equip flags needed by other clients.
++extern "C" void IBLIS_FlushPrivateBeltSync(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ClientStrc* pClient)
++{
++    if (!pGame || !pUnit || !pClient || !pUnit->pInventory || pUnit != CLIENTS_GetPlayerFromClient(pClient, 0))
++    {
++        return;
++    }
++
++    D2InventoryNodeStrc* pNode = INVENTORY_GetTradeInventory(pUnit->pInventory);
++    if (!pNode)
++    {
++        return;
++    }
++
++    D2UnitStrc* apBeltItems[16];
++    int nBeltCount = 0;
++    for (; pNode; pNode = INVENTORY_GetNextNode(pNode))
++    {
++        D2UnitStrc* pItem = SUNIT_GetServerUnit(pGame, UNIT_ITEM, INVENTORY_GetItemGUIDFromNode(pNode));
++        if (!INVMODE_IsPrivateSyncItem(pItem))
++        {
++            continue;
++        }
++        if (pItem->dwAnimMode == IMODE_INBELT && nBeltCount < 16)
++        {
++            INVMODE_InsertBeltItem(apBeltItems, &nBeltCount, pItem);
++            continue;
++        }
++        if (INVMODE_SendItemToClient(pUnit, pItem, 0, pClient))
++        {
++            D2GAME_ResetSomeItemFlags(pGame, pItem);
++        }
++    }
++    for (int i = 0; i < nBeltCount; ++i)
++    {
++        if (INVMODE_SendItemToClient(pUnit, apBeltItems[i], 0, pClient))
++        {
++            D2GAME_ResetSomeItemFlags(pGame, apBeltItems[i]);
++        }
++    }
++}
++
+ struct D2ClientStrc;
+ 
+ struct D2UnitStrc;
+diff -ruN a/Source/D2Game/PLAYER/PlrMsg.cpp b/Source/D2Game/PLAYER/PlrMsg.cpp
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-24 06:28:29.109374946 +0000
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-24 06:28:12.206065831 +0000
+@@ -4892,6 +4892,8 @@
+     return 0;
+ }
+ 
++extern "C" void IBLIS_FlushPrivateBeltSync(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ClientStrc* pClient);
++
+ // 0x0054D520
+ int __fastcall D2GAME_PACKETCALLBACK_Rcv0x63_ShiftLeftClickItemToBelt(D2GameStrc* ptGame, D2UnitStrc* pUnit, void* pPacket, int nSize)
+ {
+@@ -4943,6 +4945,8 @@
+             return 2;
+         }
+ 
++        IBLIS_FlushPrivateBeltSync(ptGame, pUnit, UnitGetClient(pUnit, ".\\PLAYER\\PlrMsg.cpp", 0x1834));
++
+         D2UnitStrc* hRemove = INVENTORY_RemoveItemFromInventory(hInventory, hItem);
+         D2_ASSERT(hRemove, 0x182A);
+         D2_ASSERT(hItem == hRemove, 0x182B);
