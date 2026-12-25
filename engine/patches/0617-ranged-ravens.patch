@@ -1,0 +1,32 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 10:41:43.819953806 -0800
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 10:41:43.863713464 -0800
+@@ -8079,6 +8079,18 @@
+         nTargetDistance = DRLG_UnitEdgeDistance(pUnit, pMarked);
+         bCombat = UNITS_IsInMeleeRange(pUnit, pMarked, 0);
+     }
++    // Iblis Engine (0617): one whose monster has a Skill2 fights from afar: it uses that skill, at the level its summoner's gave it,
++    // on what stands within aip6 sub-tiles (20 when it has none) in the clear, in place of the blow
++    int nRangedSkill = pMonStatsTxt->nSkill[1] > 0 ? pMonStatsTxt->nSkill[1] : 0;
++    if (nRangedSkill && !SKILLS_GetSkillById(pUnit, nRangedSkill, -1))
++    {
++        nRangedSkill = 0;
++    }
++    if (nRangedSkill && pTarget)
++    {
++        const int nRange = AI_PARAM(pGame, pMonStatsTxt, 5) > 0 ? AI_PARAM(pGame, pMonStatsTxt, 5) : 20;
++        bCombat = nTargetDistance <= nRange && !UNITS_TestCollisionWithUnit(pUnit, pTarget, COLLIDE_MISSILE_BARRIER);
++    }
+     const int nAverageDistance = (AI_PARAM(pGame, pMonStatsTxt, 1) + AI_PARAM(pGame, pMonStatsTxt, 0)) / 2;
+ 
+     if (pTarget && pAiControl->dwAiParam[1] < pGame->dwGameFrame)
+@@ -8089,6 +8101,9 @@
+         {
+             if (bCombat)
+             {
++                if (nRangedSkill)
++                    AITACTICS_UseSkill(pGame, pUnit, pMonStatsTxt->nSkillMode[1], nRangedSkill, pTarget, 0, 0);
++                else
+                 AITACTICS_ChangeModeAndTargetUnit(pGame, pUnit, MONMODE_ATTACK1, pTarget);
+                 pAiControl->dwAiParam[1] = pGame->dwGameFrame + 10 * AI_PARAM(pGame, pMonStatsTxt, 2);
+                 --pAiControl->dwAiParam[0];

@@ -1,0 +1,169 @@
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2026-12-25 02:01:30.473877486 -0800
++++ b/Source/D2Client/GAME/Game.cpp	2026-12-25 02:01:30.475478264 -0800
+@@ -5892,6 +5892,9 @@
+     return SEED_RollLimitedRandomNumberInline(pSeed, nMax);
+ }
+ 
++extern "C" int IBLIS_ModSaveSize(const void* pSave, int nSize);   // Iblis Engine (0531): engine/platform/Mods.cpp
++extern "C" void IBLIS_ModStateSaveToFiles(const char* szSavePath, const void* pSave, int nSize);
++
+ // 0x0045C520
+ void __cdecl GAME_SaveCharFile()
+ {
+@@ -5935,8 +5938,9 @@
+     _iobuf* pFile = fopen(szPath, "wb");
+     if (pFile)
+     {
+-        fwrite(gpSaveBuffer, gnSaveBufferSize, 1, pFile);
++        fwrite(gpSaveBuffer, IBLIS_ModSaveSize(gpSaveBuffer, gnSaveBufferSize), 1, pFile);
+         fclose(pFile);
++        IBLIS_ModStateSaveToFiles(szPath, gpSaveBuffer, gnSaveBufferSize);
+     }
+ }
+ 
+diff -ruN a/Source/D2Client/GAME/Msg.cpp b/Source/D2Client/GAME/Msg.cpp
+--- a/Source/D2Client/GAME/Msg.cpp	2026-12-25 02:01:30.481430127 -0800
++++ b/Source/D2Client/GAME/Msg.cpp	2026-12-25 02:05:03.438593799 -0800
+@@ -151,6 +151,9 @@
+ 
+ #pragma pack(pop)
+ 
++extern "C" int IBLIS_ModStateFilesToSave(const char* szSavePath, void* pSave, int nSize, int nMax);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModSaveSize(const void* pSave, int nSize);
++
+ // 0x00478040
+ static unsigned char* MSG_ReadSaveFile(int* pnFileSize)
+ {
+@@ -169,9 +172,11 @@
+     }
+     *pnFileSize = ftell(pFile);
+     fseek(pFile, 0, 0);
+-    unsigned char* pBuffer = (unsigned char*)FOG_Alloc(*pnFileSize, ".\\GAME\\Msg.cpp", 0x1FF, 0);
+-    fread(pBuffer, *pnFileSize, 1, pFile);
++    const int nFileSize = *pnFileSize;
++    unsigned char* pBuffer = (unsigned char*)FOG_Alloc(nFileSize > 0x4000 ? nFileSize : 0x4000, ".\\GAME\\Msg.cpp", 0x1FF, 0);
++    fread(pBuffer, nFileSize, 1, pFile);
+     fclose(pFile);
++    *pnFileSize = IBLIS_ModStateFilesToSave(szFileName, pBuffer, nFileSize, 0x4000 - 1);   // Iblis Engine (0531): his mods' state behind it
+     return pBuffer;
+ }
+ 
+@@ -221,6 +226,7 @@
+     if (bAnimate)
+         MSG_ShowProgressSteps(0, 0);
+     unsigned char* pRead = pBuffer;
++    const int nSave = IBLIS_ModSaveSize(pBuffer, nFileSize);
+     const int nChunks = nFileSize / 0xFF;
+     for (int i = 0; i < nChunks; ++i)
+     {
+@@ -232,7 +238,7 @@
+         CLIENT_Send(0xFF + 7, 0, &tPacket);
+         gnSentBytes += 0xFF + 7;
+         gnSentPackets += 1;
+-        if (bAnimate)
++        if (bAnimate && i * 0xFF < nSave)   // Iblis Engine (0531): it waits two seconds, for the bar; not for the mods' state behind the save
+             MSG_ShowProgressSteps(i, nChunks);
+     }
+     const int nRemain = nFileSize - nChunks * 0xFF;
+diff -ruN a/Source/D2Game/GAME/CCmd.cpp b/Source/D2Game/GAME/CCmd.cpp
+--- a/Source/D2Game/GAME/CCmd.cpp	2026-12-25 02:01:30.464796929 -0800
++++ b/Source/D2Game/GAME/CCmd.cpp	2026-12-25 02:01:30.466496138 -0800
+@@ -180,11 +180,11 @@
+         D2GSPacketClt6B* p6B = (D2GSPacketClt6B*)pData;
+         // Iblis Engine: S2 (docs/SECURITY.md). A save file's part says how big the whole file is, and 1.14d halts the
+         // server on a size of 8 KB or more. With the security fixes on, the part is ignored.
+-        if (p6B->dwTotalSize >= 0x2000 && IBLIS_SecurityFixes(NET_IsLocalConnection()))
++        if (p6B->dwTotalSize >= 0x4000 && IBLIS_SecurityFixes(NET_IsLocalConnection()))
+         {
+             break;
+         }
+-        D2_ASSERT(p6B->dwTotalSize < 0x2000, 0x1A8);
++        D2_ASSERT(p6B->dwTotalSize < 0x4000, 0x1A8);   // Iblis Engine (0531): 1.14d's 0x2000, and as much for his mods' state
+         if (GAME_VerifyReceiveSaveFilePart(nClientId))
+         {
+             GAME_ReceiveSaveFilePart(nClientId, p6B);
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-25 02:01:30.457970754 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-25 02:01:30.459299843 -0800
+@@ -2463,10 +2463,10 @@
+ 
+     // Iblis Engine: S2 (docs/SECURITY.md). Each part of a save file says the whole file's size, but the buffer is the
+     // first part's: a later part saying a bigger size wrote past it, and one past its own size halted the server.
+-    // With the security fixes on, the buffer holds the largest file a part may announce (8 KB) and a part that goes
++    // With the security fixes on, the buffer holds the largest file a part may announce (16 KB: 1.14d's 8, and as much for his mods' state, 0531) and a part that goes
+     // past its file's size is refused.
+     const int bFixes = IBLIS_SecurityFixes(NET_IsLocalConnection());
+-    if (ptClient && bFixes && (nSize < 0 || nTotalSize > 0x2000 || ptClient->nSaveHeaderSize + nSize > nTotalSize))
++    if (ptClient && bFixes && (nSize < 0 || nTotalSize > 0x4000 || ptClient->nSaveHeaderSize + nSize > nTotalSize))
+     {
+         ptClient = 0;
+     }
+@@ -2476,7 +2476,7 @@
+         void* pDestination = 0;
+         if (!ptClient->nSaveHeaderSize)
+         {
+-            ptClient->pSaveHeader = (D2SaveHeaderStrc*)FOG_AllocPool(ptClient->pGame->pMemoryPool, bFixes ? 0x2000 : nTotalSize, ".\\GAME\\Clients.cpp", 2858, 0);
++            ptClient->pSaveHeader = (D2SaveHeaderStrc*)FOG_AllocPool(ptClient->pGame->pMemoryPool, bFixes ? 0x4000 : nTotalSize, ".\\GAME\\Clients.cpp", 2858, 0);
+             pDestination = ptClient->pSaveHeader;
+         }
+         else
+diff -ruN a/Source/D2Game/PLAYER/PlrSave.cpp b/Source/D2Game/PLAYER/PlrSave.cpp
+--- a/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-25 02:01:30.451175229 -0800
++++ b/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-25 02:01:30.452608117 -0800
+@@ -1374,6 +1374,9 @@
+ extern "C" void IBLIS_ModLoadCharacterState(const char* szSavePath, unsigned int nPlayerId);   // Iblis Engine: engine/platform/Mods.cpp
+ extern "C" void IBLIS_ModStartCharacterState(unsigned int nPlayerId);   // Iblis Engine: engine/platform/Mods.cpp (0418)
+ extern "C" void IBLIS_ModSaveCharacterState(const char* szSavePath, unsigned int nPlayerId);
++extern "C" int IBLIS_ModStateToSave(unsigned int nPlayerId, void* pSave, int nSize, int nMax);   // (0531): the state behind a save sent to its player
++extern "C" void IBLIS_ModStateFromSave(unsigned int nPlayerId, const void* pSave, int nSize);
++extern "C" int IBLIS_ModSaveSize(const void* pSave, int nSize);
+ 
+ // 0x00532240
+ static void __stdcall PLRSAVE_SaveToLocalFile(int bInteractsWithPlayer, unsigned int dwArg, D2GameStrc* pGame, D2UnitStrc* pPlayer, const char* szName)
+@@ -1414,7 +1417,7 @@
+ // 0x00532340
+ static void __stdcall PLRSAVE_SaveToClient(int bInteractsWithPlayer, D2GameStrc* pGame, D2UnitStrc* pPlayer, D2ClientStrc* pClient)
+ {
+-    unsigned char pData[0x2000];
++    unsigned char pData[0x4000];   // Iblis Engine (0531): 1.14d's 0x2000, and as much for his mods' state
+     unsigned int nSize;
+ 
+     if (CLIENTS_GetSaveHeader(pClient))
+@@ -1423,9 +1426,10 @@
+     }
+ 
+     nSize = 0;
+-    PLRSAVE2_CreateSaveFile(pGame, pPlayer, pData, &nSize, sizeof(pData), bInteractsWithPlayer, 0);
+-    const int nFileSize = nSize;
++    PLRSAVE2_CreateSaveFile(pGame, pPlayer, pData, &nSize, 0x2000, bInteractsWithPlayer, 0);
++    int nFileSize = nSize;
+     D2_ASSERT(nFileSize > 0, 2866);
++    nFileSize = IBLIS_ModStateToSave(pPlayer->dwUnitId, pData, nFileSize, sizeof(pData));   // Iblis Engine (0531): his mods' state behind it
+     const int nClientId = CLIENTS_GetClientId(pClient);
+     CLIENTS_AttachSaveFile(nClientId, pData, nFileSize, nFileSize, 0, 0, 0);
+     D2GAME_SetSaveLoadComplete(pClient);
+@@ -2633,7 +2637,7 @@
+         return SYSERROR_UNK_14;
+     }
+ 
+-    const int nErrorCode = PLRSAVE_ReadSaveData(pGame, pClient, pSaveHeader, nSaveHeaderSize, ppPlayer, pRoomArg, nXArg, nYArg);
++    const int nErrorCode = PLRSAVE_ReadSaveData(pGame, pClient, pSaveHeader, IBLIS_ModSaveSize(pSaveHeader, nSaveHeaderSize), ppPlayer, pRoomArg, nXArg, nYArg);   // Iblis Engine (0531)
+     if (nErrorCode)
+     {
+         *ppPlayer = 0;
+@@ -2642,12 +2646,13 @@
+ 
+     if (*ppPlayer)
+     {
++        IBLIS_ModStartCharacterState((*ppPlayer)->dwUnitId);   // Iblis Engine (0418): his mods' state, empty
++        IBLIS_ModStateFromSave((*ppPlayer)->dwUnitId, pSaveHeader, nSaveHeaderSize);   // or as it came behind his save (0531)
+         if (pGame->nGameType == GAMETYPE_1 || pGame->nGameType == GAMETYPE_2)
+         {
+             CLIENTS_FreeSaveHeader(pClient);
+         }
+ 
+-        IBLIS_ModStartCharacterState((*ppPlayer)->dwUnitId);   // Iblis Engine (0418): his mods' state, empty for the game
+         QUESTS_SequenceCycler(pGame, *ppPlayer, 0);
+     }
+ 

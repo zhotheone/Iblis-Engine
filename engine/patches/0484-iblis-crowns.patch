@@ -1,0 +1,280 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 11:54:56.598631128 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 11:54:56.731247734 -0800
+@@ -6607,7 +6607,7 @@
+     return nStat;
+ }
+ 
+-static void IBLIS_ImprintSay(D2UnitStrc* pUnit, const char* szKey, int nSkillId)
++static void IBLIS_ImprintSay(D2UnitStrc* pUnit, const char* szKey, int nSkillId, const char* szMore = 0)
+ {
+     const wchar_t* pText = 0;
+     D2ClientStrc* pClient = UnitGetClient(pUnit, __FILE__, __LINE__);
+@@ -6625,6 +6625,8 @@
+         if (const Unicode* pName = D2LANG_GetStringFromTblIndex(pDesc->wStrName))
+             for (int i = 0; pName[i].wChar && n < 250; ++i)
+                 tPacket.szMessage[n++] = pName[i].wChar < 256 ? (char)pName[i].wChar : '?';
++    for (int i = 0; szMore && szMore[i] && n < 250; ++i)
++        tPacket.szMessage[n++] = szMore[i];
+     tPacket.szMessage[n] = 0;
+     D2GAME_PACKETS_SendPacket0x26_ServerMessage(pClient, &tPacket);
+ }
+@@ -6695,10 +6697,14 @@
+     }
+ }
+ 
++static void IBLIS_CrownUpdate(D2GameStrc* pGame);   // Iblis Engine (engine/patches/0484), below
++static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster);
++static void IBLIS_CrownTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster);
+ extern "C" void IBLIS_LibraryUpdate(D2GameStrc* pGame)
+ {
+     if (IBLIS_CopySkill() > 0 && !(pGame->dwGameFrame % 25))
+         SUNIT_IterateLivingPlayers(pGame, IBLIS_LibraryApply, 0);
++    IBLIS_CrownUpdate(pGame);   // (0484)
+ }
+ 
+ // one of the monster's skills that can be copied and that he doesn't hold; 0 for none, -1 when it has some and he holds them all
+@@ -6782,7 +6788,8 @@
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+     D2SkillStrc* pSkill = pUnit ? UNITS_GetUsedSkill(pUnit) : 0;
+-    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || IBLIS_CopySkill() != nSkillId)
++    const int bCrown = pTxt && pTxt->wSrvDoFunc == 199;   // Iblis Engine (0484): the same cast for a crown
++    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || !bCrown && IBLIS_CopySkill() != nSkillId)
+         return 0;
+     pUnit->dwFlags &= ~UNITFLAG_SKSRVDOFUNC;
+     D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, SKILLS_GetParam2(pSkill));
+@@ -6796,9 +6803,9 @@
+     int nHeld = 0;   // seconds; Param1 is the frame of the next, Param3 its number
+     if (!SKILLS_GetParam1(pSkill))
+     {
+-        if (IBLIS_ImprintPick(pUnit, pTarget) <= 0)
++        if ((bCrown ? IBLIS_CrownPick(pUnit, pTarget) : IBLIS_ImprintPick(pUnit, pTarget)) <= 0)
+         {
+-            IBLIS_ImprintSay(pUnit, "iblis_imprint_none", 0);
++            IBLIS_ImprintSay(pUnit, bCrown ? "iblis_crown_none" : "iblis_imprint_none", 0);
+             IBLIS_ImprintEnd(pUnit);
+             return 0;
+         }
+@@ -6838,8 +6845,10 @@
+             + (nHeld - 1) * SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
+         if (nHeld && bWeak && (int)(SEED_RollRandomNumber_Inline(&pUnit->pSeed) % 100) < nChance)
+         {
+-            const int nCopy = IBLIS_ImprintPick(pUnit, pTarget);
+-            if (nCopy > 0)
++            const int nCopy = bCrown ? 0 : IBLIS_ImprintPick(pUnit, pTarget);
++            if (bCrown)
++                IBLIS_CrownTake(pGame, pUnit, pTarget);
++            else if (nCopy > 0)
+             {
+                 for (int i = gnIblisCopies - 1; i > 0; --i)
+                     STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(i), STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i - 1), 0), 0);
+@@ -7145,3 +7154,186 @@
+     return 1;
+ }
+ static const int gbIblisSrvDevour = (SKILLS_RegisterSrvDoFunction(198, &SKILLS_IblisSrvDo198_Devour), 1);
++
++// Iblis Engine (engine/patches/0484): the modifiers of champions and uniques, stolen as a crown (Iblis: Scions' Crown Theft). Skill server start 71 and do 199, the
++// held cast of 195: what it takes, instead of a skill, is the monster's modifiers, up to three of those whose row of monumod.txt a mod gave a
++// `crown`: what a player who wears it has of it, "stat:base:more,..." by itemstatcost.txt names, `more` tenths for each skill level after the first. They are kept in the saved
++// stats skill_crown1 to skill_crown3, a new crown in place of the old, and the first of them is the thief's while he has the skill, as its aurastate.
++// skill_crowncurse among them is the chance of each hit of his weapon to curse what it hits with Amplify Damage.
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++int __stdcall MONSTERS_IsBoss(D2MonStatsTxt* pMonStatsTxtRecord, D2UnitStrc* pMonster);
++int __fastcall MONSTERUNIQUE_CheckMonTypeFlag(D2UnitStrc* pUnit, int nFlag);
++static const int gnIblisCrownMods = 3;
++static int IBLIS_CrownStat(int nSlot)
++{
++    static int anStat[gnIblisCrownMods] = { -2, -2, -2 };
++    static const char* const aszStat[gnIblisCrownMods] = { "skill_crown1", "skill_crown2", "skill_crown3" };
++    if (anStat[nSlot] == -2)
++        anStat[nSlot] = IBLIS_StatIdByName(aszStat[nSlot]);
++    return anStat[nSlot];
++}
++
++static int IBLIS_CrownSkill()
++{
++    static int nSkill = -2;
++    if (nSkill == -2)
++    {
++        nSkill = -1;
++        for (int i = 0; IBLIS_CrownStat(gnIblisCrownMods - 1) >= 0 && nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wSrvDoFunc == 199)
++                    nSkill = i;
++    }
++    return nSkill;
++}
++
++static const char* IBLIS_CrownText(int nMod, int bName)   // a modifier's monumod.txt `crown` or `crownname`, 0 without one
++{
++    static const int nCrown = IBLIS_ModTextColumnId("monumod", "crown"), nName = IBLIS_ModTextColumnId("monumod", "crownname");
++    const char* szText = nMod > 0 && nMod < sgptDataTables->nMonUModTxtRecordCount && (bName ? nName : nCrown) >= 0 ? IBLIS_ModColumnText(bName ? nName : nCrown, nMod) : 0;
++    return szText && szText[0] ? szText : 0;
++}
++
++static int IBLIS_CrownOf(D2UnitStrc* pMonster, int* pMods)   // how many of a champion's or unique's modifiers a crown takes
++{
++    int nMods = 0;
++    if (!pMonster || !pMonster->pMonsterData || !MONSTERUNIQUE_CheckMonTypeFlag(pMonster, 2 | 4 | 8))   // superunique, champion, unique
++        return 0;
++    for (int i = 0; i < 10 && pMonster->pMonsterData->nMonUmod[i] && nMods < gnIblisCrownMods; ++i)
++        if (IBLIS_CrownText(pMonster->pMonsterData->nMonUmod[i], 0))
++            pMods[nMods++] = pMonster->pMonsterData->nMonUmod[i];
++    return nMods;
++}
++
++static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)   // is there a crown to take, and not the one he has?
++{
++    int anMod[gnIblisCrownMods] = {}, bNew = 0;
++    if (!IBLIS_CrownOf(pMonster, anMod))
++        return 0;
++    for (int i = 0; i < gnIblisCrownMods; ++i)
++        bNew |= STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0) != anMod[i];
++    return bNew;
++}
++
++static void IBLIS_CrownSay(D2UnitStrc* pUnit)
++{
++    char szNames[128];
++    int n = 0;
++    for (int i = 0; i < gnIblisCrownMods; ++i)
++    {
++        const char* szName = IBLIS_CrownText(STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0), 1);
++        if (szName && n)
++            szNames[n++] = ',', szNames[n++] = ' ';
++        for (int j = 0; szName && szName[j] && n < 120; ++j)
++            szNames[n++] = szName[j];
++    }
++    szNames[n] = 0;
++    IBLIS_ImprintSay(pUnit, "iblis_crown_got", 0, szNames);
++}
++
++// the stats of one modifier at nLevel, into a list
++static void IBLIS_CrownStats(D2StatListStrc* pList, int nMod, int nLevel)
++{
++    for (const char* p = IBLIS_CrownText(nMod, 0); p && *p; )
++    {
++        char szStat[64];
++        int n = 0, anValue[2] = { 0, 0 };
++        for (; *p && *p != ':' && *p != ','; ++p)
++            if (n < 63 && *p != ' ' && *p != '"')
++                szStat[n++] = *p;
++        szStat[n] = 0;
++        for (int i = 0; i < 2 && *p == ':'; ++i)
++            for (++p; *p >= '0' && *p <= '9'; ++p)
++                anValue[i] = anValue[i] * 10 + *p - '0';
++        while (*p && *p++ != ',')
++            ;
++        const int nStat = IBLIS_StatIdByName(szStat), nValue = anValue[0] + anValue[1] * (nLevel - 1) / 10;
++        if (nStat >= 0 && nValue > 0)
++            STATLIST_SetStatIfListIsValid(pList, nStat, nValue, 0);
++    }
++}
++
++static void __fastcall IBLIS_CrownApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
++{
++    const int nThief = IBLIS_CrownSkill();
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nThief);
++    if (!pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pTxt || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nThief, -1);
++    const int nLevel = pSkill ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0, nMod = nLevel > 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(0), 0) : 0;
++    // the list has the modifier and the level it was made for
++    D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pUnit, pTxt->nAuraState);
++    const int nHas = pList ? STATLIST_GetStatValue(pList, STAT_MODIFIERLIST_SKILL, 0) : 0;
++    if (nHas == nMod && (!nMod || STATLIST_GetStatValue(pList, STAT_MODIFIERLIST_LEVEL, 0) == nLevel))
++        return;
++    SUNITEVENT_Unregister(pGame, pUnit, 1, pTxt->nAuraState);
++    SKILLS_RemoveStatesInGroup(pUnit, pTxt->nAuraState, 1);
++    if (!nMod)
++        return;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pUnit;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = nThief;
++    tCurse.nSkillLevel = nLevel;
++    tCurse.nDuration = 25 * 60 * 60 * 24;
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->nAuraState;
++    if ((pList = SKILLS_ApplyStateEffect(&tCurse)) == 0)
++        return;
++    IBLIS_CrownStats(pList, nMod, nLevel);
++    STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_SKILL, nMod, 0);
++    STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_LEVEL, nLevel, 0);
++    for (int i = 0; i < 3 && pTxt->wAuraEvent[i] >= 0; ++i)
++        SKILLS_RegisterUnitEvent(pGame, pUnit, pTxt->wAuraEvent[i], nThief, nLevel, pTxt->wAuraEventFunc[i], 1, pTxt->nAuraState);
++    STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
++    if (nHas != nMod)
++        IBLIS_CrownSay(pUnit);
++}
++
++static void IBLIS_CrownUpdate(D2GameStrc* pGame)
++{
++    if (!(pGame->dwGameFrame % 25) && IBLIS_CrownSkill() > 0)
++        SUNIT_IterateLivingPlayers(pGame, IBLIS_CrownApply, 0);
++}
++
++static void IBLIS_CrownTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster)
++{
++    int anMod[gnIblisCrownMods] = {};
++    if (!IBLIS_CrownOf(pMonster, anMod))
++        return;
++    const int nHad = STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(0), 0);
++    for (int i = 0; i < gnIblisCrownMods; ++i)
++        STATLIST_SetUnitStat(pUnit, IBLIS_CrownStat(i), anMod[i], 0);
++    IBLIS_CrownApply(pGame, pUnit, 0);
++    if (nHad == anMod[0])   // else putting it on has said it
++        IBLIS_CrownSay(pUnit);
++}
++
++// event function 52, for a crown's auraevents
++static int __fastcall SKILLS_IblisEventFunc52_CrownCurse(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_crowncurse");
++    if (nStat < 0 || !pAttacker || !pUnit || pUnit->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pUnit) || (pDamage && !(pDamage->dwHitFlags & 0x20)))
++        return 0;
++    const int nChance = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nChance <= 0 || (int)(SEED_RollRandomNumber_Inline(&pAttacker->pSeed) % 100) >= nChance)
++        return 0;
++    return SKILLITEM_CastSkillOnTarget(pAttacker, 66 /* Amplify Damage */, nSkillLevel, pUnit, 1);
++}
++
++// Iblis Engine (engine/patches/0484): skill_regicide percent more damage to champions, uniques and bosses (Iblis: Scions' Regicide)
++extern "C" int IBLIS_RegicidePercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_regicide");
++    if (nStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
++        return 0;
++    const int nPercent = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    const int bKing = nPercent > 0 && (MONSTERUNIQUE_CheckMonTypeFlag(pDefender, 2 | 4 | 8) || MONSTERS_IsBoss(0, pDefender));
++    return bKing ? nPercent : 0;
++}
++static const int gbIblisSrvCrown = (SKILLS_RegisterSrvDoFunction(199, &SKILLS_IblisSrvDo195_Imprint), SKILLS_RegisterEventFunction(52, &SKILLS_IblisEventFunc52_CrownCurse), 1);
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-25 11:54:56.595784538 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-25 11:54:56.725345946 -0800
+@@ -2003,6 +2003,7 @@
+ extern "C" int IBLIS_MarkPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0464)
+ extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0466)
+ extern "C" int IBLIS_SteadyPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0465)
++extern "C" int IBLIS_RegicidePercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0484)
+ extern "C" void IBLIS_ThrillHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage);   // SKILLS/SkillNec.cpp (0475)
+ void __fastcall SUNITDMG_CalculateTotalDamage(D2GameStrc* game,D2UnitStrc* attacker,D2UnitStrc* defender,D2DamageStrc* damage)
+ {
+@@ -2038,8 +2039,8 @@
+     }
+     // Iblis Engine (engine/patches/0464): what its hunter and hers do to a marked enemy
+     // and (0465) what a player does who takes his time, one after the other
+-    const int anMore[3]={IBLIS_MarkPercent(game,attacker,defender),IBLIS_SteadyPercent(game,attacker,defender),IBLIS_CullPercent(game,attacker,defender)};
+-    for(int nMore=0;nMore<3;++nMore) if(anMore[nMore]>0)
++    const int anMore[4]={IBLIS_RegicidePercent(game,attacker,defender),IBLIS_MarkPercent(game,attacker,defender),IBLIS_SteadyPercent(game,attacker,defender),IBLIS_CullPercent(game,attacker,defender)};
++    for(int nMore=0;nMore<4;++nMore) if(anMore[nMore]>0)
+     {
+         int* const apDamage[6]={(int*)&damage->dwPhysDamage,(int*)&damage->dwFireDamage,(int*)&damage->dwLtngDamage,(int*)&damage->dwColdDamage,(int*)&damage->dwMagDamage,(int*)&damage->dwPoisDamage};
+         for(int i=0;i<6;++i) if(*apDamage[i]>0) *apDamage[i]=DATATBLS_ApplyRatio(*apDamage[i],100+anMore[nMore],100);

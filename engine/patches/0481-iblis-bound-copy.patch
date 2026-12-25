@@ -1,0 +1,92 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 09:27:15.743474742 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 09:27:15.826963800 -0800
+@@ -6911,3 +6911,88 @@
+     return 1;
+ }
+ static const int gbIblisSrvHide = (SKILLS_RegisterSrvDoFunction(196, &SKILLS_IblisSrvDo196_Hide), 1);
++
++// Iblis Engine (engine/patches/0481): skill server do 197 and event function 51, a copied skill bound to the weapon (Iblis: Scions' Imprint Weapon). The
++// skill binds the player's latest copy that an item could cast (`ItemEffect`), or the one after the copy bound now; its aurastate holds the copy's Id in the
++// stat skill_boundcopy. Its auraevents (domeleedamage, domissiledamage) with function 51 give each hit of the weapon a calc1 percent chance to cast it at what
++// is hit, at the copy's level, as an item casts a skill on striking.
++int __fastcall SKILLITEM_CastSkillOnTarget(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, D2UnitStrc* pTargetUnit, int nItemEffectParam);
++void __fastcall SKILLS_CurseStateCallback_DefensiveBuff(D2UnitStrc* pUnit, int nState, D2StatListStrc* pStatList);
++static int IBLIS_BoundStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_boundcopy");
++    return nStat;
++}
++
++static int IBLIS_CopyLevel(D2UnitStrc* pUnit, int nCopy)   // 0 when he doesn't hold it
++{
++    D2SkillStrc* pSkill = nCopy > 0 ? SKILLS_GetSkillById(pUnit, nCopy, -1) : 0;
++    return pSkill && pSkill->nSkillLevel > 0 ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
++}
++
++static int __fastcall SKILLS_IblisSrvDo197_BindCopy(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || IBLIS_BoundStat() < 0 || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    int anCopy[gnIblisCopies], nCopies = 0, nAt = -1;
++    const int nBound = STATLIST_UnitGetStatValue(pUnit, IBLIS_BoundStat(), 0);
++    for (int i = 0; i < gnIblisCopies; ++i)
++    {
++        const int nCopy = IBLIS_CopyStat(i) >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i), 0) : 0;
++        D2SkillsTxt* pCopy = nCopy > 0 && IBLIS_CopyLevel(pUnit, nCopy) > 0 ? SKILLS_GetSkillsTxtRecord(nCopy) : 0;
++        if (!pCopy || !pCopy->wItemEffect)
++            continue;
++        if (nCopy == nBound)
++            nAt = nCopies;
++        anCopy[nCopies++] = nCopy;
++    }
++    if (!nCopies)
++    {
++        IBLIS_ImprintSay(pUnit, "iblis_bind_none", 0);
++        return 0;
++    }
++    const int nCopy = anCopy[(nAt + 1) % nCopies];
++
++    SKILLS_RemoveStatesInGroup(pUnit, pTxt->nAuraState, 1);
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pUnit;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->nAuraState;
++    tCurse.pStateRemoveCallback = SKILLS_CurseStateCallback_DefensiveBuff;
++    D2StatListStrc* pList = SKILLS_ApplyStateEffect(&tCurse);
++    if (!pList)
++        return 0;
++    STATLIST_SetStatIfListIsValid(pList, IBLIS_BoundStat(), nCopy, 0);
++    SUNITEVENT_Unregister(pGame, pUnit, 1, pTxt->nAuraState);
++    for (int i = 0; i < 3 && pTxt->wAuraEvent[i] >= 0; ++i)
++        SKILLS_RegisterUnitEvent(pGame, pUnit, pTxt->wAuraEvent[i], nSkillId, nSkillLevel, pTxt->wAuraEventFunc[i], 1, pTxt->nAuraState);
++    STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
++    IBLIS_ImprintSay(pUnit, "iblis_bind_got", nCopy);
++    return 1;
++}
++
++static int __fastcall SKILLS_IblisEventFunc51_BoundCopy(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pUnit || IBLIS_BoundStat() < 0 || (pDamage && !(pDamage->dwHitFlags & 0x20)))
++        return 0;
++    const int nCopy = STATLIST_UnitGetStatValue(pAttacker, IBLIS_BoundStat(), 0), nLevel = IBLIS_CopyLevel(pAttacker, nCopy);
++    if (nLevel <= 0)   // a newer copy took its place
++        return 0;
++    const int nChance = SKILLS_EvaluateSkillFormula(pAttacker, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    if ((int)(SEED_RollRandomNumber_Inline(&pAttacker->pSeed) % 100) >= nChance)
++        return 0;
++    D2SkillsTxt* pCopy = SKILLS_GetSkillsTxtRecord(nCopy);
++    // ItemTgtDo (skills.txt), as in 1.14d's event function 20: what is hit casts it
++    const int bByTarget = (pCopy->nFlags[29 >> 3] >> (29 & 7) & 1) != 0;
++    const int nCast = SKILLITEM_CastSkillOnTarget(bByTarget ? pUnit : pAttacker, nCopy, nLevel, pUnit, !bByTarget);
++    return nCast;
++}
++static const int gbIblisSrvBind = (SKILLS_RegisterSrvDoFunction(197, &SKILLS_IblisSrvDo197_BindCopy), SKILLS_RegisterEventFunction(51, &SKILLS_IblisEventFunc51_BoundCopy), 1);

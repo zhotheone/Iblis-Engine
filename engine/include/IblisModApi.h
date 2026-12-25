@@ -843,8 +843,8 @@ typedef struct IblisEngine
     /* A mod's own bytes kept with a character, one block per difficulty (0 normal, 1 nightmare, 2 hell), by the mod's id
      * (szModId) and the player's unit id (engine/patches/0072, docs/QUESTS.md Q1). They are read from
      * "<name>.<mod id>.state" beside the character's .d2s when he is loaded, and written there when Diablo II saves him;
-     * the .d2s stays 1.14d's. StateRead copies up to nMax bytes and returns the block's size (0: none yet, -1: no such
-     * player); StateWrite replaces the block (at most 65536 bytes) and returns 1 */
+     * the .d2s stays 1.14d's. In a TCP/IP or open game it travels with his save (0531), if the two are under 16 KB together.
+     * StateRead copies up to nMax bytes and returns the block's size (0: none yet, -1: no such player); StateWrite replaces the block (at most 65536 bytes) and returns 1 */
     int (*StateRead)(const char* szModId, unsigned int nPlayerId, int nDifficulty, void* pBuffer, int nMax);
     int (*StateWrite)(const char* szModId, unsigned int nPlayerId, int nDifficulty, const void* pData, int nSize);
     /* From an item.use behaviour: the user's life, most life, mana and most mana in whole points (any pointer may be
@@ -1263,6 +1263,13 @@ typedef struct IblisEngine
      * Lightning would go to next from (nX, nY), within nRange sub-tiles, having struck nLastId: 1 and which and where, or 0. */
     int (*SkillShieldHit)(int nUnitType, unsigned int nUnitId, int nPercent);
     int (*SkillNextEnemy)(int nX, int nY, int nRange, unsigned int nLastId, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
+    /* engine/patches/0614, from a missile.move behaviour, once (its first frame): the missile is thrown in an arc, drawn higher on its way
+     * from where it is to where it is headed, nPixels at the middle. Only a picture's: what it does and strikes stays on the ground. 1 on a client,
+     * 0 on the server, which draws nothing. */
+    int (*MissileLob)(int nPixels);
+    /* engine/patches/0615, from a worn.effect or worn.item behaviour: 1 while he holds in either hand an item of the itemtypes.txt kind
+     * szCode names ("staf"), or of one that is of it */
+    int (*WornItemType)(const char* szCode);
 } IblisEngine;
 #define IBLIS_QUESTSTATE_DONE 0
 #define IBLIS_QUESTSTATE_REWARD 1

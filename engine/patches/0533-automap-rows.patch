@@ -1,0 +1,30 @@
+diff -ruN a/Source/D2Common/DATATBLS/LvlTbls.cpp b/Source/D2Common/DATATBLS/LvlTbls.cpp
+--- a/Source/D2Common/DATATBLS/LvlTbls.cpp	2026-12-25 10:39:31.215081525 -0800
++++ b/Source/D2Common/DATATBLS/LvlTbls.cpp	2026-12-25 10:42:17.182569570 -0800
+@@ -1408,6 +1408,26 @@
+         D2_ASSERT(pAutomap[i].nCels, 0x50D);
+     }
+ 
++    // Iblis Engine: each level type's rows are looked up as one run, so a row a mod adds at the table's end goes after the last
++    // of its type's. The game's own table has every type's rows together, and nothing moves.
++    for (int i = 1; i < nRecordCount; ++i)
++    {
++        int nLast = i - 1;
++        while (nLast >= 0 && pAutomap[nLast].nLevelNo != pAutomap[i].nLevelNo)
++        {
++            --nLast;
++        }
++        if (nLast >= 0 && nLast < i - 1)
++        {
++            const D2AutomapRecordStrc tRecord = pAutomap[i];
++            for (int j = i; j > nLast + 1; --j)
++            {
++                pAutomap[j] = pAutomap[j - 1];
++            }
++            pAutomap[nLast + 1] = tRecord;
++        }
++    }
++
+     DATATBLS_UnloadBin(pAutomapTxt);
+ 
+     gpAutomapRecords = pAutomap;

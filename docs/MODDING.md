@@ -559,6 +559,9 @@ engine/patches/0474-iblis-companions.patch; Iblis: Scions' Vault and Companion:
   each `sumskill` whose `sumsk1calc` comes to more than 0, which is its level.
 - **What the Raven AI does.** It goes for the nearest enemy its owner has marked ("Hunter's Mark" above) within 25 sub-tiles before any other. If `Param5` and `Param6` of
   its monster's `Skill1` give no count of blows, it stays for good.
+- **A raven that fights from afar.** A monster with the Raven AI and a `Skill2` uses that skill (in `Sk2mode`) in place of the blow, on what stands within `aip6`
+  sub-tiles of it (20 when empty) with nothing between that stops a missile, and flies nearer when there is something; each use counts as a blow. The skill's
+  level is the one the summon gives it (`sumskill1` and `sumsk1calc`, as Hydra's), so a missile whose `Skill` is the summoning skill does that skill's damage (engine/patches/0617).
 - **Fetching gold.** `monstats.txt` `fetchgold`: a pet with the AI `Totem` runs to gold on the ground within so many sub-tiles of its owner and
   picks it up for him, but not gold that a player dropped.
 
@@ -605,6 +608,76 @@ and a buff (skill server do 18) gives while it lasts:
   buff's `SrcDam`. The missile homes with `pSrvDoFunc` 7 and `pCltDoFunc` 74.
 - `skill_greathunt`, above 0: every monster that the player hits is marked ("Hunter's Mark", engine/patches/0464) if it isn't yet, by his skill that gives
   `skill_markdamage`, at its level or at 1. The mark comes before the hit's stun of `skill_thrill` (0475), but after its own bonus to that hit.
+
+### Skills copied from monsters
+
+engine/patches/0479-iblis-copied-skills.patch; Iblis: Scions' Soul Imprint and Library. A player holds a cast on a monster, as Inferno is held, and copies one of its skills:
+
+- The skill that copies has server start 71 and do 195, client start 15 and do 122, `anim` SQ with `seqnum` 6, `repeat`, `TargetableOnly` and `usemanaondo` (its mana is spent each
+  second). `calc1` is the percent chance of the first second, `calc2` what each further second adds, `calc3` the level of the copies, `calc4` the percent of its life that the
+  monster must be at or below. `auratargetstate` is on the monster meanwhile. One press copies one skill at most.
+- **What a monster gives.** `imprint`, a column of the engine's own in skills.txt, on a skill that monsters use: the Id of the skill that a copy of it is, its own Id
+  for one that is copied as it is. The same column in monstats.txt is for a monster whose spell is no skill (a skeleton mage's bolt). It must be a skill of a class.
+- **Where copies are kept.** Three itemstatcost.txt stats that the mod adds, `skill_copy1` to `skill_copy3` (`Saved` 1, `CSvBits` 9), newest first; the oldest gives way.
+  He has one of them, or as many as his stat `skill_copyslots` says (3 at most).
+- **How a copy works.** It is his skill at `calc3`'s level on the server and on his client, and items' bonuses to skills don't raise it. His stat `skill_copydamage` (which the mod must
+  add) is a percent added to its elemental damage in place of its own synergies. In such a mod any other skill of another class that a player has levels in is taken from him.
+- The mod strings `iblis_imprint_got` (the skill's name follows it), `iblis_imprint_strong` (the monster has too much life) and `iblis_imprint_none` are shown over his head.
+
+### A copied monster's resistances, and copies that grow with the player
+
+engine/patches/0480-iblis-borrowed-hide.patch; Iblis: Scions' Borrowed Hide and Mimicry, on top of "Skills copied from monsters":
+
+- **Skill server do 196**, a buff on the player or, with `TargetPet` and `TargetAlly`, on the ally he aims at: for `auralencalc` frames `aurastate` gives `calc1` percent of the
+  resistances that the monster his latest copy came from has in monstats.txt for this difficulty. The copy's own element (`EType`) gets at least `calc2`; physical and magic
+  resistance are `calc3` at most. What the monster is weak to is left out. With no copy it does nothing but show the mod string `iblis_hide_none`.
+- The monster is kept in the mod's stat `skill_copyfrom` (its row in monstats.txt and 1; `Saved` 1, `CSvBits` 10).
+- **The stat `skill_copyperlevel`**: hundredths of a percent of damage to copies for each level the player has, added to `skill_copydamage`.
+
+### A copied skill bound to the weapon
+
+engine/patches/0481-iblis-bound-copy.patch; Iblis: Scions' Imprint Weapon, on top of "Skills copied from monsters":
+
+- **Skill server do 197** binds the player's latest copy, or, with one bound already, the next one he holds. Only a skill with `ItemEffect` can be bound, as only those
+  can be cast by an item in 1.14d. The buff (`aurastate`, `auralencalc`) keeps the copy's Id in the mod's stat `skill_boundcopy`. The mod strings `iblis_bind_got`
+  (the skill's name follows it) and `iblis_bind_none` are shown over his head.
+- **Event function 51**, for the row's `auraevent1` to `auraevent3` (`domeleedamage`, `domissiledamage`): each hit of the weapon has a `calc1` percent chance to cast the bound copy at
+  what it hit, at the copy's level and for no mana. The copy's own hits don't count, and nothing is cast once a newer copy has taken its place.
+
+### A copied skill cast twice, and copies that draw on gear
+
+engine/patches/0482-iblis-echo-copy.patch; Iblis: Scions' Echo Cast and Deep Imprint, on top of "Skills copied from monsters". Both are stats that a mod adds to
+`itemstatcost.txt` by name:
+
+- `skill_echocast`, as the `aurastat1` of a buff (skill server do 18): the next copy that the player casts goes off again 8 frames later, at the same enemy or place, at the same level and
+  for no mana, and the buff ends. The buff's other stats, `skill_copydamage` for one, count for both casts. Copies that a second cast adds nothing to
+  don't use it up: those without `ItemEffect` (the held ones), buffs, curses, Bone Wall, Bone Prison, Teleport and Shout.
+- `skill_copygear`, from a passive: that percent of the damage the player's gear adds to his blows is added to his copies of the same element, after their own bonuses. It counts as
+  the skill's base damage does (its `HitShift`), so a skill that burns over time adds it over time. The gear's levels to skills of the element (`item_elemskill`) count for copies too.
+
+### A copied skill for a buff, and all copied skills at once
+
+engine/patches/0483-iblis-open-library.patch; Iblis: Scions' Devour Imprint and Open Library, on top of "Skills copied from monsters":
+
+- **Skill server do 198** destroys the player's oldest copy and gives him `aurastate` for `auralencalc` frames: `calc1` percent more damage with skills of the copy's element and `calc2`
+  percent resistance to it (a third of that for magic). For a copy with no element, a curse for one, `calc1` is his weapon's damage and a third of `calc2` his physical
+  resistance. The mod strings `iblis_devour_got` (the skill's name follows it) and `iblis_devour_none` are shown over his head.
+- **The stat `skill_openlibrary`**, above 0 from a buff (skill server do 18): each copy he casts has his others cast as well, 4 frames apart, at the same enemy or place, at their own level
+  and for no mana. Buffs, Teleport and copies without `ItemEffect` (the held ones) are left out.
+
+### Champions' and uniques' modifiers as a crown, and more damage to them
+
+engine/patches/0484-iblis-crowns.patch; Iblis: Scions' Crown Theft and Regicide:
+
+- **The theft** is the held cast of "Skills copied from monsters" with skill server do 199 instead of 195 (start 71, client start 15 and do 122, `calc1`, `calc2` and `calc4` as there): what it takes
+  from a champion, unique or superunique is up to three of its modifiers, in the order it has them.
+- **What a modifier gives** is monumod.txt's `crown`, a column of the engine's own: `stat:base:more,stat:base:more`, stats by their itemstatcost.txt names, `more` in tenths for each skill level after the
+  first. A modifier without one can't be taken. `crownname` is its name over the thief's head, after the mod string `iblis_crown_got`; `iblis_crown_none` says there is none to take.
+- **The crown** is kept in three stats that the mod adds, `skill_crown1` to `skill_crown3` (`Saved` 1, `CSvBits` 8); a new one takes the old one's place. The first modifier is the thief's, as the
+  skill's `aurastate`, at the level of the skill, for as long as he has the skill. The rest are kept for other skills to use.
+- `skill_crowncurse`, a stat for a `crown`: with event function 52 as the skill's `auraeventfunc1` (`domeleedamage`) and `auraeventfunc2` (`domissiledamage`), each hit of his weapon has that percent
+  chance to curse what it hits with Amplify Damage.
+- **`skill_regicide`**, a stat by name, from a passive: that percent more damage, of every kind, to champions, uniques, superuniques and bosses.
 
 ### A blow that rallies his pets
 
@@ -1878,7 +1951,7 @@ Diablo II: Terror's End is completed for those near him and their party, and Tyr
 have completed the quest for who hasn't one. Each destroys his own on the Hellforge, laid on the anvil and struck three times with the
 Hellforge Hammer, which completes Terror's End for him and gives gems and a rune as Mephisto's stone does. The stone leaves his pack only
 with the last blow. A player keeps the hammer until he has destroyed both, and the forge is ready again after each stone. If he
-loses it, Hephasto has another for him in a later game (engine/patches/0530-hammer-again.patch).
+loses it, Hephasto has another for him in a later game (engine/patches/0530-hammer-again.patch); he drops one for each player who needs one (0532).
 The Lord of Destruction only: in a classic game his death does what it always did.
 
 
@@ -1957,7 +2030,9 @@ code that lays those is the only one that knows of insets.
 
 The River of Flame loses its bridge to the Sanctuary and is reached by its own stairs. The seals' bosses come on the
 nearest open ground in the Sanctuary, where 1.14d's search could end in the outer level or nowhere. A patch of levels.txt
-that gives both levels the same `Layer` puts them on one minimap.
+that gives both levels the same `Layer` puts them on one minimap. Tiles from another
+level type's files have no pictures on the minimap until automap.txt has rows for them under the level's own type: a patch table keyed
+`*row`, with `+` for each new row, adds them (engine/patches/0533-automap-rows.patch).
 
 ## File aliases
 
@@ -2102,6 +2177,17 @@ returns how many. A monster whose monstats `switchai` is 0 can't be taunted.
 strikes an enemy with the shield the caster holds as Smite does, from any distance, `nPercent` more than its own damage, with no stun; it returns the damage.
 `SkillNextEnemy(nX, nY, nRange, nLastId, ...)` finds the enemy Chain Lightning would go to next. While a player of a class drawn as one whole sprite is in a state with
 the states.txt column **`ShieldAway`** 1 he is drawn without his shield, though he wears it. One such state is looked for.
+
+**A missile thrown in an arc** (engine/patches/0614): `MissileLob(nPixels)`, once, from a `missile.move` behaviour's first frame, has the missile drawn higher on its way
+from where it is to where it is headed, `nPixels` at the middle. Only the picture rises: what it hits is on the ground, and the behaviour ends it where it lands
+(a row with `CollideType` 6 stops at walls only). A missile whose `iblisfloor` (0274) is 1 lies under everyone in Diablo I's places too.
+
+**What he holds** (engine/patches/0615): `WornItemType("staf")`, from a `worn.effect` or `worn.item` behaviour, is 1 while he holds an item of that itemtypes.txt kind in either
+hand. A passive's own `passiveitype` binds a stat to blows with such a weapon: Diablo II keeps it where a spell's damage doesn't look, so a mastery of an element
+"while holding a staff" is a state given while this is 1 (`WornState`).
+
+**A mastery of magic** (engine/patches/0616): the stat `passive_mag_mastery`, which 1.14d's itemstatcost.txt has and its code never reads, adds its percent to a skill's or
+missile's magic damage as `passive_fire_mastery` does to fire.
 
 **A change of weapons** (engine/patches/0606): a `worn.effect` or `worn.item` behaviour is asked with **`IBLIS_WORN_SWITCH`** when the player has changed to his
 other set of weapons. From any of its events it may use **`WornState`** (a state for some frames with stats, or its end), **`WornStateLeft`**, **`WornStateLonger`** (its end

@@ -1,0 +1,23 @@
+diff -ruN a/Source/D2Game/Ai/AiUtil.cpp b/Source/D2Game/Ai/AiUtil.cpp
+--- a/Source/D2Game/Ai/AiUtil.cpp	2026-12-25 11:14:42.274508312 -0800
++++ b/Source/D2Game/Ai/AiUtil.cpp	2026-12-25 11:14:42.323487826 -0800
+@@ -128,11 +128,14 @@
+ {
+     D2UnitStrc* pTarget;
+     int nDistance;
+-    int bCheckTargetCollision;
+-    int nMaxDistance;
+-    int nAreaTile;
+-    D2UnitStrc* pAlternativeTarget;
+-    int nAlternativeDistance;
++    struct // as D2AiTargetArgsStrc's tSearch, which the searches fill: its pointer aligns it (x64: at +16, not +12; x86: +8)
++    {
++        int bCheckTargetCollision;
++        int nMaxDistance;
++        int nAreaTile;
++        D2UnitStrc* pAlternativeTarget;
++        int nAlternativeDistance;
++    };
+ };
+ 
+ enum D2C_J07AiConstants

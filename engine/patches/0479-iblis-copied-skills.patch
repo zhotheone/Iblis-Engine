@@ -1,0 +1,433 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc.cpp b/Source/D2Client/UI/SkillDesc.cpp
+--- a/Source/D2Client/UI/SkillDesc.cpp	2026-12-25 02:24:10.695976586 -0800
++++ b/Source/D2Client/UI/SkillDesc.cpp	2026-12-25 02:24:10.844715109 -0800
+@@ -6681,3 +6681,19 @@
+ }
+ void __fastcall SKILLS_RegisterCltDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
+ static const int gbIblisCltDo121 = (SKILLS_RegisterCltDoFunction(121, &SKILLDESC_IblisCltDo121_Loop), 1);
++
++// Iblis Engine: skill client do 122 (engine/patches/0479), server do 195's half: the held cast stays at the end of its raised arms, and nothing flies
++int __fastcall SKILLDESC_IblisCltDo122_Hold(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    if (!pUnit || !STATES_CheckState(pUnit, STATE_INFERNO))
++        return 0;
++    if (pUnit->pAnimSeq)
++    {
++        UNITS_SetAnimationFrame(pUnit, 8);
++        pUnit->dwFrameCountPrecise = 0x500;
++    }
++    else
++        pUnit->nSeqCurrentFramePrecise = (pUnit->nSeqCurrentFramePrecise & 0xFFFFFF00) - 0x200;
++    return 1;
++}
++static const int gbIblisCltDo122 = (SKILLS_RegisterCltDoFunction(122, &SKILLDESC_IblisCltDo122_Hold), 1);
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-25 02:24:10.693082703 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-25 02:24:10.842486778 -0800
+@@ -372,6 +372,12 @@
+     {
+         return 0;
+     }
++    if (pSkillsTxtRecord->clientDo == 122)   // Iblis Engine (0479): held on a monster only
++    {
++        D2UnitStrc* pTarget = CUNIT_GetPathTargetUnit(pUnit);
++        if (!pTarget || pTarget->dwUnitType != UNIT_MONSTER)
++            return 0;
++    }
+     if (!STATES_CheckState(pUnit, STATE_INFERNO))
+     {
+         if (pSkillsTxtRecord->wPrgOverlay > 0 && pSkillsTxtRecord->wPrgOverlay < sgptDataTables->nOverlayTxtRecordCount)
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 02:24:10.629709121 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 02:24:10.839910193 -0800
+@@ -1305,6 +1305,28 @@
+         nStat = IBLIS_StatIdByName("item_classlessskillsdown");
+     return nStat;
+ }
++// Iblis Engine (engine/patches/0479): a skill of another class that a player has levels of his own in is a copy he took from a
++// monster (Iblis: Scions' Soul Imprint), in a mod whose itemstatcost.txt has `skill_copydamage`; nobody else ever has one
++static int IBLIS_CopyDamageStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_copydamage");
++    return nStat;
++}
++static int IBLIS_IsCopy(D2UnitStrc* pUnit, D2SkillStrc* pSkill)
++{
++    return IBLIS_CopyDamageStat() >= 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER && pSkill && pSkill->pSkillsTxt && pSkill->nOwnerGUID == -1
++        && pSkill->nSkillLevel > 0 && pSkill->pSkillsTxt->nCharClass >= 0 && pSkill->pSkillsTxt->nCharClass != (int)pUnit->dwClassId;
++}
++// a copy's damage takes the thief's skill_copydamage percent in place of its class's synergies; -1 for a skill that is no copy
++static int IBLIS_CopyDamage(D2UnitStrc* pUnit, D2SkillsTxt* pTxt, int nSkillId)
++{
++    if (IBLIS_CopyDamageStat() < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || pTxt->nCharClass < 0 || pTxt->nCharClass == (int)pUnit->dwClassId
++        || !IBLIS_IsCopy(pUnit, SKILLS_GetSkillById(pUnit, nSkillId, -1)))
++        return -1;
++    return D2_MAX(STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyDamageStat(), 0), 0);
++}
+ // 0x00644180
+ static int __stdcall SKILLS_GetBonusSkillLevel(D2UnitStrc* pUnit, D2SkillStrc* pSkill)
+ {
+@@ -1321,6 +1343,9 @@
+         return 0;
+     }
+ 
++    if (IBLIS_IsCopy(pUnit, pSkill))   // Iblis Engine (0479): its level is the thief's to set; an item that gives the skill at more wins
++        return D2_MAX(STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_NONCLASSSKILL, (unsigned short)nSkillId) - pSkill->nSkillLevel, 0);
++
+     int nSkillLevel = pSkill->nLevelBonus;
+     nSkillLevel += SKILLS_GetShrineSkillLevelBonus(pUnit);
+     nSkillLevel += STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_ALLSKILLS, (unsigned short)0);
+@@ -2080,6 +2105,10 @@
+         {
+             nDamage = nModMin;
+         }
++        else if (const int nCopy = IBLIS_CopyDamage(pUnit, pSkillsTxtRecord, nSkillId) + 1)   // Iblis Engine (0479)
++        {
++            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100);
++        }
+         else if (pSkillsTxtRecord->dwEDmgSymPerCalc != -1 && (nDamage > 256 || pSkillsTxtRecord->dwEMinLev[0]))
+         {
+             int nBonus = SKILLS_EvaluateSkillFormulaInl(pUnit, pSkillsTxtRecord->dwEDmgSymPerCalc, nSkillId, nSkillLevel);
+@@ -2122,6 +2151,10 @@
+         {
+             nDamage = nModMax;
+         }
++        else if (const int nCopy = IBLIS_CopyDamage(pUnit, pSkillsTxtRecord, nSkillId) + 1)   // Iblis Engine (0479)
++        {
++            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100);
++        }
+         else if (pSkillsTxtRecord->dwEDmgSymPerCalc != -1)
+         {
+             int nBonus = SKILLS_EvaluateSkillFormulaInl(pUnit, pSkillsTxtRecord->dwEDmgSymPerCalc, nSkillId, nSkillLevel);
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-25 02:24:10.678464445 -0800
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-25 02:24:10.841768225 -0800
+@@ -2499,6 +2499,7 @@
+ extern "C" void IBLIS_ThrowRefillPlayer(D2GameStrc* pGame, D2UnitStrc* pUnit);
+ extern "C" void IBLIS_LowLifePassives(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0197)
+ extern "C" void IBLIS_BladesUpdate(D2GameStrc* pGame);   // Iblis Engine (0459)
++extern "C" void IBLIS_LibraryUpdate(D2GameStrc* pGame);   // Iblis Engine (0479)
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame);   // Iblis Engine (0464)
+ extern "C" void IBLIS_TimedPetsUpdate(D2GameStrc* pGame);   // Iblis Engine (0190)
+ extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit);   // Iblis Engine (0293): UNIT/SUnitDmg.cpp
+@@ -2569,6 +2570,7 @@
+         GAME_ForEachIngameClient(pGame, IBLIS_FormsClient, 0);
+     GAME_ForEachIngameClient(pGame, IBLIS_ThrowRefillClient, pGame);   // Iblis Engine (0182)
+     IBLIS_BladesUpdate(pGame);   // Iblis Engine (0459): flying swords, D2Game SKILLS/SkillAma.cpp
++    IBLIS_LibraryUpdate(pGame);   // Iblis Engine (0479): skills copied from monsters, SKILLS/SkillNec.cpp
+     IBLIS_HuntUpdate(pGame);   // Iblis Engine (0464): marks that burst and shots that spring back, SKILLS/SkillNec.cpp
+     IBLIS_TimedPetsUpdate(pGame);   // Iblis Engine (0190): timed pets, D2Game SKILLS/SkillAma.cpp
+ }
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 02:24:10.676050548 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 02:24:10.847405183 -0800
+@@ -6540,3 +6540,307 @@
+         IBLIS_MissileSendToClients(pGame, pArrow);
+     }
+ }
++
++// Iblis Engine (engine/patches/0479): skills copied from monsters (Iblis: Scions' Soul Imprint and Library). Skill server start 71 and do 195, client start
++// 15 and do 122, sequence 6: a cast held on a monster, as Inferno is held. For each second it is held, on a monster at or below calc4 percent of its life,
++// there is a calc1 percent chance, calc2 more for each second before it, that the player copies one of its skills: a skill of the monster's whose
++// skills.txt `imprint` names a skill (its Id), or the one its monstats.txt `imprint` names, that he doesn't hold yet. The copies are kept newest first in
++// the saved stats skill_copy1 to skill_copy3, the oldest giving way; the skill is his at level calc3 while the slot is open: one, or the stat
++// skill_copyslots. The mod strings iblis_imprint_got, _strong and _none are shown over his head.
++#include "D2Packets.h"
++#include "D2Records.h"
++#include "D2Skills.h"
++#include "D2Unicode.h"
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
++void __fastcall SUNIT_RewindAnimationByFrames(D2GameStrc* pGame, D2UnitStrc* pUnit, int nFramesToRewind);
++void __fastcall D2GAME_PACKETS_SendPacket0x21_UpdateSkills(D2ClientStrc* pClient, D2UnitStrc* pUnit, unsigned short nSkillId, unsigned char nSkillLevel, unsigned char bRemove);
++typedef void (__fastcall* SUNIT_IterateFn)(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pArg);
++void __fastcall SUNIT_IterateLivingPlayers(D2GameStrc* pGame, SUNIT_IterateFn pfIterate, void* pArg);
++const Unicode* __fastcall D2LANG_GetStringFromTblIndex(unsigned short nIndex);
++D2SkillDescTxt* __fastcall TEXT_GetSkillDescTxtRecord(int nSkillId);
++struct D2GSPacketSrv26;
++void __fastcall D2GAME_PACKETS_SendPacket0x26_ServerMessage(D2ClientStrc* pClient, D2GSPacketSrv26* pPacket);
++
++static const int gnIblisCopies = 3;
++static int IBLIS_CopyStat(int nSlot)
++{
++    static int anStat[gnIblisCopies] = { -2, -2, -2 };
++    static const char* const aszStat[gnIblisCopies] = { "skill_copy1", "skill_copy2", "skill_copy3" };
++    if (anStat[nSlot] == -2)
++        anStat[nSlot] = IBLIS_StatIdByName(aszStat[nSlot]);
++    return anStat[nSlot];
++}
++
++static int IBLIS_CopySkill()   // the skill that copies: the row with server do 195
++{
++    static int nSkill = -2;
++    if (nSkill == -2)
++    {
++        nSkill = -1;
++        for (int i = 0; IBLIS_CopyStat(gnIblisCopies - 1) >= 0 && nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wSrvDoFunc == 195)
++                    nSkill = i;
++    }
++    return nSkill;
++}
++
++static int IBLIS_ImprintOf(const char* szTable, int nRecord)
++{
++    static const int nSkills = IBLIS_ModColumnId("skills", "imprint"), nMonsters = IBLIS_ModColumnId("monstats", "imprint");
++    const int nId = nRecord < 0 ? 0 : IBLIS_ModColumnInt(szTable[0] == 's' ? nSkills : nMonsters, nRecord, 0);
++    return nId > 0 && nId < sgptDataTables->nSkillsTxtRecordCount ? nId : 0;
++}
++
++static void IBLIS_ImprintSay(D2UnitStrc* pUnit, const char* szKey, int nSkillId)
++{
++    const wchar_t* pText = 0;
++    D2ClientStrc* pClient = UnitGetClient(pUnit, __FILE__, __LINE__);
++    if (!pClient || !IBLIS_ModStringByKey(szKey, &pText) || !pText)
++        return;
++    D2GSPacketSrv26 tPacket = {};
++    tPacket.nHeader = 0x26;
++    tPacket.nMessageType = 5;
++    tPacket.nUnitType = UNIT_PLAYER;
++    tPacket.dwUnitGUID = pUnit->dwUnitId;
++    int n = 0;
++    for (int i = 0; pText[i] && n < 200; ++i)
++        tPacket.szMessage[n++] = pText[i] < 256 ? (char)pText[i] : '?';
++    if (D2SkillDescTxt* pDesc = nSkillId > 0 ? TEXT_GetSkillDescTxtRecord(nSkillId) : 0)
++        if (const Unicode* pName = D2LANG_GetStringFromTblIndex(pDesc->wStrName))
++            for (int i = 0; pName[i].wChar && n < 250; ++i)
++                tPacket.szMessage[n++] = pName[i].wChar < 256 ? (char)pName[i].wChar : '?';
++    tPacket.szMessage[n] = 0;
++    D2GAME_PACKETS_SendPacket0x26_ServerMessage(pClient, &tPacket);
++}
++
++static void IBLIS_CopySetLevel(D2UnitStrc* pUnit, int nSkillId, int nLevel)
++{
++    const int bRemove = nLevel <= 0 && STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_NONCLASSSKILL, (unsigned short)nSkillId) <= 0;
++    if (bRemove)
++    {
++        D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nSkillId, -1);
++        if (UNITS_GetLeftSkill(pUnit) == pSkill)
++            D2GAME_AssignSkill(pUnit, 1, SKILL_ATTACK, -1);
++        if (UNITS_GetRightSkill(pUnit) == pSkill)
++            D2GAME_AssignSkill(pUnit, 0, SKILL_ATTACK, -1);
++        if (UNITS_GetUsedSkill(pUnit) == pSkill)
++            UNITS_SetUsedSkill(pUnit, 0);
++    }
++    D2GAME_SetSkills(pUnit, nSkillId, nLevel < 0 ? 0 : nLevel, bRemove);
++    if (D2ClientStrc* pClient = UnitGetClient(pUnit, __FILE__, __LINE__))
++        D2GAME_PACKETS_SendPacket0x21_UpdateSkills(pClient, pUnit, (unsigned short)nSkillId, (unsigned char)(nLevel < 0 ? 0 : nLevel), (unsigned char)bRemove);
++}
++
++// his copies as his skills: those in open slots at the thief's level, no other skill of another class
++static void __fastcall IBLIS_LibraryApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
++{
++    static int nSlotStat = -2;
++    if (nSlotStat == -2)
++        nSlotStat = IBLIS_StatIdByName("skill_copyslots");
++    const int nThief = IBLIS_CopySkill();
++    if (!pUnit || !pUnit->pSkills || pUnit->dwUnitType != UNIT_PLAYER)
++        return;
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nThief);
++    D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nThief, -1);
++    const int nSkillLevel = pSkill ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
++    int nLevel = 0, nSlots = 0;
++    if (nSkillLevel > 0)
++    {
++        nLevel = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nThief, nSkillLevel);
++        nLevel = nLevel < 1 ? 1 : nLevel > 99 ? 99 : nLevel;
++        nSlots = nSlotStat >= 0 ? STATLIST_UnitGetStatValue(pUnit, nSlotStat, 0) : 0;
++        nSlots = nSlots < 1 ? 1 : nSlots > gnIblisCopies ? gnIblisCopies : nSlots;
++    }
++    int anCopy[gnIblisCopies];
++    for (int i = 0; i < gnIblisCopies; ++i)
++        anCopy[i] = i < nSlots ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i), 0) : 0;
++    int anGone[16], nGone = 0;
++    for (D2SkillStrc* p = SKILLS_GetFirstSkillFromSkillList(pUnit->pSkills); p && nGone < 16; p = SKILLS_GetNextSkill(p))
++        if (p->pSkillsTxt && p->nOwnerGUID == -1 && p->nSkillLevel > 0 && p->pSkillsTxt->nCharClass >= 0 && p->pSkillsTxt->nCharClass != (int)pUnit->dwClassId)
++        {
++            int bHeld = 0;
++            for (int i = 0; i < gnIblisCopies; ++i)
++                bHeld |= anCopy[i] == p->pSkillsTxt->nSkillId;
++            if (!bHeld)
++                anGone[nGone++] = p->pSkillsTxt->nSkillId;
++        }
++    for (int i = 0; i < nGone; ++i)
++        IBLIS_CopySetLevel(pUnit, anGone[i], 0);
++    for (int i = 0; i < gnIblisCopies; ++i)
++    {
++        D2SkillsTxt* pCopy = anCopy[i] > 0 ? SKILLS_GetSkillsTxtRecord(anCopy[i]) : 0;
++        if (!pCopy || pCopy->nCharClass < 0 || pCopy->nCharClass == (int)pUnit->dwClassId)
++            continue;
++        D2SkillStrc* pHas = SKILLS_GetSkillById(pUnit, anCopy[i], -1);
++        if (!pHas || pHas->nSkillLevel != nLevel)
++        {
++            IBLIS_CopySetLevel(pUnit, anCopy[i], nLevel);
++        }
++    }
++}
++
++extern "C" void IBLIS_LibraryUpdate(D2GameStrc* pGame)
++{
++    if (IBLIS_CopySkill() > 0 && !(pGame->dwGameFrame % 25))
++        SUNIT_IterateLivingPlayers(pGame, IBLIS_LibraryApply, 0);
++}
++
++// one of the monster's skills that can be copied and that he doesn't hold; 0 for none, -1 when it has some and he holds them all
++static int IBLIS_ImprintPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)
++{
++    const int nClass = pMonster->dwClassId;
++    D2MonStatsTxt* pMon = nClass >= 0 && nClass < sgptDataTables->nMonStatsTxtRecordCount ? &sgptDataTables->pMonStatsTxt[nClass] : 0;
++    int anFrom[9], nFrom = 0, nHeld = 0;
++    for (int i = 0; pMon && i < 9; ++i)
++    {
++        const int nCopy = i < 8 ? IBLIS_ImprintOf("skills", pMon->nSkill[i]) : IBLIS_ImprintOf("monstats", pMonster->dwClassId);
++        int bSkip = nCopy <= 0;
++        for (int j = 0; j < nFrom; ++j)
++            bSkip |= anFrom[j] == nCopy;
++        if (bSkip)
++            continue;
++        D2SkillStrc* pHas = SKILLS_GetSkillById(pUnit, nCopy, -1);
++        if (pHas && pHas->nSkillLevel > 0)
++            ++nHeld;
++        else
++            anFrom[nFrom++] = nCopy;
++    }
++    return nFrom ? anFrom[SEED_RollRandomNumber_Inline(&pUnit->pSeed) % nFrom] : nHeld ? -1 : 0;
++}
++
++// done, but he may hold the button still: nothing more until he lets go and presses again
++static void IBLIS_ImprintEnd(D2UnitStrc* pUnit)
++{
++    if (D2SkillStrc* pSkill = UNITS_GetUsedSkill(pUnit))
++        SKILLS_SetParam1(pSkill, -1);
++}
++
++static void __fastcall IBLIS_ImprintStateGone(D2UnitStrc* pUnit, int nState, D2StatListStrc*)
++{
++    STATES_ToggleState(pUnit, nState, 0);
++}
++
++static int __fastcall SKILLS_IblisSrvDo195_Imprint(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
++int __fastcall SKILLS_ConsumeSkillMana(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nSkillId, int nSkillLevel);
++static int __fastcall SKILLS_IblisSrvSt71_Imprint(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    D2SkillStrc* pSkill = pUnit ? UNITS_GetUsedSkill(pUnit) : 0;
++    D2UnitStrc* pTarget = pUnit ? SUNIT_GetTargetUnit(pGame, pUnit) : 0;
++    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || !pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget))
++        return 0;
++    D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pUnit, STATE_INFERNO);
++    // a held button asks every 2 frames: after a steal, a longer gap is a new press (Param4 is the frame of the last)
++    const int nGap = (int)pGame->dwGameFrame - SKILLS_GetParam4(pSkill);
++    SKILLS_SetParam4(pSkill, pGame->dwGameFrame);
++    if (pList && STATES_CheckState(pUnit, STATE_INFERNO) && (SKILLS_GetParam1(pSkill) >= 0 || nGap <= 4))   // held on
++    {
++        STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + 7);
++        EVENT_SetEvent(pGame, pUnit, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + 7, 0, 0);
++        SUNIT_RewindAnimationByFrames(pGame, pUnit, 1);
++        if (SKILLS_GetParam1(pSkill) >= 0 && SKILLS_IblisSrvDo195_Imprint(pGame, pUnit, nSkillId, nSkillLevel)
++            && !SKILLS_ConsumeSkillMana(pGame, pUnit, nSkillId, nSkillLevel))   // the button's next word comes before the do function's frame
++            IBLIS_ImprintEnd(pUnit);
++        return 1;
++    }
++    if (STATLIST_UnitGetStatValue(pUnit, STAT_MANA, 0) < pTxt->wStartMana << 8)
++        return 0;
++    if (pList)   // of the cast he let go of a moment ago
++        STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + 21);
++    else if ((pList = STATLIST_AllocStatList(pGame->pMemoryPool, 2, pGame->dwGameFrame + 21, UNIT_PLAYER, pUnit->dwUnitId)) != 0)
++    {
++        D2COMMON_10475_PostStatToStatList(pUnit, pList, 1);
++        STATLIST_SetStatRemoveCallback(pList, IBLIS_ImprintStateGone);
++        STATLIST_SetState(pList, STATE_INFERNO);
++    }
++    else
++        return 0;
++    EVENT_SetEvent(pGame, pUnit, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + 21, 0, 0);
++    STATES_ToggleState(pUnit, STATE_INFERNO, 1);
++    SKILLS_SetParam1(pSkill, 0);
++    SKILLS_SetParam2(pSkill, pTarget->dwUnitId);
++    return 1;
++}
++
++static int __fastcall SKILLS_IblisSrvDo195_Imprint(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    D2SkillStrc* pSkill = pUnit ? UNITS_GetUsedSkill(pUnit) : 0;
++    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || IBLIS_CopySkill() != nSkillId)
++        return 0;
++    pUnit->dwFlags &= ~UNITFLAG_SKSRVDOFUNC;
++    D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, SKILLS_GetParam2(pSkill));
++    if (!STATES_CheckState(pUnit, STATE_INFERNO) || SKILLS_GetParam1(pSkill) < 0)
++        return 0;
++    if (!pTarget || SUNIT_IsDead(pTarget))
++    {
++        IBLIS_ImprintEnd(pUnit);
++        return 0;
++    }
++    int nHeld = 0;   // seconds; Param1 is the frame of the next, Param3 its number
++    if (!SKILLS_GetParam1(pSkill))
++    {
++        if (IBLIS_ImprintPick(pUnit, pTarget) <= 0)
++        {
++            IBLIS_ImprintSay(pUnit, "iblis_imprint_none", 0);
++            IBLIS_ImprintEnd(pUnit);
++            return 0;
++        }
++    }
++    else
++        nHeld = SKILLS_GetParam3(pSkill);
++    const int bSecond = !nHeld || (int)pGame->dwGameFrame >= SKILLS_GetParam1(pSkill);
++    if (bSecond)
++    {
++        SKILLS_SetParam1(pSkill, pGame->dwGameFrame + 25);
++        SKILLS_SetParam3(pSkill, nHeld + 1);
++        const int nMax = STATLIST_GetMaxLifeFromUnit(pTarget) >> 8, nLife = STATLIST_UnitGetStatValue(pTarget, STAT_HITPOINTS, 0) >> 8;
++        const int bWeak = nMax > 0 && (long long)nLife * 100 <= (long long)nMax * SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[3], nSkillId, nSkillLevel);
++        if (!nHeld && !bWeak)
++            IBLIS_ImprintSay(pUnit, "iblis_imprint_strong", 0);
++        if (pTxt->wAuraTargetState > 0 && pTxt->wAuraTargetState < sgptDataTables->nStatesTxtRecordCount)
++        {
++            if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState))
++            {
++                STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + 30);
++                EVENT_SetEvent(pGame, pTarget, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + 30, 0, 0);
++            }
++            else
++            {
++                D2CurseStrc tCurse = {};
++                tCurse.pUnit = pUnit;
++                tCurse.pTarget = pTarget;
++                tCurse.nSkill = nSkillId;
++                tCurse.nSkillLevel = nSkillLevel;
++                tCurse.nDuration = 30;
++                tCurse.nStat = -1;
++                tCurse.nState = pTxt->wAuraTargetState;
++                SKILLS_ApplyStateEffect(&tCurse);
++            }
++        }
++        const int nChance = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel)
++            + (nHeld - 1) * SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++        if (nHeld && bWeak && (int)(SEED_RollRandomNumber_Inline(&pUnit->pSeed) % 100) < nChance)
++        {
++            const int nCopy = IBLIS_ImprintPick(pUnit, pTarget);
++            if (nCopy > 0)
++            {
++                for (int i = gnIblisCopies - 1; i > 0; --i)
++                    STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(i), STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i - 1), 0), 0);
++                STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(0), nCopy, 0);
++                IBLIS_LibraryApply(pGame, pUnit, 0);
++                IBLIS_ImprintSay(pUnit, "iblis_imprint_got", nCopy);
++            }
++            else
++                IBLIS_ImprintSay(pUnit, "iblis_imprint_none", 0);
++            IBLIS_ImprintEnd(pUnit);
++            return 1;
++        }
++    }
++    SUNIT_RewindAnimationByFrames(pGame, pUnit, 1);
++    return bSecond;   // with usemanaondo each second costs the skill's mana
++}
++static const int gbIblisSrvImprint = (SKILLS_RegisterSrvStartFunction(71, &SKILLS_IblisSrvSt71_Imprint), SKILLS_RegisterSrvDoFunction(195, &SKILLS_IblisSrvDo195_Imprint), 1);

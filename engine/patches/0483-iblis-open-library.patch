@@ -1,0 +1,124 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 11:23:35.223816461 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 11:23:35.282241049 -0800
+@@ -5495,7 +5495,7 @@
+     int nVolleys;          // or, above 0, how often more all his traps go off (0473)
+     int nDiveGUID;         // or, 0 and up, whom a hawk strikes (0476)
+     int nSwarmGUID;        // or, 0 and up, whom bats bite, nDamage times more (0477)
+-    int bEcho;             // or a copied skill cast again (0482), at nEnemyGUID or at nX, nY
++    int bEcho;             // or a copied skill cast again (0482), at nEnemyGUID or at nX, nY; 2: another copy with it (0483)
+ };
+ static const int gnIblisHunts = 128;
+ static IblisHunt gIblisHunts[gnIblisHunts];
+@@ -7021,8 +7021,10 @@
+     return nState;
+ }
+ 
++static void IBLIS_OpenLibrary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt);   // (0483)
+ void IBLIS_EchoCopy(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt)
+ {
++    IBLIS_OpenLibrary(pGame, pUnit, pTxt);
+     const int nState = IBLIS_EchoState();
+     if (nState < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pTxt || !pTxt->wItemEffect || pTxt->nCharClass < 0 || pTxt->nCharClass == (int)pUnit->dwClassId
+         || !STATES_CheckState(pUnit, nState))
+@@ -7036,7 +7038,7 @@
+     if (nLevel <= 0 || !D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY))
+         return;
+     for (int i = 0; i < gnIblisHunts; ++i)   // one is on its way
+-        if (gIblisHunts[i].pGame == pGame && gIblisHunts[i].bEcho && gIblisHunts[i].nOwnerGUID == (int)pUnit->dwUnitId)
++        if (gIblisHunts[i].pGame == pGame && gIblisHunts[i].bEcho == 1 && gIblisHunts[i].nOwnerGUID == (int)pUnit->dwUnitId)
+             return;
+     if (IblisHunt* p = IBLIS_HuntNew(pGame, pUnit, 8, pTxt->nSkillId, nLevel))
+     {
+@@ -7056,5 +7058,90 @@
+         pTarget && !SUNIT_IsDead(pTarget) ? SKILLITEM_CastSkillOnTarget(pOwner, t.nSkill, t.nSkillLevel, pTarget, 1)
+             : SKILLITEM_CastSkillOnPosition(pOwner, t.nSkill, t.nSkillLevel, t.nX, t.nY, 1);
+     }
+-    SKILLS_RemoveStatesInGroup(pOwner, IBLIS_EchoState(), 1);
++    if (t.bEcho == 1)
++        SKILLS_RemoveStatesInGroup(pOwner, IBLIS_EchoState(), 1);
+ }
++
++// Iblis Engine (engine/patches/0483): all copied skills at once (Iblis: Scions' Open Library). While its player has the stat skill_openlibrary above 0, each
++// copy (0479) he casts has his other copies cast as well, 4 frames apart, at the same enemy or place, at their own level and for no mana: every one an item can cast
++// (`ItemEffect`) but buffs and Teleport.
++static void IBLIS_OpenLibrary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_openlibrary");
++    if (nStat < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pTxt || !pTxt->wItemEffect || pTxt->nCharClass < 0 || pTxt->nCharClass == (int)pUnit->dwClassId
++        || pTxt->wSrvDoFunc == 18 || pTxt->wSrvDoFunc == 27 || STATLIST_UnitGetStatValue(pUnit, nStat, 0) <= 0 || !IBLIS_CopyLevel(pUnit, pTxt->nSkillId))
++        return;
++    int nX = 0, nY = 0;
++    if (!D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY))
++        return;
++    D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++    int nWait = 0;
++    for (int i = 0; i < gnIblisCopies; ++i)
++    {
++        const int nCopy = IBLIS_CopyStat(i) >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i), 0) : 0, nLevel = IBLIS_CopyLevel(pUnit, nCopy);
++        D2SkillsTxt* pCopy = nLevel > 0 && nCopy != pTxt->nSkillId ? SKILLS_GetSkillsTxtRecord(nCopy) : 0;
++        if (!pCopy || !pCopy->wItemEffect || pCopy->wSrvDoFunc == 18 || pCopy->wSrvDoFunc == 27)
++            continue;
++        if (IblisHunt* p = IBLIS_HuntNew(pGame, pUnit, nWait += 4, nCopy, nLevel))
++        {
++            p->bEcho = 2;
++            p->nX = nX;
++            p->nY = nY;
++            p->nEnemyGUID = pTarget && pTarget->dwUnitType == UNIT_MONSTER ? pTarget->dwUnitId : -1;
++        }
++    }
++}
++
++// Iblis Engine (engine/patches/0483): skill server do 198, a copied skill for a buff (Iblis: Scions' Devour Imprint). The player's oldest copy is gone, and for auralencalc
++// frames its aurastate gives him what fits the copy's element: calc1 percent more damage with that element's skills and calc2 to its resistance; for a copy without an
++// element, calc1 percent more damage with his weapon and a third of calc2 to physical resistance. Magic resistance is a third of calc2 too.
++static int __fastcall SKILLS_IblisSrvDo198_Devour(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    int nSlot = gnIblisCopies - 1, nCopy = 0;
++    for (; nSlot >= 0; --nSlot)
++    {
++        nCopy = IBLIS_CopyStat(nSlot) >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(nSlot), 0) : 0;
++        if (IBLIS_CopyLevel(pUnit, nCopy) > 0)
++            break;
++    }
++    D2SkillsTxt* pCopy = nSlot >= 0 ? SKILLS_GetSkillsTxtRecord(nCopy) : 0;
++    if (!pCopy)
++    {
++        IBLIS_ImprintSay(pUnit, "iblis_devour_none", 0);
++        return 0;
++    }
++    static const short aStat[6][2] = { { STAT_DAMAGEPERCENT, STAT_DAMAGERESIST }, { STAT_PASSIVE_FIRE_MASTERY, STAT_FIRERESIST }, { STAT_PASSIVE_LTNG_MASTERY, STAT_LIGHTRESIST },
++        { STAT_PASSIVE_MAG_MASTERY, STAT_MAGICRESIST }, { STAT_PASSIVE_COLD_MASTERY, STAT_COLDRESIST }, { STAT_PASSIVE_POIS_MASTERY, STAT_POISONRESIST } };   // by elemtypes.txt
++    const int nElem = pCopy->nEType > 0 && pCopy->nEType < 6 ? pCopy->nEType : 0;
++    const int nMore = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    int nResist = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    if (nElem == 0 || nElem == 3)
++        nResist /= 3;
++
++    SKILLS_RemoveStatesInGroup(pUnit, pTxt->nAuraState, 1);
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pUnit;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->nAuraState;
++    D2StatListStrc* pList = SKILLS_ApplyStateEffect(&tCurse);
++    if (!pList)
++        return 0;
++    STATLIST_SetStatIfListIsValid(pList, aStat[nElem][0], nMore, 0);
++    STATLIST_SetStatIfListIsValid(pList, aStat[nElem][1], nResist, 0);
++    STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
++    for (int i = nSlot; i < gnIblisCopies; ++i)   // and any that had given way before it, which must not come back
++        STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(i), 0, 0);
++    IBLIS_LibraryApply(pGame, pUnit, 0);
++    IBLIS_ImprintSay(pUnit, "iblis_devour_got", nCopy);
++    return 1;
++}
++static const int gbIblisSrvDevour = (SKILLS_RegisterSrvDoFunction(198, &SKILLS_IblisSrvDo198_Devour), 1);

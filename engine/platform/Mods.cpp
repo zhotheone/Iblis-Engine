@@ -3207,6 +3207,8 @@ extern "C" int IBLIS_SkillState(int nUnitType, unsigned int nUnitId, const char*
 extern "C" int IBLIS_SkillRandom(int nRange);
 extern "C" int IBLIS_MissileTurn(int nX, int nY);
 extern "C" int IBLIS_MissileEnd(void);
+extern "C" int IBLIS_MissileLob(int nPixels);   // 0614
+extern "C" int IBLIS_WornItemType(const char* szCode);   // 0615
 extern "C" int IBLIS_MissileSpawn(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY);
 extern "C" int IBLIS_MissileFindUnit(int nRadius, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
 extern "C" int IBLIS_SkillUnitLife(int nUnitType, unsigned int nUnitId, int* pnLife, int* pnMaxLife);
@@ -3640,6 +3642,8 @@ void LoadNatives(ModState& tState)
         tEngine.SkillTauntAround = &IBLIS_SkillTauntAround;   // 0612
         tEngine.SkillShieldHit = &IBLIS_SkillShieldHit;   // 0613
         tEngine.SkillNextEnemy = &IBLIS_SkillNextEnemy;
+        tEngine.MissileLob = &IBLIS_MissileLob;   // 0614
+        tEngine.WornItemType = &IBLIS_WornItemType;   // 0615
         tEngine.UserGoldRoom = &IBLIS_UserGoldRoom;
         tEngine.UserRechargeItem = &IBLIS_UserRechargeItem;   // 0301
         tEngine.QuestPlayerItem = &QuestPlayerItem;
@@ -6422,6 +6426,49 @@ std::string StateFileFor(const char* szSavePath, const std::string& sModId)
         sPath.resize(sPath.size() - 4);
     return sPath + "." + sModId + ".state";
 }
+
+// A mod's blocks as its file holds them, and back
+std::string StateBytes(const std::array<std::string, 3>& aBlocks)
+{
+    std::string sData = "IBST";
+    const unsigned int nVersion = 1;
+    sData.append(reinterpret_cast<const char*>(&nVersion), 4);
+    for (const std::string& sBlock : aBlocks)
+    {
+        const unsigned int nSize = static_cast<unsigned int>(sBlock.size());
+        sData.append(reinterpret_cast<const char*>(&nSize), 4);
+        sData += sBlock;
+    }
+    return sData;
+}
+
+bool StateFromBytes(const std::string& sData, std::array<std::string, 3>& aBlocks)
+{
+    if (sData.size() < 8 || sData.compare(0, 4, "IBST") != 0)
+        return false;
+    size_t nAt = 8;
+    for (int i = 0; i < 3 && nAt + 4 <= sData.size(); ++i)
+    {
+        unsigned int nSize = 0;
+        memcpy(&nSize, sData.data() + nAt, 4);
+        nAt += 4;
+        if (nSize > sData.size() - nAt)
+            break;
+        aBlocks[i] = sData.substr(nAt, nSize);
+        nAt += nSize;
+    }
+    return true;
+}
+
+void WriteStateFile(const std::string& sPath, const std::string& sData)
+{
+    HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return;
+    DWORD nWritten = 0;
+    WriteFile(hFile, sData.data(), static_cast<DWORD>(sData.size()), &nWritten, nullptr);
+    CloseHandle(hFile);
+}
 }
 
 // When a character's .d2s has been read and his unit made: his mods' state, from their files
@@ -6440,31 +6487,164 @@ extern "C" void IBLIS_ModLoadCharacterState(const char* szSavePath, unsigned int
         return;
     for (const auto& pMod : State().aMods)
     {
-        const std::string sData = ReadDiskFile(StateFileFor(szSavePath, pMod->sId));
-        if (sData.size() < 8 || sData.compare(0, 4, "IBST") != 0)
-            continue;
-        std::array<std::string, 3>& aBlocks = tStates[Lower(pMod->sId)];
-        size_t nAt = 8;
-        for (int i = 0; i < 3 && nAt + 4 <= sData.size(); ++i)
-        {
-            unsigned int nSize = 0;
-            memcpy(&nSize, sData.data() + nAt, 4);
-            nAt += 4;
-            if (nSize > sData.size() - nAt)
-                break;
-            aBlocks[i] = sData.substr(nAt, nSize);
-            nAt += nSize;
-        }
+        std::array<std::string, 3> aBlocks;
+        if (StateFromBytes(ReadDiskFile(StateFileFor(szSavePath, pMod->sId)), aBlocks))
+            tStates[Lower(pMod->sId)] = aBlocks;
     }
 }
 
-// A character the server got from his own computer (a TCP/IP or open game's player joining another's game): no state
-// file of his is here, so his mods' state starts empty for the game (engine/patches/0418), as Diablo's multiplayer
-// quests start with each game. Before, he had none at all: StateRead said "no such player" and a mod's quest code did
-// nothing for him (the Darkening's Wounded Townsman took a joining player's click and said nothing).
+// ---- A mod's state in a game over a network (engine/patches/0531) ----
+//
+// The server of a TCP/IP or open game has no file of its players (its host's own character included): each client sends
+// his .d2s as he joins and gets it back whenever Diablo II saves. His mods' state goes with it, behind the .d2s: for each mod a
+// byte for the length of its id, the id, a 32-bit size and the bytes its .state file holds; then the 32-bit size of all
+// that and "IBSE". The .d2s says its own size, so what is behind it is told apart from it. A state too big for the room
+// has the size 0: the server then leaves the player's file as it is. Only mods that run here are read or written.
+namespace
+{
+const int STATE_TAIL_END = 8;
+
+std::map<unsigned int, std::set<std::string>>& WithheldStates()   // those whose size was 0
+{
+    static std::map<unsigned int, std::set<std::string>> aStates;
+    return aStates;
+}
+
+int SaveSizeWithoutState(const unsigned char* pSave, int nSize)
+{
+    if (!pSave || nSize < 0x14F + STATE_TAIL_END || memcmp(pSave + nSize - 4, "IBSE", 4) != 0)
+        return nSize;
+    unsigned int nMagic = 0, nVersion = 0, nFile = 0, nTail = 0;
+    memcpy(&nMagic, pSave, 4);
+    memcpy(&nVersion, pSave + 4, 4);
+    memcpy(&nFile, pSave + 8, 4);
+    memcpy(&nTail, pSave + nSize - STATE_TAIL_END, 4);
+    if (nMagic != 0xAA55AA55 || nVersion <= 0x5B || nTail > static_cast<unsigned int>(nSize - STATE_TAIL_END) || nFile != nSize - STATE_TAIL_END - nTail)
+        return nSize;
+    return static_cast<int>(nFile);
+}
+
+// Each mod's bytes behind a save, for the mods that run here
+template <class F> void EachStateInSave(const unsigned char* pSave, int nSize, F fn)
+{
+    const int nFile = SaveSizeWithoutState(pSave, nSize);
+    if (nFile == nSize || !State().bActive)
+        return;
+    const std::string sTail(reinterpret_cast<const char*>(pSave) + nFile, nSize - STATE_TAIL_END - nFile);
+    for (size_t nAt = 0; nAt < sTail.size();)
+    {
+        const size_t nId = static_cast<unsigned char>(sTail[nAt++]);
+        if (sTail.size() - nAt < nId + 4)
+            return;
+        const std::string sId = Lower(sTail.substr(nAt, nId));
+        nAt += nId;
+        unsigned int nBytes = 0;
+        memcpy(&nBytes, sTail.data() + nAt, 4);
+        nAt += 4;
+        if (nBytes > sTail.size() - nAt)
+            return;
+        for (const auto& pMod : State().aMods)
+            if (Lower(pMod->sId) == sId)
+            {
+                fn(sId, sTail.substr(nAt, nBytes));
+                break;
+            }
+        nAt += nBytes;
+    }
+}
+
+int PutStatesBehindSave(const std::map<std::string, std::string>& aStates, void* pSave, int nSize, int nMax)
+{
+    std::string sTail;
+    for (const auto& tMod : aStates)
+    {
+        if (tMod.first.size() > 255)
+            continue;
+        std::string sEntry(1, static_cast<char>(tMod.first.size()));
+        sEntry += tMod.first;
+        // room is kept for the others' "too big"
+        const bool bFits = nSize + sTail.size() + sEntry.size() + 4 + tMod.second.size() + STATE_TAIL_END + 260 * aStates.size() <= static_cast<size_t>(nMax);
+        const unsigned int nBytes = bFits ? static_cast<unsigned int>(tMod.second.size()) : 0;
+        sEntry.append(reinterpret_cast<const char*>(&nBytes), 4);
+        sTail += sEntry;
+        if (bFits)
+            sTail += tMod.second;
+    }
+    if (sTail.empty() || nSize + sTail.size() + STATE_TAIL_END > static_cast<size_t>(nMax))
+        return nSize;
+    const unsigned int nTail = static_cast<unsigned int>(sTail.size());
+    sTail.append(reinterpret_cast<const char*>(&nTail), 4);
+    sTail += "IBSE";
+    memcpy(static_cast<char*>(pSave) + nSize, sTail.data(), sTail.size());
+    return nSize + static_cast<int>(sTail.size());
+}
+}
+
+extern "C" int IBLIS_ModSaveSize(const void* pSave, int nSize)
+{
+    return SaveSizeWithoutState(static_cast<const unsigned char*>(pSave), nSize);
+}
+
+// The client, joining: his files' state behind the save he sends. The new size
+extern "C" int IBLIS_ModStateFilesToSave(const char* szSavePath, void* pSave, int nSize, int nMax)
+{
+    std::map<std::string, std::string> aStates;
+    if (State().bActive)
+        for (const auto& pMod : State().aMods)
+        {
+            const std::string sData = ReadDiskFile(StateFileFor(szSavePath, pMod->sId));
+            if (sData.size() >= 8 && sData.compare(0, 4, "IBST") == 0)
+                aStates[Lower(pMod->sId)] = sData;
+        }
+    return PutStatesBehindSave(aStates, pSave, nSize, nMax);
+}
+
+// The server, as he joins
+extern "C" void IBLIS_ModStateFromSave(unsigned int nPlayerId, const void* pSave, int nSize)
+{
+    CharacterStates& tStates = PlayerStates()[nPlayerId];
+    std::set<std::string>& aWithheld = WithheldStates()[nPlayerId];
+    aWithheld.clear();
+    EachStateInSave(static_cast<const unsigned char*>(pSave), nSize, [&](const std::string& sId, const std::string& sData)
+    {
+        std::array<std::string, 3> aBlocks;
+        if (sData.empty())
+            aWithheld.insert(sId);
+        else if (StateFromBytes(sData, aBlocks))
+            tStates[sId] = aBlocks;
+    });
+}
+
+// The server, as it saves him: his state behind the save he gets. The new size
+extern "C" int IBLIS_ModStateToSave(unsigned int nPlayerId, void* pSave, int nSize, int nMax)
+{
+    std::map<std::string, std::string> aStates;
+    const auto it = PlayerStates().find(nPlayerId);
+    if (State().bActive && it != PlayerStates().end())
+        for (const auto& tMod : it->second)
+            if (!WithheldStates()[nPlayerId].count(tMod.first))
+                aStates[tMod.first] = StateBytes(tMod.second);
+    return PutStatesBehindSave(aStates, pSave, nSize, nMax);
+}
+
+// The client, as the save comes back: the state to his files
+extern "C" void IBLIS_ModStateSaveToFiles(const char* szSavePath, const void* pSave, int nSize)
+{
+    EachStateInSave(static_cast<const unsigned char*>(pSave), nSize, [&](const std::string& sId, const std::string& sData)
+    {
+        std::array<std::string, 3> aBlocks;
+        if (StateFromBytes(sData, aBlocks))
+            WriteStateFile(StateFileFor(szSavePath, sId), StateBytes(aBlocks));
+    });
+}
+
+// A character the server got from his own computer: his mods' state starts empty (engine/patches/0418), and is then what came
+// behind his save, if anything did. Before 0418 he had none at all: StateRead said "no such player" and a mod's quest
+// code did nothing for him (the Darkening's Wounded Townsman took a joining player's click and said nothing).
 extern "C" void IBLIS_ModStartCharacterState(unsigned int nPlayerId)
 {
     PlayerStates()[nPlayerId].clear();
+    WithheldStates()[nPlayerId].clear();
 }
 
 // After a character's .d2s is written: his mods' state, to their files (a mod with none written has none)
@@ -6474,23 +6654,7 @@ extern "C" void IBLIS_ModSaveCharacterState(const char* szSavePath, unsigned int
     if (it == PlayerStates().end() || !State().bActive)
         return;
     for (const auto& tMod : it->second)
-    {
-        std::string sData = "IBST";
-        const unsigned int nVersion = 1;
-        sData.append(reinterpret_cast<const char*>(&nVersion), 4);
-        for (const std::string& sBlock : tMod.second)
-        {
-            const unsigned int nSize = static_cast<unsigned int>(sBlock.size());
-            sData.append(reinterpret_cast<const char*>(&nSize), 4);
-            sData += sBlock;
-        }
-        HANDLE hFile = CreateFileA(StateFileFor(szSavePath, tMod.first).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-        if (hFile == INVALID_HANDLE_VALUE)
-            continue;
-        DWORD nWritten = 0;
-        WriteFile(hFile, sData.data(), static_cast<DWORD>(sData.size()), &nWritten, nullptr);
-        CloseHandle(hFile);
-    }
+        WriteStateFile(StateFileFor(szSavePath, tMod.first), StateBytes(tMod.second));
 }
 
 extern "C" int IBLIS_StateRead(const char* szModId, unsigned int nPlayerId, int nDifficulty, void* pBuffer, int nMax)
@@ -6777,6 +6941,8 @@ static const char* const kIntColumns[][2] = {
     { "skills", "localdelay" },               // 0220: the skill's own cooldown, in frames
     { "skills", "localdelaylevel" },          // 0474: the frames that each level after the first takes off it
     { "monstats", "fetchgold" },              // 0474: a pet with Totem's AI fetches gold for its owner from this far
+    { "skills", "imprint" },                  // 0479: the skill (its Id) that a player who copies this one from a monster gets
+    { "monstats", "imprint" },                // 0479: the skill (its Id) to be copied from a monster whose spell is no skill of skills.txt
     { "charstats", "minimumcastingdelay" },   // 0220: the least a class's delay or cooldown lasts, in frames
     { "skills", "alwayshit" },                // 0220: no to-hit roll, block or dodge
     { "skills", "noblock" },                  // 0282: the skill's melee hits can't be blocked (to-hit and dodges stay)
@@ -7102,6 +7268,8 @@ extern "C" int IBLIS_HudInfoEnabled()
 // Consume bonuses, which resurrected_tables.py writes as monstats.txt columns by the monster they belong to.
 static const char* const kStrColumns[][2] = {
     { "skills", "manacutstat" },    // 0297
+    { "monumod", "crown" },         // 0484: what a player who wears a champion's or unique's modifier has of it, "stat:base:more,..."
+    { "monumod", "crownname" },     // 0484: the modifier's name over his head
     { "skills", "passiveitype1" },  // 0605
     { "skills", "passiveitype2" },  // 0605
     { "skills", "passiveitype3" },  // 0605
@@ -11237,6 +11405,7 @@ struct IblisMissileSide
     int (*pfnEnd)(void* pUnit);
     int (*pfnSpawn)(void* pUnit, const char* szMissile, int nX, int nY, int nTargetX, int nTargetY);
     int (*pfnFindUnits)(void* pUnit, int nRadius, int nMask, int bSkipOwner, int* anTypes, unsigned int* anIds, int* anX, int* anY, int nMax);
+    int (*pfnLob)(void* pUnit, int nPixels);   // a client's only (0614)
 };
 struct IblisMissileState
 {
@@ -11429,6 +11598,11 @@ extern "C" int IBLIS_ModMissileMove(void* pfnBehaviour, const IblisMissileState*
 extern "C" int IBLIS_MissileTurn(int nX, int nY)
 {
     return gpMissileSide ? gpMissileSide->pfnTurn(gpMissileSide->pUnit, nX, nY) : 0;
+}
+
+extern "C" int IBLIS_MissileLob(int nPixels)
+{
+    return gpMissileSide && gpMissileSide->pfnLob ? gpMissileSide->pfnLob(gpMissileSide->pUnit, nPixels) : 0;
 }
 
 extern "C" int IBLIS_MissileEnd(void)
@@ -12107,6 +12281,7 @@ struct RowRegistry
     bool bLoaded = false;
     std::map<std::string, std::vector<std::string>> aPlaces;   // a table's added rows by place: name, a tab, its count
     std::string sLayout;                                        // what the lock takes: every kept table's places
+    std::vector<std::pair<std::string, std::string>> aLayouts;  // its parts, a table's each, in the order they were first loaded
 };
 
 RowRegistry& Registry()
@@ -12232,7 +12407,16 @@ static bool KeepRowNumbers(const std::string& sTable, const std::vector<std::str
     std::string sLayout = sTable + ":";
     for (const std::string& sKey : aPlaces)
         sLayout += sKey + ",";
-    tRegistry.sLayout += sLayout + ";";
+    // the tables load again for each game: a table's part takes the place of its last. It was added once more, so the lock
+    // changed with every game and a player's second one was refused by a host in his first ("different mods")
+    const auto itPart = std::find_if(tRegistry.aLayouts.begin(), tRegistry.aLayouts.end(), [&](const auto& tPart) { return tPart.first == sTable; });
+    if (itPart == tRegistry.aLayouts.end())
+        tRegistry.aLayouts.emplace_back(sTable, sLayout);
+    else
+        itPart->second = sLayout;
+    tRegistry.sLayout.clear();
+    for (const auto& tPart : tRegistry.aLayouts)
+        tRegistry.sLayout += tPart.second + ";";
     if (bChanged)
         SaveRegistry();
     return bChanged || bBlank || !aPlaces.empty();

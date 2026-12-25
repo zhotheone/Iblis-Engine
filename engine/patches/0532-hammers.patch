@@ -1,0 +1,40 @@
+diff -ruN a/Source/D2Game/Quests/a4q3.cpp b/Source/D2Game/Quests/a4q3.cpp
+--- a/Source/D2Game/Quests/a4q3.cpp	2026-12-25 02:01:15.758861610 -0800
++++ b/Source/D2Game/Quests/a4q3.cpp	2026-12-25 02:01:15.760249453 -0800
+@@ -836,11 +836,11 @@
+ static int __fastcall IBLIS_UnitIterate_WantsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer, void* pWanted)
+ {
+     if (IBLIS_KeepsHammer(pGame, pPlayer) && !ITEMS_FindQuestItem(pGame, pPlayer, ' hfh'))
+-        *(int*)pWanted = 1;
++        ++*(int*)pWanted;
+     return 0;
+ }
+ 
+-// Iblis Engine (0530): whether anyone in the game has Diablo's stone to destroy yet and no hammer to do it with
++// Iblis Engine (0530): how many in the game have Diablo's stone to destroy yet and no hammer to do it with
+ int __fastcall IBLIS_IsHammerWanted(D2GameStrc* pGame)
+ {
+     int bWanted = 0;
+@@ -853,7 +853,8 @@
+ void __fastcall ACT4Q3_Callback08_MonsterKilled(D2QuestDataStrc* pQuestData, D2QuestArgStrc* pQuestArg)
+ {
+     D2Act4Quest3Strc* pQuestDataEx = (D2Act4Quest3Strc*)pQuestData->pQuestDataEx;
+-    if (!pQuestData->bNotIntro && !IBLIS_IsHammerWanted(pQuestArg->pGame))   // Iblis Engine (0530)
++    int nHammers = IBLIS_IsHammerWanted(pQuestArg->pGame);   // Iblis Engine (0530), and one for each of them (0532): a hammer goes with his last blow
++    if (!pQuestData->bNotIntro && !nHammers)
+     {
+         return;
+     }
+@@ -864,6 +865,12 @@
+     {
+         ++pQuestDataEx->nHellforgeHammersInGame;
+     }
++    while (--nHammers > 0)   // Iblis Engine (0532)
++    {
++        pQuestArg->pTarget->dwDropItemCode = ' hfh';
++        if (D2GAME_DropItemAtUnit(pQuestArg->pGame, pQuestArg->pTarget, 7, &nItemLevel, 0, -1, 0))
++            ++pQuestDataEx->nHellforgeHammersInGame;
++    }
+ }
+ 
+ // 0x005B6940

@@ -1,0 +1,107 @@
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 09:02:53.807071102 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 09:02:53.907433506 -0800
+@@ -1325,7 +1325,14 @@
+     if (IBLIS_CopyDamageStat() < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || pTxt->nCharClass < 0 || pTxt->nCharClass == (int)pUnit->dwClassId
+         || !IBLIS_IsCopy(pUnit, SKILLS_GetSkillById(pUnit, nSkillId, -1)))
+         return -1;
+-    return D2_MAX(STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyDamageStat(), 0), 0);
++    // and skill_copyperlevel hundredths of a percent for each level he has (engine/patches/0480)
++    static int nPerLevel = -2;
++    if (nPerLevel == -2)
++        nPerLevel = IBLIS_StatIdByName("skill_copyperlevel");
++    int nPercent = STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyDamageStat(), 0);
++    if (nPerLevel >= 0)
++        nPercent += STATLIST_UnitGetStatValue(pUnit, nPerLevel, 0) * STATLIST_UnitGetStatValue(pUnit, STAT_LEVEL, 0) / 100;
++    return D2_MAX(nPercent, 0);
+ }
+ // 0x00644180
+ static int __stdcall SKILLS_GetBonusSkillLevel(D2UnitStrc* pUnit, D2SkillStrc* pSkill)
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 09:02:53.828185818 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 09:02:53.910481844 -0800
+@@ -6594,6 +6594,15 @@
+     return nId > 0 && nId < sgptDataTables->nSkillsTxtRecordCount ? nId : 0;
+ }
+ 
++// the saved stat skill_copyfrom (engine/patches/0480): the monster his latest copy came from, its class and 1
++static int IBLIS_CopyFromStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_copyfrom");
++    return nStat;
++}
++
+ static void IBLIS_ImprintSay(D2UnitStrc* pUnit, const char* szKey, int nSkillId)
+ {
+     const wchar_t* pText = 0;
+@@ -6831,6 +6840,8 @@
+                 for (int i = gnIblisCopies - 1; i > 0; --i)
+                     STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(i), STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(i - 1), 0), 0);
+                 STATLIST_SetUnitStat(pUnit, IBLIS_CopyStat(0), nCopy, 0);
++                if (IBLIS_CopyFromStat() >= 0)
++                    STATLIST_SetUnitStat(pUnit, IBLIS_CopyFromStat(), pTarget->dwClassId + 1, 0);
+                 IBLIS_LibraryApply(pGame, pUnit, 0);
+                 IBLIS_ImprintSay(pUnit, "iblis_imprint_got", nCopy);
+             }
+@@ -6844,3 +6855,59 @@
+     return bSecond;   // with usemanaondo each second costs the skill's mana
+ }
+ static const int gbIblisSrvImprint = (SKILLS_RegisterSrvStartFunction(71, &SKILLS_IblisSrvSt71_Imprint), SKILLS_RegisterSrvDoFunction(195, &SKILLS_IblisSrvDo195_Imprint), 1);
++
++// Iblis Engine (engine/patches/0480): skill server do 196, the hide of a copied monster (Iblis: Scions' Borrowed Hide). For auralencalc frames the
++// player, or the ally he aims at, has calc1 percent of the resistances that the monster his latest copy came from has in this difficulty; at least calc2 to the
++// copy's own element, and at most calc3 to physical and to magic damage. What the monster is weak to is not taken over.
++int __fastcall SUNIT_AreUnitsAligned(D2GameStrc* pGame, D2UnitStrc* pUnit1, D2UnitStrc* pUnit2);
++static int __fastcall SKILLS_IblisSrvDo196_Hide(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || pTxt->nAuraState < 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    const int nCopy = IBLIS_CopyStat(0) >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyStat(0), 0) : 0;
++    D2SkillsTxt* pCopy = nCopy > 0 ? SKILLS_GetSkillsTxtRecord(nCopy) : 0;
++    if (!pCopy)
++    {
++        IBLIS_ImprintSay(pUnit, "iblis_hide_none", 0);
++        return 0;
++    }
++    D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++    if (!pTarget || SUNIT_IsDead(pTarget) || !SUNIT_AreUnitsAligned(pGame, pUnit, pTarget))
++        pTarget = pUnit;
++    const int nClass = (IBLIS_CopyFromStat() >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CopyFromStat(), 0) : 0) - 1;
++    D2MonStatsTxt* pMon = nClass >= 0 && nClass < sgptDataTables->nMonStatsTxtRecordCount ? &sgptDataTables->pMonStatsTxt[nClass] : 0;
++    const int nDiff = pGame->nDifficulty > 2 ? 2 : pGame->nDifficulty;
++    const int nShare = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    const int nLeast = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    const int nMost = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nSkillId, nSkillLevel);
++    const struct { int nStat, nElem, nRes; }   // nElem as in elemtypes.txt
++        aRes[6] = {
++        { STAT_FIRERESIST, 1, pMon ? pMon->wResFi[nDiff] : 0 }, { STAT_LIGHTRESIST, 2, pMon ? pMon->wResLi[nDiff] : 0 },
++        { STAT_COLDRESIST, 4, pMon ? pMon->wResCo[nDiff] : 0 }, { STAT_POISONRESIST, 5, pMon ? pMon->wResPo[nDiff] : 0 },
++        { STAT_MAGICRESIST, 3, pMon ? pMon->wResMa[nDiff] : 0 }, { STAT_DAMAGERESIST, -1, pMon ? pMon->wResDm[nDiff] : 0 } };
++
++    SKILLS_RemoveStatesInGroup(pTarget, pTxt->nAuraState, 1);
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pUnit;
++    tCurse.pTarget = pTarget;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->nAuraState;
++    D2StatListStrc* pList = SKILLS_ApplyStateEffect(&tCurse);
++    if (!pList)
++        return 0;
++    for (int i = 0; i < 6; ++i)
++    {
++        int n = aRes[i].nRes > 0 ? aRes[i].nRes * nShare / 100 : 0;
++        if (aRes[i].nElem == pCopy->nEType && n < nLeast)
++            n = nLeast;
++        const int nCap = i < 4 ? 100 : nMost;
++        STATLIST_SetStatIfListIsValid(pList, aRes[i].nStat, n > nCap ? nCap : n, 0);
++    }
++    STATES_ToggleGfxStateFlag(pTarget, pTxt->nAuraState, 1);
++    return 1;
++}
++static const int gbIblisSrvHide = (SKILLS_RegisterSrvDoFunction(196, &SKILLS_IblisSrvDo196_Hide), 1);

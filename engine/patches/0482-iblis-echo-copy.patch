@@ -1,0 +1,163 @@
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 10:56:15.708310067 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 10:56:15.804744502 -0800
+@@ -1334,6 +1334,26 @@
+         nPercent += STATLIST_UnitGetStatValue(pUnit, nPerLevel, 0) * STATLIST_UnitGetStatValue(pUnit, STAT_LEVEL, 0) / 100;
+     return D2_MAX(nPercent, 0);
+ }
++// Iblis Engine (engine/patches/0482): with the stat skill_copygear, a copy takes from the thief's gear what it gives of its own element: that percent of
++// the damage it adds to his blows (its least, or with nMax 1 its most), which counts as the skill's own base damage does, and the levels it adds to such skills
++static int IBLIS_CopyGearPercent(D2UnitStrc* pUnit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_copygear");
++    return nStat < 0 ? 0 : D2_MAX(STATLIST_UnitGetStatValue(pUnit, nStat, 0), 0);
++}
++static int IBLIS_CopyGear(D2UnitStrc* pUnit, D2SkillsTxt* pTxt, int nMax)
++{
++    static const int anStat[6] = { -1, STAT_FIREMINDAM, STAT_LIGHTMINDAM, STAT_MAGICMINDAM, STAT_COLDMINDAM, STAT_POISONMINDAM };   // each one's most is the next
++    const int nPercent = pTxt->nEType > 0 && pTxt->nEType < 6 ? IBLIS_CopyGearPercent(pUnit) : 0;
++    if (!nPercent)
++        return 0;
++    const int nGear = STATLIST_UnitGetStatValue(pUnit, anStat[pTxt->nEType] + nMax, 0);
++    if (pTxt->nEType == 5)   // poison is a rate, the sum of STAT_POISON_COUNT sources
++        return DATATBLS_ApplyRatio(nGear / D2_MAX(STATLIST_UnitGetStatValue(pUnit, STAT_POISON_COUNT, 0), 1), nPercent, 100);
++    return DATATBLS_ApplyRatio(nGear << pTxt->nToHitShift, nPercent, 100);
++}
+ // 0x00644180
+ static int __stdcall SKILLS_GetBonusSkillLevel(D2UnitStrc* pUnit, D2SkillStrc* pSkill)
+ {
+@@ -1351,7 +1371,8 @@
+     }
+ 
+     if (IBLIS_IsCopy(pUnit, pSkill))   // Iblis Engine (0479): its level is the thief's to set; an item that gives the skill at more wins
+-        return D2_MAX(STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_NONCLASSSKILL, (unsigned short)nSkillId) - pSkill->nSkillLevel, 0);
++        return D2_MAX(STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_NONCLASSSKILL, (unsigned short)nSkillId) - pSkill->nSkillLevel, 0)
++            + (IBLIS_CopyGearPercent(pUnit) && pSkill->pSkillsTxt->nEType > 0 ? STATLIST_UnitGetStatValue(pUnit, STAT_ITEM_ELEMSKILL, pSkill->pSkillsTxt->nEType) : 0);   // (0482)
+ 
+     int nSkillLevel = pSkill->nLevelBonus;
+     nSkillLevel += SKILLS_GetShrineSkillLevelBonus(pUnit);
+@@ -2114,7 +2135,7 @@
+         }
+         else if (const int nCopy = IBLIS_CopyDamage(pUnit, pSkillsTxtRecord, nSkillId) + 1)   // Iblis Engine (0479)
+         {
+-            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100);
++            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100) + IBLIS_CopyGear(pUnit, pSkillsTxtRecord, 0);   // (0482)
+         }
+         else if (pSkillsTxtRecord->dwEDmgSymPerCalc != -1 && (nDamage > 256 || pSkillsTxtRecord->dwEMinLev[0]))
+         {
+@@ -2160,7 +2181,7 @@
+         }
+         else if (const int nCopy = IBLIS_CopyDamage(pUnit, pSkillsTxtRecord, nSkillId) + 1)   // Iblis Engine (0479)
+         {
+-            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100);
++            nDamage += DATATBLS_ApplyRatio(nDamage, nCopy - 1, 100) + IBLIS_CopyGear(pUnit, pSkillsTxtRecord, 1);   // (0482)
+         }
+         else if (pSkillsTxtRecord->dwEDmgSymPerCalc != -1)
+         {
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 10:56:15.727672578 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 10:56:15.812494847 -0800
+@@ -5495,6 +5495,7 @@
+     int nVolleys;          // or, above 0, how often more all his traps go off (0473)
+     int nDiveGUID;         // or, 0 and up, whom a hawk strikes (0476)
+     int nSwarmGUID;        // or, 0 and up, whom bats bite, nDamage times more (0477)
++    int bEcho;             // or a copied skill cast again (0482), at nEnemyGUID or at nX, nY
+ };
+ static const int gnIblisHunts = 128;
+ static IblisHunt gIblisHunts[gnIblisHunts];
+@@ -6100,6 +6101,7 @@
+     SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
+ }
+ 
++static void IBLIS_EchoAgain(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t);   // (0482)
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+     for (int i = 0; i < gnIblisHunts; ++i)
+@@ -6121,7 +6123,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nSwarmGUID >= 0)
++        if (tNow.bEcho)
++            IBLIS_EchoAgain(pGame, pOwner, tNow);
++        else if (tNow.nSwarmGUID >= 0)
+             IBLIS_SwarmBite(pGame, pOwner, tNow);
+         else if (tNow.nDiveGUID >= 0)
+             IBLIS_DiveStrike(pGame, pOwner, tNow);
+@@ -6996,3 +7000,61 @@
+     return nCast;
+ }
+ static const int gbIblisSrvBind = (SKILLS_RegisterSrvDoFunction(197, &SKILLS_IblisSrvDo197_BindCopy), SKILLS_RegisterEventFunction(51, &SKILLS_IblisEventFunc51_BoundCopy), 1);
++
++// Iblis Engine (engine/patches/0482): the next copied skill twice (Iblis: Scions' Echo Cast). A buff (skill server do 18) with the stat skill_echocast as its
++// aurastat1 makes the next copy (0479) that its player casts go off again 8 frames later, at the same enemy or place, at the same level and for no mana; then the
++// buff ends. A copy that is held or that a second cast adds nothing to neither uses it up nor is cast again: one no item can cast (`ItemEffect`), a buff,
++// a curse, a wall or prison of bone, Teleport.
++int __fastcall SKILLITEM_CastSkillOnPosition(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nX, int nY, int nItemEffectParam);
++static int IBLIS_EchoState()   // the state of the skill that gives it, -1 for none
++{
++    static int nState = -2;
++    if (nState == -2)
++    {
++        nState = -1;
++        const int nStat = IBLIS_StatIdByName("skill_echocast");
++        for (int i = 0; nStat >= 0 && nState < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wAuraStat[0] == nStat)
++                    nState = pTxt->nAuraState;
++    }
++    return nState;
++}
++
++void IBLIS_EchoCopy(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt)
++{
++    const int nState = IBLIS_EchoState();
++    if (nState < 0 || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pTxt || !pTxt->wItemEffect || pTxt->nCharClass < 0 || pTxt->nCharClass == (int)pUnit->dwClassId
++        || !STATES_CheckState(pUnit, nState))
++        return;
++    static const short anOnce[] = { 18, 27, 30, 60, 62, 68 };
++    for (int i = 0; i < 6; ++i)
++        if (pTxt->wSrvDoFunc == anOnce[i])
++            return;
++    const int nLevel = IBLIS_CopyLevel(pUnit, pTxt->nSkillId);
++    int nX = 0, nY = 0;
++    if (nLevel <= 0 || !D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY))
++        return;
++    for (int i = 0; i < gnIblisHunts; ++i)   // one is on its way
++        if (gIblisHunts[i].pGame == pGame && gIblisHunts[i].bEcho && gIblisHunts[i].nOwnerGUID == (int)pUnit->dwUnitId)
++            return;
++    if (IblisHunt* p = IBLIS_HuntNew(pGame, pUnit, 8, pTxt->nSkillId, nLevel))
++    {
++        D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++        p->bEcho = 1;
++        p->nX = nX;
++        p->nY = nY;
++        p->nEnemyGUID = pTarget && pTarget->dwUnitType == UNIT_MONSTER ? pTarget->dwUnitId : -1;
++    }
++}
++
++static void IBLIS_EchoAgain(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
++{
++    if (!SUNIT_IsDead(pOwner))
++    {
++        D2UnitStrc* pTarget = t.nEnemyGUID >= 0 ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nEnemyGUID) : 0;
++        pTarget && !SUNIT_IsDead(pTarget) ? SKILLITEM_CastSkillOnTarget(pOwner, t.nSkill, t.nSkillLevel, pTarget, 1)
++            : SKILLITEM_CastSkillOnPosition(pOwner, t.nSkill, t.nSkillLevel, t.nX, t.nY, 1);
++    }
++    SKILLS_RemoveStatesInGroup(pOwner, IBLIS_EchoState(), 1);
++}
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 10:56:15.727977648 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 10:56:15.806590378 -0800
+@@ -4264,6 +4264,9 @@
+         IBLIS_FullLoadNote(pGame, pUnit, nSkillId, nSkillLevel);
+     if (!bItemEffect && pUnit->dwUnitType == UNIT_PLAYER)
+         IBLIS_EchoesRepeat(pGame, pUnit, nSkillId);   // Iblis Engine (0194): his timed pets repeat it, SkillAma.cpp
++    extern void IBLIS_EchoCopy(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pTxt);   // SkillNec.cpp
++    if (bLivingUnit && !bItemEffect)
++        IBLIS_EchoCopy(pGame, pUnit, pSkillsTxtRecord);   // Iblis Engine (0482)
+     if (!bItemEffect && pUnit->dwUnitType == UNIT_PLAYER)
+         IBLIS_StrikeNote(pGame, pUnit, nSkillId);   // Iblis Engine (0453): where he last struck, for do 177
+ 

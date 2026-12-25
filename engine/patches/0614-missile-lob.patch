@@ -1,0 +1,99 @@
+diff -ruN a/Source/D2Client/GAME/Wall2.cpp b/Source/D2Client/GAME/Wall2.cpp
+--- a/Source/D2Client/GAME/Wall2.cpp	2026-12-25 01:45:47.684579465 -0800
++++ b/Source/D2Client/GAME/Wall2.cpp	2026-12-25 01:45:47.763236840 -0800
+@@ -889,7 +889,7 @@
+         D2ViewNodeStrc** pp = &cell->pFloorList;   // the floor tiles and the shadows stay: drawn before all of it
+         while (*pp)
+         {
+-            if ((*pp)->nType)
++            if ((*pp)->nType || ((*pp)->pUnit && (*pp)->pUnit->dwUnitType == UNIT_MISSILE))   // Iblis Engine (0614): a missile on the floor (0274) stays under all
+             {
+                 pp = &(*pp)->pNext;
+                 continue;
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-25 01:45:47.682394975 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-25 01:45:47.762764737 -0800
+@@ -1958,6 +1958,43 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0614): a missile thrown in an arc: from where it is to where it is headed it is drawn higher, nPixels at
++// the middle of the way, by its exact place. Kept by the missile's number: a client has never this many lobbed at once
++struct IblisLob
++{
++    D2UnitStrc* pUnit;
++    unsigned int nUnitId;
++    int nFromX, nFromY, nToX, nToY, nPixels;   // sub-tiles, 16.16
++};
++static IblisLob gaIblisLobs[256];
++static int IBLIS_CltMissileLob(void* pUnit, int nPixels)
++{
++    D2UnitStrc* pMissile = (D2UnitStrc*)pUnit;
++    if (!pMissile || !pMissile->pDynamicPath)
++        return 0;
++    IblisLob& tLob = gaIblisLobs[pMissile->dwUnitId & 255];
++    tLob.pUnit = pMissile;
++    tLob.nUnitId = pMissile->dwUnitId;
++    tLob.nFromX = UNITS_GetPrecisionX(pMissile);
++    tLob.nFromY = UNITS_GetPrecisionY(pMissile);
++    tLob.nToX = (pMissile->pDynamicPath->tTargetCoord.X << 16) + 0x8000;
++    tLob.nToY = (pMissile->pDynamicPath->tTargetCoord.Y << 16) + 0x8000;
++    tLob.nPixels = nPixels;
++    return 1;
++}
++
++extern "C" int IBLIS_MissileLift(D2UnitStrc* pMissile)
++{
++    const IblisLob& tLob = gaIblisLobs[pMissile->dwUnitId & 255];
++    if (tLob.pUnit != pMissile || tLob.nUnitId != pMissile->dwUnitId || !tLob.nPixels || !pMissile->pDynamicPath)
++        return 0;
++    const double dX = (double)tLob.nToX - tLob.nFromX, dY = (double)tLob.nToY - tLob.nFromY, dAll = dX * dX + dY * dY;
++    if (dAll <= 0)
++        return 0;
++    const double dWay = (((double)(int)UNITS_GetPrecisionX(pMissile) - tLob.nFromX) * dX + ((double)UNITS_GetPrecisionY(pMissile) - tLob.nFromY) * dY) / dAll;
++    return dWay <= 0 || dWay >= 1 ? 0 : (int)(4 * tLob.nPixels * dWay * (1 - dWay) + 0.5);
++}
++
+ static int IBLIS_CltMissileEnd(void* pUnit)
+ {
+     if (!pUnit)
+@@ -2125,7 +2162,7 @@
+     tState.nSkillId = MISSILE_GetSkill(pMissile);
+     tState.nSkillLevel = MISSILE_GetLevel(pMissile);
+     tState.nOwnerLevel = pOwner ? STATLIST_UnitGetStatValue(pOwner, STAT_LEVEL, 0) : 0;   // Iblis Engine (0322)
+-    IblisMissileSide tSide = { pMissile, &IBLIS_CltMissileTurn, &IBLIS_CltMissileEnd, &IBLIS_CltMissileSpawn, &IBLIS_CltMissileFindUnits };
++    IblisMissileSide tSide = { pMissile, &IBLIS_CltMissileTurn, &IBLIS_CltMissileEnd, &IBLIS_CltMissileSpawn, &IBLIS_CltMissileFindUnits, &IBLIS_CltMissileLob };
+     // Iblis Engine (engine/patches/0295): one its behaviour ended goes now, as 1.14d ends a missile; only marked dead, one that
+     // stands still (a rune) stayed drawn, lit, for the rest of its range
+     if (IBLIS_ModMissileMove(apBehaviours[nClass], &tState, &tSide))
+diff -ruN a/Source/D2Client/Unknown_004DC7B0.cpp b/Source/D2Client/Unknown_004DC7B0.cpp
+--- a/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-25 01:45:47.673730558 -0800
++++ b/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-25 01:45:47.762977023 -0800
+@@ -61,6 +61,7 @@
+ extern "C" int IBLIS_D1StairsAt(D2ActiveRoomStrc* pRoom, int nX, int nY);   // Iblis Engine: D2Common (0134)
+ extern "C" int IBLIS_ModPlaceUnlitMissiles(int nLevelId);   // Iblis Engine: engine/platform/Mods.cpp (0352)
+ extern "C" int IBLIS_ModMissileLit(const char* szMissile);
++extern "C" int IBLIS_MissileLift(D2UnitStrc* pMissile);   // Iblis Engine: UNIT/Missile.cpp (0614)
+ const char* __stdcall FOG_GetLinkNodeText(D2TxtLinkStrc* pLink, int nIndex, int bUseFallback);   // Fog
+ // Iblis Engine (0352): whether a missile is drawn at its art's own brightness, as Diablo draws all but a few, not by the
+ // light where it is: in a mod place with "unlitMissiles", for a row no mod lists in "litMissiles" (kept per row)
+@@ -276,7 +277,7 @@
+             pUnit->dwClassId = nIblisPicture;
+             pUnit->nSeqCurrentFramePrecise = nFrames > 1 ? (MISSILE_GetTotalFrames(pUnit) - MISSILE_GetCurrentFrame(pUnit)) % nFrames << 8 : 0;
+         }
+-        const int bIblisDrawn = GFX_DrawUnit(pUnit, nColor, nX + pMisTxt->nXOffset, nY + pMisTxt->nZOffset + pMisTxt->nYOffset, 0, 1);
++        const int bIblisDrawn = GFX_DrawUnit(pUnit, nColor, nX + pMisTxt->nXOffset, nY + pMisTxt->nZOffset + pMisTxt->nYOffset - IBLIS_MissileLift(pUnit), 0, 1);
+         pUnit->dwClassId = nIblisClass;
+         pUnit->nSeqCurrentFramePrecise = nIblisFrame;
+         if (bIblisDrawn)
+diff -ruN a/Source/Include/IblisModMissile.h b/Source/Include/IblisModMissile.h
+--- a/Source/Include/IblisModMissile.h	2026-12-25 01:45:47.688190005 -0800
++++ b/Source/Include/IblisModMissile.h	2026-12-25 01:45:47.759747804 -0800
+@@ -11,6 +11,7 @@
+     int (*pfnEnd)(void* pUnit);
+     int (*pfnSpawn)(void* pUnit, const char* szMissile, int nX, int nY, int nTargetX, int nTargetY);
+     int (*pfnFindUnits)(void* pUnit, int nRadius, int nMask, int bSkipOwner, int* anTypes, unsigned int* anIds, int* anX, int* anY, int nMax);
++    int (*pfnLob)(void* pUnit, int nPixels);   // a client's only (0614)
+ };
+ 
+ struct IblisMissileState

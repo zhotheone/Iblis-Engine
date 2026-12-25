@@ -1,0 +1,32 @@
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 09:02:08.700613558 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-25 09:02:08.902572180 -0800
+@@ -1983,6 +1983,14 @@
+         }
+         break;
+ 
++    case 3:   // Iblis Engine (engine/patches/0616): passive_mag_mastery, which 1.14d has in its tables and nothing that gives or reads it
++        nPercentage = STATLIST_UnitGetStatValue(pUnit, STAT_PASSIVE_MAG_MASTERY, 0);
++        if (nPercentage)
++        {
++            return DATATBLS_ApplyRatio(nSrcDamage, nPercentage, 100);
++        }
++        break;
++
+     case 4:
+     case 12:
+         nPercentage = STATLIST_UnitGetStatValue(pUnit, STAT_PASSIVE_COLD_MASTERY, 0);
+diff -ruN a/Source/D2Common/UNITS/Missile.cpp b/Source/D2Common/UNITS/Missile.cpp
+--- a/Source/D2Common/UNITS/Missile.cpp	2026-12-25 09:02:08.699590667 -0800
++++ b/Source/D2Common/UNITS/Missile.cpp	2026-12-25 09:02:08.902845637 -0800
+@@ -642,6 +642,10 @@
+         bonus = STATLIST_UnitGetStatValue(unit, 330, 0);
+         if (bonus) return DATATBLS_ApplyRatio(amount, bonus, 100);
+         break;
++    case 3:   // Iblis Engine (engine/patches/0616): passive_mag_mastery, as in SKILLS/Skills.cpp
++        bonus = STATLIST_UnitGetStatValue(unit, STAT_PASSIVE_MAG_MASTERY, 0);
++        if (bonus) return DATATBLS_ApplyRatio(amount, bonus, 100);
++        break;
+     case 4:
+     case 12:
+         bonus = STATLIST_UnitGetStatValue(unit, 331, 0);

@@ -1,0 +1,27 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 02:15:23.121561470 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 02:15:23.177023793 -0800
+@@ -4171,6 +4171,23 @@
+     return nBits;
+ }
+ 
++// Iblis Engine (engine/patches/0615): whether what he holds in either hand is of an itemtypes.txt kind, by its Code ("staf")
++extern "C" int __stdcall FOG_GetLinkIndexByCode(D2TxtLinkStrc* pLink, unsigned int dwCode, int bLogError);   // Fog
++extern "C" int IBLIS_WornItemType(const char* szCode)
++{
++    if (!gpIblisItemPlayer || !gpIblisItemPlayer->pInventory || !szCode)
++        return 0;
++    unsigned int dwCode = 0x20202020;
++    for (int i = 0; i < 4 && szCode[i]; ++i)
++        dwCode = (dwCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szCode[i] << (8 * i));
++    const int nType = FOG_GetLinkIndexByCode(sgptDataTables->pItemTypesLinker, dwCode, 0);
++    for (int nLoc = 4; nType > 0 && nLoc <= 5; ++nLoc)
++        if (D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(gpIblisItemPlayer->pInventory, nLoc))
++            if (ITEMSIsA(pItem, nType))
++                return 1;
++    return 0;
++}
++
+ // nAdd more (or less) enhanced damage on the worn weapon asked about, as 0362 keeps it there, up to nMost; one that comes to
+ // nBreak or below crumbles. What it has then, or nBreak when it is gone
+ extern "C" int IBLIS_ItemDestroyNotify(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // D2Game/ITEMS/ItemMode.cpp
