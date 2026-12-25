@@ -1,0 +1,138 @@
+--- a/Source/D2Client/CORE/ARCHIVE.CPP
++++ b/Source/D2Client/CORE/ARCHIVE.CPP
+@@ -10,13 +10,15 @@
+ extern "C" char* __cdecl strcat(char* szDst, const char* szSrc);
+ void __stdcall CelFileNormalize(D2CelFileStrc* pFile, D2CelFileStrc** ppOutFile, const char* szFile, int nLine, int nSpecVersion, const char* szPath); // 0x00601340
+ 
++void* __fastcall IBLIS_ReadKeptFile(void* hArchive, const char* szPath, const char* szFile, int nLine); // D2Win D2WinArchive.cpp (0671)
++
+ // 0x004788B0
+ D2CelFileStrc* __fastcall ARCHIVE_LoadClientCellFile(const char* szFile, int nType)
+ {
+     char szPath[260];
+     strcpy(szPath, szFile);
+     strcat(szPath, D2CMPGetGfxFileExtension(nType));
+-    void* pFile = ARCHIVE_AllocateBufferAndReadFile(D2Win_GetArchive(), szPath, 0, ".\\CORE\\ARCHIVE.CPP", 0x53);
++    void* pFile = IBLIS_ReadKeptFile(D2Win_GetArchive(), szPath, ".\\CORE\\ARCHIVE.CPP", 0x53);
+     D2CelFileStrc* pCellFile = 0;
+     CelFileNormalize((D2CelFileStrc*)pFile, &pCellFile, ".\\CORE\\ARCHIVE.CPP", 0x56, -1, szPath);
+     return pCellFile;
+--- a/Source/D2Client/CORE/WINMAIN.CPP
++++ b/Source/D2Client/CORE/WINMAIN.CPP
+@@ -1922,7 +1922,19 @@
+         return 0;
+     int nLanguage;
+     STRTABLE_GetLanguageInfoField(&nLanguage, 0);
+-    DataTablesInitAll(D2Win_GetArchive(), 0, pRecord->dwGameType == 6);
++    // Iblis Engine (0671): the tables stay for the next game, and the strings with them; 1.14d reads both again for each. They
++    // differ between games only by this Battle.net game type, which also loads the LvlSub map files at once.
++    static int nTablesFor = -1;
++    const int nTables = pRecord->dwGameType == 6;
++    if (nTablesFor != nTables)
++    {
++        if (nTablesFor < 0)
++            STRTABLE_LoadStringTables(D2Win_GetArchive(), 0, FOG_IsExpansion());   // a second hold on them, never let go
++        else
++            DATATBLS_UnloadAllBins();
++        DataTablesInitAll(D2Win_GetArchive(), 0, nTables);
++        nTablesFor = nTables;
++    }
+     gnClientLaunchState = 3;
+     gbExitApplication = 1;
+     while (gnClientLaunchState != 1)
+@@ -1932,7 +1944,6 @@
+         D2_ASSERT(gnClientLaunchState > 0, 0x28F);
+     }
+     D2WIN_Shutdown();
+-    DATATBLS_UnloadAllBins();
+     STRTABLE_UnloadStringTables();
+     GAME_FreeLngModule();
+     PROFCORE_WriteProfileCounters();
+--- a/Source/D2Client/ENGINE/Gfx.cpp
++++ b/Source/D2Client/ENGINE/Gfx.cpp
+@@ -3385,7 +3385,7 @@
+             }
+             else if (nType == 0)
+             {
+-                if (gbCharArchiveLoaded)
++                if (gbCharArchiveLoaded && !gbPreloadForce)
+                 {
+                     bAsync = 0;
+                 }
+@@ -3928,7 +3928,7 @@
+ // 0x00470B10
+ void __fastcall GFX_PreloadForce(int nAct){
+     gbPreloadForce = 1;
+-    GFX_PreloadRoomUnits(0);
++    GFX_PreloadRoomUnits(1);   // Iblis Engine (0671): in the background; a picture drawn before it is there is waited for
+     gdwLastPreloadTick = GetTickCount();
+     GFX_PreloadTick(1);
+     gbPreloadForce = 0;
+@@ -3961,7 +3961,7 @@
+             gpPoolBlock[nClass].aPending[nAnimMode] = 0;
+ 
+             int bAsync = 1;
+-            if (!UNITS_GetRoom(pUnit) || WINDOW_GetState() || UI_IsLoadingScreenActive())
++            if (!UNITS_GetRoom(pUnit) || WINDOW_GetState())   // Iblis Engine (0671): 1.14d also waits for all of it on the loading screen
+             {
+                 bAsync = 0;
+             }
+--- a/Source/D2Win/Src/D2WinArchive.cpp
++++ b/Source/D2Win/Src/D2WinArchive.cpp
+@@ -12,13 +12,55 @@
+ extern "C" char* __cdecl strcat(char* szDest, const char* szSource);
+ 
+ 
++extern "C" void* __cdecl memcpy(void* pDest, const void* pSource, D2_SIZE_T nCount);
++extern "C" int __cdecl strcmp(const char* szA, const char* szB);
++extern "C" D2_SIZE_T __cdecl strlen(const char* szText);
++
++// Iblis Engine (0671): the menus' and panels' picture files are read again for each game and each return to the menu. What was
++// read is kept, and each load gets a copy of its own, as the file is changed in memory while it is in use.
++struct IblisKeptFileStrc
++{
++    char szPath[128];
++    void* pData;
++    unsigned int nSize;
++};
++static IblisKeptFileStrc gaKeptFiles[512];
++static int gnKeptFiles;
++static unsigned int gnKeptBytes;
++
++void* __fastcall IBLIS_ReadKeptFile(void* hArchive, const char* szPath, const char* szFile, int nLine)
++{
++    for (int i = 0; i < gnKeptFiles; ++i)
++    {
++        if (!strcmp(gaKeptFiles[i].szPath, szPath))
++        {
++            void* pCopy = FOG_Alloc(gaKeptFiles[i].nSize + 800, szFile, nLine, 0);
++            memcpy(pCopy, gaKeptFiles[i].pData, gaKeptFiles[i].nSize);
++            return pCopy;
++        }
++    }
++    unsigned int nSize = 0;
++    void* pData = ARCHIVE_AllocateBufferAndReadFile(hArchive, szPath, &nSize, szFile, nLine);
++    // shortcut: past 512 files or 64 MB the rest are read each time, drop the oldest if a mod's art ever fills it
++    if (pData && gnKeptFiles < 512 && gnKeptBytes + nSize <= 0x4000000 && strlen(szPath) < sizeof(gaKeptFiles[0].szPath))
++    {
++        IblisKeptFileStrc* pKept = &gaKeptFiles[gnKeptFiles++];
++        strcpy(pKept->szPath, szPath);
++        pKept->pData = FOG_Alloc(nSize, szFile, nLine, 0);
++        memcpy(pKept->pData, pData, nSize);
++        pKept->nSize = nSize;
++        gnKeptBytes += nSize;
++    }
++    return pData;
++}
++
+ // 0x004FA9B0
+ D2CelFileStrc* __fastcall ARCHIVE_LoadCellFile(const char* szFile, int nType)
+ {
+     char szPath[260];
+     strcpy(szPath, szFile);
+     strcat(szPath, D2CMPGetGfxFileExtension(nType));
+-    void* pFile = ARCHIVE_AllocateBufferAndReadFile(0, szPath, 0, ".\\Src\\D2WinArchive.cpp", 0x41);
++    void* pFile = IBLIS_ReadKeptFile(0, szPath, ".\\Src\\D2WinArchive.cpp", 0x41);
+     D2CelFileStrc* pCellFile;
+     CelFileNormalize((D2CelFileStrc*)pFile, &pCellFile, ".\\Src\\D2WinArchive.cpp", 0x42, -1, 0);
+     return pCellFile;
