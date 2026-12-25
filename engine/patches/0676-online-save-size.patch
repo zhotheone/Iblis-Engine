@@ -1,0 +1,12 @@
+diff -ruN a/Source/D2Game/PLAYER/PlrSave.cpp b/Source/D2Game/PLAYER/PlrSave.cpp
+--- a/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-25 21:07:12.301699619 +0000
++++ b/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-25 21:07:08.578846900 +0000
+@@ -1426,7 +1426,7 @@
+     }
+ 
+     nSize = 0;
+-    PLRSAVE2_CreateSaveFile(pGame, pPlayer, pData, &nSize, 0x2000, bInteractsWithPlayer, 0);
++    PLRSAVE2_CreateSaveFile(pGame, pPlayer, pData, &nSize, sizeof(pData) - 1, bInteractsWithPlayer, 0);   // Iblis Engine (0676): 0x2000 drops the items past it, and a save up to this may join (CCMD_ProcessClientSystemMessage)
+     int nFileSize = nSize;
+     D2_ASSERT(nFileSize > 0, 2866);
+     nFileSize = IBLIS_ModStateToSave(pPlayer->dwUnitId, pData, nFileSize, sizeof(pData));   // Iblis Engine (0531): his mods' state behind it
