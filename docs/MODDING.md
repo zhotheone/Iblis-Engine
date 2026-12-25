@@ -148,6 +148,11 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   profile").
 - `hudInfo` (true or false) turns the HUD Info option on by default: life and mana above the orbs, experience above its
   bar and the belt's filled rows above its slots (docs/DIFFERENCES.md).
+- `lastDifficulty` (true or false) starts a character in the difficulty its save was last played in, without asking; with
+  Shift held on the character screen the game asks, as 1.14d does (0673). On touch it always asks.
+- `itemFilter` (a path in the mod, `"filters/BetterDiablo.filter"`) gives the mod an item filter (0672): a file in Project
+  Diablo 2's filter language that hides and renames the labels of what lies on the ground, renames items and adds notes in
+  their popups, and marks drops on the automap, with a sound and a line of chat. See "Item filter".
 - `mercenaryGear` (true or false) lets mercenaries wear gloves, boots and a belt (see "Mercenary gear" under "Saves per
   profile").
 - `damageNumbers` (true or false) shows the life monsters lose as numbers that rise over them, in single player
@@ -2538,6 +2543,44 @@ X closes it. Since 0645:
 - **Your own sounds:** `.wav` files in a `LootSounds` folder beside the game (up to 64, names up to 48 characters)
   are offered after the game's. They are read when the game starts. 16-bit PCM, 22050 Hz, mono is what the game's own are.
 - **Saving:** each edit saves at once, in D2R's profile code.
+
+### Item filter
+
+A manifest's `"itemFilter": "filters/BetterDiablo.filter"` (0672) gives the game an item filter in the language of Project
+Diablo 2's `.filter` files (`Mods/better-diablo/filters/BetterDiablo.filter` is one, with comments). Only the client's text and
+automap change: no item, drop or packet does. A player adds filters as `Filters\*.filter` beside the game; one with the mod's
+filter's own name is used in its place. In the game **Ctrl+L** opens the page: the filter, its strictness level, its sounds and
+notices, and Reload Filters. In chat `/lootfilter` tells what is in use and the lines left out, and `/lootfilter 2`,
+`/lootfilter off` and `/lootfilter reload` change it. The choice is kept in `ItemFilter.json` beside the saves.
+
+| Line | Is |
+|---|---|
+| `ItemDisplay[conditions]: name{note}` | A rule. They are tried from the top, and the first whose conditions hold decides, unless it has `%CONTINUE%`: then `%NAME%` in the rules after it is the name (in the braces, the note) it made. An empty name hides the label; pointing at the item still names it, and quest items are always labelled |
+| `Alias[NAME]: text` | `NAME` stands for the text in every rule |
+| `Formula[X]: formula` | `FORMULAX` in conditions, `%FORMULAX%` in text; `$f(...)` has one in place. `+ - * / ^`, comparisons, IF AND OR XOR NOT COUNT EXP LN FLOOR CEIL ROUND MIN MAX MOD AVERAGE SQRT POW ABS SIGN |
+| `ItemDisplayFilterName[]: name` | A strictness level, from 1; rules ask for it with `FILTLVL>1`. Level 0 is always there |
+| `// ...` | A comment |
+
+**Conditions** side by side must all hold; `OR`, `!` and brackets work as usual. An item's code (`r24`, `uit`) is one. Kinds:
+`NMAG MAG RARE SET UNI CRAFT INF SUP ID ETH RW GEMMED NORM EXC ELT`, `ARMOR WEAPON HELM CHEST SHIELD GLOVES BOOTS BELT CIRC AXE
+MACE SWORD DAGGER THROWING JAV SPEAR POLEARM BOW XBOW STAFF WAND SCEPTER 1H 2H DRU BAR DIN NEC SIN SOR ZON CLASS JEWELRY CHARM
+QUIVER MISC` (and EQ1-7, WP1-13, CL1-7), the player's class (`AMAZON` ...), and where it is: `GROUND INVENTORY CUBE STASH EQUIPPED
+MERC SHOP`. Numbers are compared with `= < > <= >=` or `~1-20`, and added with `+`: `ILVL ALVL CRAFTALVL REROLLALVL QLVL CLVL DIFF MAPID
+FILTLVL PRICE GOLD RUNE GEMLEVEL GEMTYPE SOCK MAXSOCKETS ED DEF RES LVLREQ REQSTR REQDEX UPLVL UPSTR UPDEX QTY WIDTH HEIGHT`, the usual
+stats (`IAS FCR FHR FRW LIFE MFIND` ...), `STAT39` (a row of itemstatcost.txt), `CHARSTAT0` (the player's), `SK54`, `OS54`, `CHSK54`,
+`CLSK1`, `TABSK17`, `ALLSK`, `MULTI107,54`, `PREFIX`, `SUFFIX` and `AUTOMOD`. `GOLD`, `RUNE` and `GEMLEVEL` comparisons hold only for gold,
+runes and gems.
+
+**In the text**, `%NAME%`, `%BASENAME%`, `%RUNENAME%`, `%RUNENUM%`, `%GEMLEVEL%`, `%GEMTYPE%`, `%CODE%`, any number above between percent
+signs, `%NL%` (a new line: lines go upwards, as the game's popups do), `%CL%` and `%CS%` (a line or space only between texts), `%PERCENT%`,
+and the colours `%WHITE% %RED% %GREEN% %BLUE% %GOLD% %GRAY% %BLACK% %TAN% %ORANGE% %YELLOW% %DARK_GREEN% %PURPLE%` (`%CORAL% %SAGE% %TEAL%
+%LIGHT_GRAY%` are the nearest of these). `%BORDER-62%`, `%MAP-62%`, `%DOT-62%` and `%PX-62%` mark the item on the automap, large to
+small, in a colour of the palette (hexadecimal); a marked item's drop is also told in chat, in the colour `%NOTIFY-4%` gives, not at all
+with `%NOTIFY-DEAD%`, and only up to level 2 with `%TIER-2%`. `%SOUNDID-14%` plays a row of sounds.txt. Marks and sounds come from every
+rule that holds, past the one that decides, too.
+
+What this game hasn't (map tiers, corruption, items Project Diablo 2 adds) matches nothing. A line that isn't understood is left out, and
+the page and `/lootfilter` say which. `tests/item_filter_test.cpp` checks the language, and reads and times the filters it is given.
 
 ### D2:R (Resurrection) mod (formerly Chronicle)
 

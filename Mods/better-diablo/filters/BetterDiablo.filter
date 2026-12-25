@@ -1,0 +1,204 @@
+// BetterDiablo's item filter, in Project Diablo 2's filter language (docs/MODDING.md, "Item filter").
+// To change it, copy it to the game's Filters folder and edit it there: that copy is used in this one's place.
+//
+// Ctrl+L in the game picks the filter and how strict it is; /lootfilter 2 sets the level, /lootfilter reload reads the
+// files again. Level 0 shows everything. Rules go from the top: the first that matches decides, unless it has %CONTINUE%.
+
+ItemDisplayFilterName[]: Hide Trash
+ItemDisplayFilterName[]: Regular
+ItemDisplayFilterName[]: Strict
+ItemDisplayFilterName[]: Very Strict
+
+// ---- Names for groups of items ----
+Alias[GEAR]: (WEAPON OR ARMOR)
+Alias[THROWNPOT]: (gpl OR gpm OR gps OR opl OR opm OR ops)
+Alias[CLASSGEAR]: (CLASS OR WAND OR STAFF OR SCEPTER)
+Alias[STAFFMODS]: (ALLSK>0 OR SOR OR DRU OR BAR OR NEC OR SIN OR WAND OR SCEPTER)
+// The bases runewords are made in: elite armours and shields, polearms, and the swords, axes and maces with fast swings
+Alias[ARMORBASE]: (xtp OR uui OR utp OR uar OR uth OR ult OR uea OR ula OR utu OR ung OR ucl OR uhn OR urs OR upl OR uld OR uul)
+Alias[SHIELDBASE]: (uit OR DIN RES>24)
+Alias[WEAPONBASE]: (7s8 OR 7wc OR 7pa OR 7h7 OR 7vo OR 7o7 OR 7cr OR 7wa OR 7gd OR 7fb OR 7fl OR 7wd OR crs OR fla OR 6lw OR 6l7 OR amb OR amc)
+Alias[HELMBASE]: (uap OR usk OR uh9 OR urn OR ci3 OR DRU OR BAR)
+Alias[BASE]: (ARMORBASE OR SHIELDBASE OR WEAPONBASE OR HELMBASE)
+
+// ---- What is hidden, on the ground only ----
+// Every level
+ItemDisplay[GROUND FILTLVL>0 GOLD>0 ((GOLD<100 CLVL>20) OR (GOLD<250 CLVL>45) OR (GOLD<500 CLVL>70))]:
+ItemDisplay[GROUND FILTLVL>0 INF !ETH]:
+ItemDisplay[GROUND FILTLVL>0 (hp1 OR mp1) CLVL>15]:
+ItemDisplay[GROUND FILTLVL>0 (hp2 OR mp2) CLVL>30]:
+ItemDisplay[GROUND FILTLVL>0 (hp3 OR mp3) CLVL>45]:
+ItemDisplay[GROUND FILTLVL>0 (yps OR wms OR vps) CLVL>30]:
+ItemDisplay[GROUND FILTLVL>0 THROWNPOT CLVL>20]:
+ItemDisplay[GROUND FILTLVL>0 (aqv OR cqv) CLVL>30 !AMAZON]:
+ItemDisplay[GROUND FILTLVL>0 (tsc OR isc) CLVL>40]:
+ItemDisplay[GROUND FILTLVL>0 GEM=1 CLVL>45]:
+ItemDisplay[GROUND FILTLVL>0 GEAR NMAG NORM !ETH SOCK=0 CLVL>30 !(CLASSGEAR ALVL>20)]:
+// Regular
+ItemDisplay[GROUND FILTLVL>1 GOLD>0 ((GOLD<500 CLVL>45) OR (GOLD<1000 CLVL>70))]:
+ItemDisplay[GROUND FILTLVL>1 (hp4 OR mp4) CLVL>70]:
+ItemDisplay[GROUND FILTLVL>1 (aqv OR cqv OR key) CLVL>40]:
+ItemDisplay[GROUND FILTLVL>1 GEM=2 CLVL>60]:
+ItemDisplay[GROUND FILTLVL>1 GEAR NMAG !BASE SOCK<2 CLVL>20 !(STAFFMODS ELT)]:
+ItemDisplay[GROUND FILTLVL>1 GEAR NMAG !ELT !BASE CLVL>60]:
+ItemDisplay[GROUND FILTLVL>1 GEAR MAG NORM !CIRC !CLASSGEAR CLVL>30]:
+ItemDisplay[GROUND FILTLVL>1 GEAR MAG EXC !CIRC !CLASSGEAR CLVL>65]:
+// Strict
+ItemDisplay[GROUND FILTLVL>2 GOLD>0 ((GOLD<1000 CLVL>45) OR (GOLD<2500 CLVL>70))]:
+ItemDisplay[GROUND FILTLVL>2 (hp4 OR mp4 OR hp5 OR mp5) CLVL>80]:
+ItemDisplay[GROUND FILTLVL>2 (GEM~1-3 OR RUNE~1-6) CLVL>60]:
+ItemDisplay[GROUND FILTLVL>2 GEAR NMAG !BASE]:
+ItemDisplay[GROUND FILTLVL>2 GEAR NMAG !ETH !SUP SOCK=1]:
+ItemDisplay[GROUND FILTLVL>2 GEAR MAG !CIRC !(CLASSGEAR ELT) !GLOVES CLVL>30]:
+ItemDisplay[GROUND FILTLVL>2 GEAR RARE NORM !CIRC !GLOVES !BOOTS CLVL>50]:
+// Very Strict
+ItemDisplay[GROUND FILTLVL>3 GOLD>0 GOLD<5000]:
+ItemDisplay[GROUND FILTLVL>3 (hp5 OR mp5 OR tsc OR isc OR key OR aqv OR cqv)]:
+ItemDisplay[GROUND FILTLVL>3 (GEM~1-4 OR RUNE~1-14)]:
+ItemDisplay[GROUND FILTLVL>3 GEAR NMAG !ETH !SUP SOCK~1-2]:
+ItemDisplay[GROUND FILTLVL>3 GEAR MAG !CIRC !(SOR OR SIN OR DRU)]:
+ItemDisplay[GROUND FILTLVL>3 GEAR RARE !ELT !CIRC !GLOVES !BOOTS !BELT]:
+ItemDisplay[GROUND FILTLVL>3 cm2 MAG]:
+
+// ---- Gold, potions, keys ----
+ItemDisplay[GOLD>4999]: %GOLD%%NAME%%DOT-53%%NOTIFY-DEAD%
+ItemDisplay[GOLD>0]: %NAME%
+ItemDisplay[hp1 OR hp2 OR hp3 OR hp4 OR hp5]: %RED%%NAME%
+ItemDisplay[mp1 OR mp2 OR mp3 OR mp4 OR mp5]: %BLUE%%NAME%
+ItemDisplay[rvs OR rvl]: %PURPLE%%NAME%
+
+// ---- Runes: the number, the cube's recipe, and a mark and a sound from Lem up ----
+ItemDisplay[r01]: %NAME%{%GRAY%Cube: 3 El = Eld%CL%%NAME%}%CONTINUE%
+ItemDisplay[r02]: %NAME%{%GRAY%Cube: 3 Eld = Tir%CL%%NAME%}%CONTINUE%
+ItemDisplay[r03]: %NAME%{%GRAY%Cube: 3 Tir = Nef%CL%%NAME%}%CONTINUE%
+ItemDisplay[r04]: %NAME%{%GRAY%Cube: 3 Nef = Eth%CL%%NAME%}%CONTINUE%
+ItemDisplay[r05]: %NAME%{%GRAY%Cube: 3 Eth = Ith%CL%%NAME%}%CONTINUE%
+ItemDisplay[r06]: %NAME%{%GRAY%Cube: 3 Ith = Tal%CL%%NAME%}%CONTINUE%
+ItemDisplay[r07]: %NAME%{%GRAY%Cube: 3 Tal = Ral%CL%%NAME%}%CONTINUE%
+ItemDisplay[r08]: %NAME%{%GRAY%Cube: 3 Ral = Ort%CL%%NAME%}%CONTINUE%
+ItemDisplay[r09]: %NAME%{%GRAY%Cube: 3 Ort = Thul%CL%%NAME%}%CONTINUE%
+ItemDisplay[r10]: %NAME%{%GRAY%Cube: 3 Thul + a Chipped Topaz = Amn%CL%%NAME%}%CONTINUE%
+ItemDisplay[r11]: %NAME%{%GRAY%Cube: 3 Amn + a Chipped Amethyst = Sol%CL%%NAME%}%CONTINUE%
+ItemDisplay[r12]: %NAME%{%GRAY%Cube: 3 Sol + a Chipped Sapphire = Shael%CL%%NAME%}%CONTINUE%
+ItemDisplay[r13]: %NAME%{%GRAY%Cube: 3 Shael + a Chipped Ruby = Dol%CL%%NAME%}%CONTINUE%
+ItemDisplay[RUNE>21]: %PURPLE%>> %ORANGE%%NAME% (%RUNENUM%) %PURPLE%<<%BORDER-9B%%MAP-60%%SOUNDID-8%{%NAME%}
+ItemDisplay[RUNE>15]: %ORANGE%%NAME% (%RUNENUM%)%MAP-60%%SOUNDID-14%{%NAME%}
+ItemDisplay[RUNE>0]: %NAME% %GRAY%(%RUNENUM%)%DOT-60%%NOTIFY-DEAD%{%NAME%}
+
+// ---- Gems ----
+ItemDisplay[GEM=5]: %NAME%%DOT-9B%%NOTIFY-DEAD%{%GRAY%Cube: 3 perfect gems + a magic item = a new magic item}
+ItemDisplay[GEM>0]: %NAME%
+
+// ---- Keys, organs, essences ----
+ItemDisplay[pk1 OR pk2 OR pk3 OR mbr OR bey OR dhn OR std]: %ORANGE%%NAME%%MAP-60%%SOUNDID-14%
+ItemDisplay[tes OR ceh OR bet OR fed OR toa]: %ORANGE%%NAME%%DOT-60%%SOUNDID-14%
+
+// ---- Uniques and sets ----
+ItemDisplay[UNI GROUND !ID (JEWELRY OR CHARM OR jew)]: %GOLD%* %NAME% *%BORDER-53%%MAP-53%%SOUNDID-14%
+ItemDisplay[UNI GROUND]: %GOLD%* %NAME% *%BORDER-53%%SOUNDID-240%%TIER-3%
+ItemDisplay[SET GROUND]: %GREEN%* %NAME% *%BORDER-84%%SOUNDID-240%%TIER-3%
+ItemDisplay[UNI NORM WEAPON]: %NAME%{%GRAY%Upgrade: Ral + Sol + Perfect Emerald%NL%Upgraded needs level %UPLVL%, %UPSTR% Str, %UPDEX% Dex}%CONTINUE%
+ItemDisplay[UNI NORM ARMOR]: %NAME%{%GRAY%Upgrade: Tal + Shael + Perfect Diamond%NL%Upgraded needs level %UPLVL%, %UPSTR% Str}%CONTINUE%
+ItemDisplay[UNI OR SET OR RW]: %NAME%{%NAME%}
+
+// ---- Rares and crafts ----
+ItemDisplay[RARE NORM WEAPON ID]: %NAME%{%GRAY%Upgrade: Ort + Amn + Perfect Sapphire}%CONTINUE%
+ItemDisplay[RARE NORM ARMOR ID]: %NAME%{%GRAY%Upgrade: Ral + Thul + Perfect Amethyst}%CONTINUE%
+ItemDisplay[RARE EXC WEAPON ID]: %NAME%{%GRAY%Upgrade: Fal + Um + Perfect Sapphire}%CONTINUE%
+ItemDisplay[RARE EXC ARMOR ID]: %NAME%{%GRAY%Upgrade: Ko + Pul + Perfect Amethyst}%CONTINUE%
+ItemDisplay[RARE GROUND (JEWELRY OR jew OR CIRC)]: %NAME% %GRAY%(%ILVL%)%MAP-6D%%NOTIFY-DEAD%
+ItemDisplay[RARE GROUND (GLOVES OR BOOTS OR BELT OR ELT)]: %NAME%%DOT-6D%%NOTIFY-DEAD%%CONTINUE%
+
+// ---- Magic jewellery, charms and jewels: the level their affixes are rolled at ----
+ItemDisplay[MAG (CHARM OR JEWELRY OR jew OR CIRC)]: %NAME%{%GRAY%Affix level %ALVL%}%CONTINUE%
+ItemDisplay[MAG GROUND cm3]: %NAME% %GRAY%(%ALVL%)%DOT-97%%NOTIFY-DEAD%
+ItemDisplay[MAG GROUND (cm1 OR cm2 OR jew OR JEWELRY OR CIRC)]: %NAME% %GRAY%(%ALVL%)
+
+// ---- Skills on bases, magic and rare items ----
+ItemDisplay[(SOR) SK47>0]: %NAME% %TAN%+%SK47% Fire Ball%CONTINUE%
+ItemDisplay[(SOR) SK49>0]: %NAME% %TAN%+%SK49% Lightning%CONTINUE%
+ItemDisplay[(SOR) SK53>0]: %NAME% %TAN%+%SK53% Chain Lightning%CONTINUE%
+ItemDisplay[(SOR) SK48>0]: %NAME% %TAN%+%SK48% Nova%CONTINUE%
+ItemDisplay[(SOR) SK54>0]: %NAME% %TAN%+%SK54% Teleport%CONTINUE%
+ItemDisplay[(SOR) SK52>0]: %NAME% %TAN%+%SK52% Enchant%CONTINUE%
+ItemDisplay[(SOR) SK56>0]: %NAME% %TAN%+%SK56% Meteor%CONTINUE%
+ItemDisplay[(SOR) SK58>0]: %NAME% %TAN%+%SK58% Energy Shield%CONTINUE%
+ItemDisplay[(SOR) SK59>0]: %NAME% %TAN%+%SK59% Blizzard%CONTINUE%
+ItemDisplay[(SOR) SK61>0]: %NAME% %TAN%+%SK61% Fire Mastery%CONTINUE%
+ItemDisplay[(SOR) SK62>0]: %NAME% %TAN%+%SK62% Hydra%CONTINUE%
+ItemDisplay[(SOR) SK63>0]: %NAME% %TAN%+%SK63% Lightning Mastery%CONTINUE%
+ItemDisplay[(SOR) SK64>0]: %NAME% %TAN%+%SK64% Frozen Orb%CONTINUE%
+ItemDisplay[(SOR) SK65>0]: %NAME% %TAN%+%SK65% Cold Mastery%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK69>0]: %NAME% %TAN%+%SK69% Skeleton Mastery%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK70>0]: %NAME% %TAN%+%SK70% Raise Skeleton%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK74>0]: %NAME% %TAN%+%SK74% Corpse Explosion%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK78>0]: %NAME% %TAN%+%SK78% Bone Wall%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK84>0]: %NAME% %TAN%+%SK84% Bone Spear%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK87>0]: %NAME% %TAN%+%SK87% Decrepify%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK88>0]: %NAME% %TAN%+%SK88% Bone Prison%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK91>0]: %NAME% %TAN%+%SK91% Lower Resist%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK92>0]: %NAME% %TAN%+%SK92% Poison Nova%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK93>0]: %NAME% %TAN%+%SK93% Bone Spirit%CONTINUE%
+ItemDisplay[(WAND OR NEC) SK95>0]: %NAME% %TAN%+%SK95% Revive%CONTINUE%
+ItemDisplay[(SCEPTER) SK106>0]: %NAME% %TAN%+%SK106% Zeal%CONTINUE%
+ItemDisplay[(SCEPTER) SK111>0]: %NAME% %TAN%+%SK111% Vengeance%CONTINUE%
+ItemDisplay[(SCEPTER) SK112>0]: %NAME% %TAN%+%SK112% Blessed Hammer%CONTINUE%
+ItemDisplay[(SCEPTER) SK113>0]: %NAME% %TAN%+%SK113% Concentration%CONTINUE%
+ItemDisplay[(SCEPTER) SK114>0]: %NAME% %TAN%+%SK114% Holy Freeze%CONTINUE%
+ItemDisplay[(SCEPTER) SK117>0]: %NAME% %TAN%+%SK117% Holy Shield%CONTINUE%
+ItemDisplay[(SCEPTER) SK118>0]: %NAME% %TAN%+%SK118% Holy Shock%CONTINUE%
+ItemDisplay[(SCEPTER) SK121>0]: %NAME% %TAN%+%SK121% Fist of the Heavens%CONTINUE%
+ItemDisplay[(SCEPTER) SK122>0]: %NAME% %TAN%+%SK122% Fanaticism%CONTINUE%
+ItemDisplay[(SCEPTER) SK123>0]: %NAME% %TAN%+%SK123% Conviction%CONTINUE%
+ItemDisplay[(BAR) SK138>0]: %NAME% %TAN%+%SK138% Shout%CONTINUE%
+ItemDisplay[(BAR) SK142>0]: %NAME% %TAN%+%SK142% Find Item%CONTINUE%
+ItemDisplay[(BAR) SK144>0]: %NAME% %TAN%+%SK144% Concentrate%CONTINUE%
+ItemDisplay[(BAR) SK147>0]: %NAME% %TAN%+%SK147% Frenzy%CONTINUE%
+ItemDisplay[(BAR) SK149>0]: %NAME% %TAN%+%SK149% Battle Orders%CONTINUE%
+ItemDisplay[(BAR) SK151>0]: %NAME% %TAN%+%SK151% Whirlwind%CONTINUE%
+ItemDisplay[(BAR) SK152>0]: %NAME% %TAN%+%SK152% Berserk%CONTINUE%
+ItemDisplay[(BAR) SK153>0]: %NAME% %TAN%+%SK153% Natural Resistance%CONTINUE%
+ItemDisplay[(BAR) SK154>0]: %NAME% %TAN%+%SK154% War Cry%CONTINUE%
+ItemDisplay[(BAR) SK155>0]: %NAME% %TAN%+%SK155% Battle Command%CONTINUE%
+ItemDisplay[(DRU) SK224>0]: %NAME% %TAN%+%SK224% Lycanthropy%CONTINUE%
+ItemDisplay[(DRU) SK226>0]: %NAME% %TAN%+%SK226% Oak Sage%CONTINUE%
+ItemDisplay[(DRU) SK232>0]: %NAME% %TAN%+%SK232% Feral Rage%CONTINUE%
+ItemDisplay[(DRU) SK234>0]: %NAME% %TAN%+%SK234% Fissure%CONTINUE%
+ItemDisplay[(DRU) SK235>0]: %NAME% %TAN%+%SK235% Cyclone Armor%CONTINUE%
+ItemDisplay[(DRU) SK236>0]: %NAME% %TAN%+%SK236% Heart of Wolverine%CONTINUE%
+ItemDisplay[(DRU) SK244>0]: %NAME% %TAN%+%SK244% Volcano%CONTINUE%
+ItemDisplay[(DRU) SK245>0]: %NAME% %TAN%+%SK245% Tornado%CONTINUE%
+ItemDisplay[(DRU) SK247>0]: %NAME% %TAN%+%SK247% Grizzly%CONTINUE%
+ItemDisplay[(DRU) SK248>0]: %NAME% %TAN%+%SK248% Fury%CONTINUE%
+ItemDisplay[(DRU) SK249>0]: %NAME% %TAN%+%SK249% Armageddon%CONTINUE%
+ItemDisplay[(DRU) SK250>0]: %NAME% %TAN%+%SK250% Hurricane%CONTINUE%
+ItemDisplay[(SIN) SK255>0]: %NAME% %TAN%+%SK255% Dragon Talon%CONTINUE%
+ItemDisplay[(SIN) SK262>0]: %NAME% %TAN%+%SK262% Wake of Fire%CONTINUE%
+ItemDisplay[(SIN) SK263>0]: %NAME% %TAN%+%SK263% Weapon Block%CONTINUE%
+ItemDisplay[(SIN) SK267>0]: %NAME% %TAN%+%SK267% Fade%CONTINUE%
+ItemDisplay[(SIN) SK268>0]: %NAME% %TAN%+%SK268% Shadow Warrior%CONTINUE%
+ItemDisplay[(SIN) SK271>0]: %NAME% %TAN%+%SK271% Lightning Sentry%CONTINUE%
+ItemDisplay[(SIN) SK273>0]: %NAME% %TAN%+%SK273% Mind Blast%CONTINUE%
+ItemDisplay[(SIN) SK276>0]: %NAME% %TAN%+%SK276% Death Sentry%CONTINUE%
+ItemDisplay[(SIN) SK278>0]: %NAME% %TAN%+%SK278% Venom%CONTINUE%
+ItemDisplay[(SIN) SK279>0]: %NAME% %TAN%+%SK279% Shadow Master%CONTINUE%
+ItemDisplay[(SIN) SK280>0]: %NAME% %TAN%+%SK280% Phoenix Strike%CONTINUE%
+ItemDisplay[(STAFF) SK54>0]: %NAME% %TAN%+%SK54% Teleport%CONTINUE%
+ItemDisplay[(STAFF) SK52>0]: %NAME% %TAN%+%SK52% Enchant%CONTINUE%
+ItemDisplay[(STAFF) SK58>0]: %NAME% %TAN%+%SK58% Energy Shield%CONTINUE%
+ItemDisplay[(STAFF) SK59>0]: %NAME% %TAN%+%SK59% Blizzard%CONTINUE%
+ItemDisplay[(STAFF) SK64>0]: %NAME% %TAN%+%SK64% Frozen Orb%CONTINUE%
+ItemDisplay[(STAFF) SK56>0]: %NAME% %TAN%+%SK56% Meteor%CONTINUE%
+ItemDisplay[(STAFF) SK62>0]: %NAME% %TAN%+%SK62% Hydra%CONTINUE%
+ItemDisplay[(MAG OR NMAG) GEAR ALLSK>0]: %NAME% %TAN%+%ALLSK% All Skills%CONTINUE%
+
+// ---- What sells well ----
+ItemDisplay[GROUND (MAG OR RARE) GEAR PRICE>24999]: %NAME% %GOLD%$%PRICE%%CONTINUE%
+
+// ---- Normal and superior bases ----
+ItemDisplay[NMAG GEAR !RW DIN RES>0]: %NAME% %YELLOW%+%RES% Res%CONTINUE%
+ItemDisplay[NMAG GEAR !RW SUP ED>0]: %NAME% %BLUE%+%ED%%PERCENT%%CONTINUE%
+ItemDisplay[NMAG GEAR !RW SOCK>0]: %NAME% %WHITE%[%SOCK%]%CONTINUE%
+ItemDisplay[NMAG GEAR !RW ETH]: %NAME% %TEAL%Eth%CONTINUE%
+ItemDisplay[NMAG GEAR !RW SOCK=0 MAXSOCKETS>1]: %NAME%{%GRAY%Takes %MAXSOCKETS% sockets}%CONTINUE%
+ItemDisplay[GROUND NMAG ELT BASE (SOCK>2 OR SOCK=0 MAXSOCKETS>2) (ETH OR SUP OR uit OR utp OR uui)]: %ORANGE%+ %NAME%%DOT-20%%NOTIFY-DEAD%

@@ -14,6 +14,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "WideText.h"
+#include "ItemFilter.h"
 #ifdef __linux__
 #include <dlfcn.h>   // a mod's native library
 #endif
@@ -400,6 +401,8 @@ struct Mod
     bool bAdvancedStats = false;        // "advancedStats": the stats panel beside the character sheet (IBLIS_ModAdvancedStats, 0661)
     bool bAffixRanges = false;          // "affixRanges": what an affix can roll, in item popups (IBLIS_ModAffixRanges, 0661)
     bool bStatistics = false;           // "statistics": playtime, runs and kills by character (IBLIS_ModStatistics, 0661)
+    std::string sItemFilter;            // "itemFilter": the mod's item filter, a file of its own (IBLIS_ItemFilterHas, 0672)
+    bool bLastDifficulty = false;       // "lastDifficulty": a character starts in the difficulty it last played (IBLIS_LastDifficulty, 0673)
     bool bHudInfo = false;              // "hudInfo": life, mana and experience text and belt squares on the control panel (0669)
     bool bMonsterCounter = false;       // "monsterCounter": top-right location monster counter default when mod is active
     bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
@@ -1476,6 +1479,13 @@ void ReadManifest(Mod& tMod)
             (std::string(szKey) == "showItemLevel" ? tMod.bShowItemLevel : tMod.bShowMaxSockets) = pShow->bValue;
         }
     }
+    if (const Json* pFilter = tManifest.Get("itemFilter"))   // 0672
+    {
+        if (pFilter->eType != Json::String || pFilter->sValue.empty() || pFilter->sValue.find("..") != std::string::npos || pFilter->sValue.find(':') != std::string::npos)
+            Fail("The mod \"" + tMod.sId + "\": \"itemFilter\" in manifest.json is the path of a filter file in the mod.");
+        tMod.sItemFilter = pFilter->sValue;
+        std::replace(tMod.sItemFilter.begin(), tMod.sItemFilter.end(), '/', '\\');
+    }
     if (const Json* pInfo = tManifest.Get("showLevelInfo"))
     {
         if (pInfo->eType != Json::Bool)
@@ -1497,6 +1507,7 @@ void ReadManifest(Mod& tMod)
         { "affixRanges", &tMod.bAffixRanges },
         { "monsterCounter", &tMod.bMonsterCounter },
         { "hudInfo", &tMod.bHudInfo },
+        { "lastDifficulty", &tMod.bLastDifficulty },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -15279,6 +15290,13 @@ bool LootClipboardSet(const std::string& sText)
 extern "C" int IBLIS_LootEdSelected();
 extern "C" int IBLIS_LootEdRenameSelected(const char* szName);
 extern "C" int IBLIS_LootEdAddPresets();
+extern "C" int IBLIS_ItemFilterHas();   // the item filter's (0672), below
+extern "C" int IBLIS_ItemFilterOn();
+extern "C" int IBLIS_ItemFilterList(int bLevels, int i, char* szOut, int nOut);
+extern "C" int IBLIS_ItemFilterGet(int nWhat);
+extern "C" void IBLIS_ItemFilterSet(int nWhat, int n);
+extern "C" void IBLIS_ItemFilterReload();
+extern "C" int IBLIS_ItemFilterStatus(char* szOut, int nOut);
 extern "C" void IBLIS_LootFilterCommand(const char* szArgs, char* szOut, int nOut)
 {
     std::string sArgs(szArgs ? szArgs : "");
@@ -15289,7 +15307,27 @@ extern "C" void IBLIS_LootFilterCommand(const char* szArgs, char* szOut, int nOu
     std::string sAnswer;
     LootFilterState& tState = LootFilter();
     const LootData* pData = LootFilterData();
-    if (!pData)
+    if (!pData && IBLIS_ItemFilterHas())
+    {
+        // a mod's item filter (0672): /lootfilter <level>, off, reload; alone what is in use. Ctrl+L opens its page
+        const std::string sLower = Lower(sArgs);
+        char szName[96], szStatus[512];
+        if (sLower == "reload")
+            IBLIS_ItemFilterReload();
+        else if (sLower == "off")
+            IBLIS_ItemFilterSet(0, 0);
+        else if (!sArgs.empty() && sArgs.find_first_not_of("0123456789") == std::string::npos)
+            IBLIS_ItemFilterSet(1, std::atoi(sArgs.c_str()));
+        IBLIS_ItemFilterList(0, IBLIS_ItemFilterGet(0), szName, sizeof(szName));
+        IBLIS_ItemFilterStatus(szStatus, sizeof(szStatus));
+        sAnswer = std::string("Item filter: ") + szName;
+        if (IBLIS_ItemFilterOn())
+        {
+            IBLIS_ItemFilterList(1, IBLIS_ItemFilterGet(1), szName, sizeof(szName));
+            sAnswer += std::string(", level ") + szName + "\n" + szStatus;
+        }
+    }
+    else if (!pData)
         sAnswer = "No mod of this game has a loot filter.";
     else
     {
@@ -15750,6 +15788,243 @@ extern "C" int IBLIS_BestiaryKills(int nRow, int nRank)
             break;
     }
     return n;
+}
+
+// ---- A mod's "itemFilter" (engine/patches/0672) ----
+// Filters in Project Diablo 2's filter language (ItemFilter.cpp; docs/MODDING.md, "Item filter"): the mod's own, and the
+// player's in Filters\*.filter beside the game. The player's choice is kept in ItemFilter.json beside the saves:
+// {"filter": its name, "" off, "level": the strictness, "sounds": ..., "notices": ...}.
+namespace
+{
+struct ItemFilterState
+{
+    bool bLoaded = false, bSounds = true, bNotices = true;
+    std::vector<std::pair<std::string, std::string>> aFilters;   // the name, and its file; "" the mod's
+    std::string sSelected;
+    int nLevel = 1;
+    ItemFilter tFilter;
+    struct Made { unsigned int nKey; IblisFilterResult tResult; };
+    std::map<unsigned int, Made> aMade;   // by unit: kept until what the rules see of it changes
+};
+
+Mod* ItemFilterMod()
+{
+    Mod* pFound = nullptr;
+    for (const auto& pMod : State().aMods)
+        if (!pMod->sItemFilter.empty())
+            pFound = pMod.get();
+    return pFound;
+}
+
+std::string ItemFilterFile()
+{
+    const std::string sFile = ChronicleFile();
+    return sFile.substr(0, sFile.size() - strlen("Chronicle.json")) + "ItemFilter.json";
+}
+
+std::string ItemFilterName(const std::string& sPath)
+{
+    const std::string sName = sPath.substr(sPath.find_last_of('\\') + 1);
+    return sName.substr(0, sName.find_last_of('.'));
+}
+
+void ItemFilterOpen(ItemFilterState& tState)
+{
+    tState.aMade.clear();
+    tState.tFilter = ItemFilter();
+    for (const auto& t : tState.aFilters)
+        if (t.first == tState.sSelected)
+            tState.tFilter = ItemFilterRead(t.second.empty() ? ReadModFile(*ItemFilterMod(), ItemFilterMod()->sItemFilter) : ReadDiskFile(t.second));
+}
+
+ItemFilterState& ItemFilters()
+{
+    static ItemFilterState tState;
+    Mod* pMod = ItemFilterMod();
+    if (tState.bLoaded || !pMod)
+        return tState;
+    tState.bLoaded = true;
+    tState.aFilters = { { ItemFilterName(pMod->sItemFilter), "" } };
+    const std::string sFolder = ExeFolder() + "Filters\\";
+    WIN32_FIND_DATAA tData;
+    HANDLE hFind = FindFirstFileA((sFolder + "*").c_str(), &tData);
+    std::vector<std::string> aNames;
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            const std::string sName = tData.cFileName;
+            if (!(tData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && sName.size() > 7 && Lower(sName.substr(sName.size() - 7)) == ".filter")
+                aNames.push_back(sName);
+        } while (FindNextFileA(hFind, &tData));
+        FindClose(hFind);
+    }
+    std::sort(aNames.begin(), aNames.end());
+    for (const std::string& sName : aNames)
+    {
+        if (ItemFilterName(sName) == tState.aFilters[0].first)
+            tState.aFilters[0].second = sFolder + sName;   // the player's own copy of the mod's
+        else
+            tState.aFilters.push_back({ ItemFilterName(sName), sFolder + sName });
+    }
+
+    tState.sSelected = tState.aFilters[0].first;
+    const std::string sFile = ItemFilterFile();
+    if (IsFile(sFile))
+    {
+        const std::string sText = ReadDiskFile(sFile);
+        Json tFile;
+        JsonReader tReader(sText);
+        if (tReader.Read(tFile) && tFile.eType == Json::Object)
+        {
+            const auto Flag = [&](const char* szKey, bool* pFlag)
+            {
+                const Json* p = tFile.Get(szKey);
+                if (p && p->eType == Json::Bool)
+                    *pFlag = p->bValue;
+            };
+            Flag("sounds", &tState.bSounds);
+            Flag("notices", &tState.bNotices);
+            if (const Json* p = tFile.Get("level"))
+                if (p->eType == Json::Number && p->fValue >= 0 && p->fValue <= 12)
+                    tState.nLevel = (int)p->fValue;
+            if (const Json* p = tFile.Get("filter"))
+                for (const auto& t : tState.aFilters)
+                    if (p->eType == Json::String && (p->sValue.empty() || p->sValue == t.first))
+                        tState.sSelected = p->sValue;
+        }
+        else
+            IBLIS_ModKeepDamaged(sFile.c_str());   // the next change writes over it
+    }
+    ItemFilterOpen(tState);
+    return tState;
+}
+
+void ItemFilterSave()
+{
+    ItemFilterState& tState = ItemFilters();
+    tState.aMade.clear();
+    Json tName;
+    tName.eType = Json::String;
+    tName.sValue = tState.sSelected;
+    std::string sOut = "{\"filter\": ";
+    JsonWrite(tName, sOut);
+    sOut += ", \"level\": " + std::to_string(tState.nLevel) + ", \"sounds\": " + (tState.bSounds ? "true" : "false")
+        + ", \"notices\": " + (tState.bNotices ? "true" : "false") + "}\n";
+    WriteDiskFile(ItemFilterFile(), sOut);
+}
+
+int ItemFilterLevel(const ItemFilterState& tState)
+{
+    return std::min(tState.nLevel, (int)tState.tFilter.aLevels.size());
+}
+}   // namespace
+
+// Whether a mod has a filter, and whether one is in use.
+extern "C" int IBLIS_ItemFilterHas()
+{
+    return ItemFilterMod() != nullptr;
+}
+extern "C" int IBLIS_ItemFilterOn()
+{
+    return ItemFilterMod() && !ItemFilters().sSelected.empty();
+}
+
+// What the filter makes of a unit: as it was made with the same nKey, 0 when it has to be made again.
+extern "C" const IblisFilterResult* IBLIS_ItemFilterMade(unsigned int nUnitId, unsigned int nKey)
+{
+    const auto& aMade = ItemFilters().aMade;
+    const auto it = aMade.find(nUnitId);
+    return it != aMade.end() && it->second.nKey == nKey ? &it->second.tResult : nullptr;
+}
+extern "C" const IblisFilterResult* IBLIS_ItemFilterMake(unsigned int nUnitId, unsigned int nKey, const IblisFilterItem* pItem)
+{
+    ItemFilterState& tState = ItemFilters();
+    if (tState.aMade.size() > 4096)
+        tState.aMade.clear();
+    ItemFilterState::Made& t = tState.aMade[nUnitId];
+    t.nKey = nKey;
+    ItemFilterRun(tState.tFilter, ItemFilterLevel(tState), *pItem, t.tResult);
+    if (!tState.bSounds)
+        t.tResult.nSound = 0;
+    if (!tState.bNotices)
+        t.tResult.bNotify = 0;
+    return &t.tResult;
+}
+
+// The page's lists (D2Client IblisModUi.inl): the filters, and the filter's levels; the choices, kept at once.
+extern "C" int IBLIS_ItemFilterList(int bLevels, int i, char* szOut, int nOut)   // the i-th's name; how many
+{
+    ItemFilterState& tState = ItemFilters();
+    const int nCount = bLevels ? (int)tState.tFilter.aLevels.size() + 1 : (int)tState.aFilters.size() + 1;
+    if (szOut && i >= 0 && i < nCount)
+        ChronicleCopy(bLevels ? (i ? std::to_string(i) + " - " + tState.tFilter.aLevels[i - 1] : "0 - Show All Items") : i ? tState.aFilters[i - 1].first : "Off", szOut, nOut);
+    return nCount;
+}
+extern "C" int IBLIS_ItemFilterGet(int nWhat)   // 0 the filter, 1 the level, 2 the sounds, 3 the notices
+{
+    ItemFilterState& tState = ItemFilters();
+    for (size_t i = 0; nWhat == 0 && i < tState.aFilters.size(); ++i)
+        if (tState.aFilters[i].first == tState.sSelected)
+            return (int)i + 1;
+    return nWhat == 1 ? ItemFilterLevel(tState) : nWhat == 2 ? tState.bSounds : nWhat == 3 ? tState.bNotices : 0;
+}
+extern "C" void IBLIS_ItemFilterSet(int nWhat, int n)
+{
+    ItemFilterState& tState = ItemFilters();
+    if (nWhat == 0 && n >= 0 && n <= (int)tState.aFilters.size())
+    {
+        tState.sSelected = n ? tState.aFilters[n - 1].first : "";
+        ItemFilterOpen(tState);
+    }
+    else if (nWhat == 1 && n >= 0 && n <= (int)tState.tFilter.aLevels.size())
+        tState.nLevel = n;
+    else if (nWhat == 2)
+        tState.bSounds = n != 0;
+    else if (nWhat == 3)
+        tState.bNotices = n != 0;
+    else
+        return;
+    ItemFilterSave();
+}
+// The files are read again, as they are now.
+extern "C" void IBLIS_ItemFilterReload()
+{
+    ItemFilters().bLoaded = false;
+    ItemFilters();
+}
+// Its rules, and the first lines that weren't understood; how many weren't.
+extern "C" int IBLIS_ItemFilterStatus(char* szOut, int nOut)
+{
+    const ItemFilterState& tState = ItemFilters();
+    const size_t nErrors = tState.tFilter.aErrors.size();
+    std::string s = tState.sSelected.empty() ? "" : std::to_string(tState.tFilter.nRules) + " rules";
+    if (nErrors)
+        s += ", " + std::to_string(nErrors) + (nErrors == 1 ? " line" : " lines") + " left out";
+    for (size_t i = 0; i < nErrors && i < 3; ++i)
+        s += "\n" + tState.tFilter.aErrors[i];
+    ChronicleCopy(s, szOut, nOut);
+    return (int)nErrors;
+}
+
+// The difficulty a character starts in without being asked ("lastDifficulty"; engine/patches/0673): the one its save was
+// last played in, 0 to 2. -1 asks, as 1.14d does: without such a mod, on touch, which has no Shift to ask with, or when
+// the save doesn't tell.
+extern "C" int IBLIS_TouchEnabled();   // TouchControls.cpp
+extern "C" int IBLIS_LastDifficulty(const char* szCharacter)
+{
+    bool bHas = false;
+    for (const auto& pMod : State().aMods)
+        bHas = bHas || pMod->bLastDifficulty;
+    if (!bHas || IBLIS_TouchEnabled())
+        return -1;
+    char szDir[1024] = {};
+    FOG_GetSavePath(szDir, sizeof(szDir));
+    const std::string sSave = ReadDiskFile(std::string(szDir) + szCharacter + ".d2s");
+    for (int i = 0; i < 3 && sSave.size() > 0xAA; ++i)
+        if (sSave[0xA8 + i] & 0x80)   // D2SaveHeaderStrc.nTown: the act, marked in the difficulty of the save
+            return i;
+    return -1;
 }
 
 // How many kinds have been killed.

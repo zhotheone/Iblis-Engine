@@ -2,7 +2,7 @@
 
 # The platform layer itself (SDL 3 video, settings) is Iblis-64's (its CMakeLists.txt builds IblisPlatform from
 # engine/platform/SdlVideo.cpp and Settings.cpp); the engine adds its mod support to it.
-target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Mods.cpp)
+target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Mods.cpp ${CMAKE_SOURCE_DIR}/engine/platform/ItemFilter.cpp)
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/VideoOptions.cpp ${CMAKE_SOURCE_DIR}/engine/platform/Looks.cpp ${CMAKE_SOURCE_DIR}/engine/platform/Effects.cpp ${CMAKE_SOURCE_DIR}/engine/platform/HdText.cpp ${CMAKE_SOURCE_DIR}/engine/platform/Portable.cpp)
 # Controller play (docs/CONTROLLER.md): the gamepad, read through SDL 3, for engine/patches/0125-controller.patch.
 target_sources(IblisPlatform PRIVATE ${CMAKE_SOURCE_DIR}/engine/platform/Gamepad.cpp ${CMAKE_SOURCE_DIR}/engine/platform/TouchControls.cpp

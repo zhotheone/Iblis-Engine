@@ -1,0 +1,453 @@
+--- a/Source/D2Client/IblisModUi.inl
++++ b/Source/D2Client/IblisModUi.inl
+@@ -31,6 +31,8 @@
+ }
+ 
+ static int UiStatistics(const IblisUi*);
++extern "C" int IBLIS_ItemFilterHas();   // engine/platform/Mods.cpp (0672)
++static int UiItemFilter(const IblisUi*);
+ 
+ static void IBLIS_CloseModScreen()
+ {
+@@ -49,6 +51,11 @@
+             draw = UiStatistics;
+             panel = 1;
+         }
++        if (!draw && key == 'L' && IBLIS_ItemFilterHas())   // 0672
++        {
++            draw = UiItemFilter;
++            panel = 1;
++        }
+         if (draw)
+         {
+             const int closing = s.draw == draw;
+@@ -1741,6 +1748,71 @@
+     D2Win_10127_SetFont(font);
+     return !UiIcon(UI_STATS_CLOSE_X, UI_STATS_CLOSE_Y, IBLIS_UI_CANCEL, 0);
+ }
++
++// A mod's item filter (0672): which one, how strict, its sounds and notices.
++extern "C" int IBLIS_ItemFilterList(int bLevels, int i, char* szOut, int nOut);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ItemFilterGet(int nWhat);
++extern "C" void IBLIS_ItemFilterSet(int nWhat, int n);
++extern "C" void IBLIS_ItemFilterReload();
++extern "C" int IBLIS_ItemFilterStatus(char* szOut, int nOut);
++
++// The filters, or the levels, a row each: the one picked, -1 none
++static int UiFilterRows(int levels, int y, int first, int rows)
++{
++    const int count = IBLIS_ItemFilterList(levels, -1, 0, 0), selected = IBLIS_ItemFilterGet(levels);
++    int choice = -1;
++    for (int i = first; i < count && i < first + rows; ++i, y += 22)
++    {
++        char name[96];
++        IBLIS_ItemFilterList(levels, i, name, sizeof(name));
++        if (UiHit(20, y, 280, 21))
++            choice = i;
++        const int lit = UiLit(20, y, 280, 21);
++        IBLIS_ChrRow(gModUi.left + 20, gModUi.top + y, gModUi.left + 300, gModUi.top + y + 21, selected == i || lit);
++        UiLabel(28, y, 264, name, selected == i ? 4 : lit ? 9 : 0);
++    }
++    return choice;
++}
++
++static int UiItemFilter(const IblisUi*)
++{
++    static int page;
++    static const char* const switches[2][2] = { { "Sounds: Off", "Sounds: On" }, { "Notices: Off", "Notices: On" } };
++    static const char* const reload[] = { "Reload Filters" };
++    const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL), files = 5;
++    UiTitle("Item Filter");
++    UiLabel(20, 34, 180, "Filter", 4);
++    const int pages = (IBLIS_ItemFilterList(0, -1, 0, 0) + files - 1) / files;
++    page = UiClampPage(page, pages);
++    if (pages > 1)
++        page = UiPages(200, 32, page, pages);
++    int hit = UiFilterRows(0, 58, page * files, files);
++    if (hit >= 0)
++        IBLIS_ItemFilterSet(0, hit);
++    if (IBLIS_ItemFilterGet(0))
++    {
++        UiLabel(20, 174, 280, "Strictness", 4);
++        if ((hit = UiFilterRows(1, 196, 0, 9)) >= 0)
++            IBLIS_ItemFilterSet(1, hit);
++    }
++    for (int i = 0; i < 2; ++i)
++    {
++        const int on = IBLIS_ItemFilterGet(2 + i);
++        if (UiCellsOf(138, 20 + i * 142, 402, 1, &switches[i][on], 1, on ? 0 : -1) >= 0)
++            IBLIS_ItemFilterSet(2 + i, !on);
++    }
++    char status[512];
++    const int wrong = IBLIS_ItemFilterStatus(status, sizeof(status));
++    int end = 0;   // the first line: /lootfilter tells which lines were left out
++    while (status[end] && status[end] != '\n')
++        ++end;
++    status[end] = 0;
++    UiLabel(20, 430, 280, status, wrong ? 1 : 5);
++    if (UiCellsOf(138, 20, 465, 1, reload, 1, -1) >= 0)
++        IBLIS_ItemFilterReload();
++    D2Win_10127_SetFont(font);
++    return !UiIcon(UI_STATS_CLOSE_X, UI_STATS_CLOSE_Y, IBLIS_UI_CANCEL, 0);
++}
+ 
+ static void IBLIS_DrawModScreen()
+ {
+--- a/Source/D2Client/UI/automap.cpp
++++ b/Source/D2Client/UI/automap.cpp
+@@ -47,6 +47,8 @@
+ #include "D2ClientPacketTable.h"
+ #include "D2ClientWardenModule.h"
+ #include "D2LangDecls.h"
++#include "../../../../engine/include/IblisItemFilter.h"   // Iblis Engine (0672)
++extern "C" const IblisFilterResult* IBLIS_ItemFilterOf(D2UnitStrc* pItem);   // UI/inv.cpp
+ 
+ #define OFFSET(T, M) ((D2_UINTPTR)&(((T*)0)->M))
+ 
+@@ -3789,6 +3791,20 @@
+ // 0x0045A860
+ static void AUTOMAP_DrawAutomapUnit(D2UnitStrc* pUnit)
+ {
++    if (pUnit && pUnit->dwUnitType == UNIT_ITEM && (pUnit->dwAnimMode == 3 || pUnit->dwAnimMode == 5))
++        if (const IblisFilterResult* pFilter = IBLIS_ItemFilterOf(pUnit))   // the marks a mod's item filter gives it (0672)
++        {
++            const int nMarkX = UNITS_GetClientCoordX(pUnit) / gnAutomapScale - gnAutomapOffsetX + 8;
++            const int nMarkY = UNITS_GetClientCoordY(pUnit) / gnAutomapScale - gnAutomapOffsetY - 8;
++            if (nMarkX >= gnAutomapClipLeft && nMarkX <= gnAutomapClipRight && nMarkY >= gnAutomapClipTop && nMarkY <= gnAutomapClipBottom)
++                for (int i = 0; i < pFilter->nMarks; ++i)
++                {
++                    const int nSize = pFilter->aMarks[i].nSize;
++                    D2GFX_DrawBox(nMarkX - nSize, nMarkY - nSize, nMarkX + nSize, nMarkY + nSize, pFilter->aMarks[i].nColor, 5);
++                }
++            if (pFilter->nMarks)
++                return;
++        }
+     if (pUnit && pUnit->dwUnitType == UNIT_ITEM && pUnit->dwAnimMode == 3 /* on the ground */ && IBLIS_AutomapShowsItems())
+     {
+         const int nItemX = UNITS_GetClientCoordX(pUnit) / gnAutomapScale - gnAutomapOffsetX + 8;
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -3167,8 +3167,204 @@
+     }
+ }
+ 
++// ---- Iblis Engine: a mod's item filter (0672; engine/platform/ItemFilter.cpp has its language) ----
++#include "../../../../engine/include/IblisItemFilter.h"
++extern "C" int IBLIS_ItemFilterOn();   // engine/platform/Mods.cpp
++extern "C" const IblisFilterResult* IBLIS_ItemFilterMade(unsigned int nUnitId, unsigned int nKey);
++extern "C" const IblisFilterResult* IBLIS_ItemFilterMake(unsigned int nUnitId, unsigned int nKey, const IblisFilterItem* pItem);
++D2StatListStrc* __stdcall STATLIST_GetStatListFromUnitAndFlag(D2UnitStrc* pUnit, int nFlag); // 0x00625760
++unsigned short __stdcall ITEMS_GetAutoAffix(D2UnitStrc* pItem); // 0x00627F20
++unsigned int __stdcall ITEMS_GetItemStartSeed(D2UnitStrc* pItem); // 0x00627DF0
++D2SoundsTxt* __fastcall SOUNDHDR_GetSoundRecord(int nIndex); // 0x00481860
++void __fastcall TEXT_PrintChatLine(const Unicode* wszText, char nColor); // 0x0049E3A0
++
++static int IBLIS_FilterStat(void* pItem, int nStat, int nLayer)
++{
++    return STATLIST_UnitGetStatValue(pItem ? (D2UnitStrc*)pItem : CUNIT_GetPlayerUnit(), nStat, (unsigned short)nLayer);
++}
++
++// What Charsi pays for it
++static int IBLIS_FilterPrice(void* pItem)
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    D2BitBufferStrc* pQuestFlags = MONSTER_GetQuestFlags();
++    if (!pPlayer || !pQuestFlags || !ITEMS_IsNotQuestItem((D2UnitStrc*)pItem) || ITEMS_GetItemType((D2UnitStrc*)pItem) == ITEMTYPE_GOLD)
++        return 0;
++    return ITEMS_GetTransactionCost(pPlayer, (D2UnitStrc*)pItem, GAME_GetDifficulty(), pQuestFlags, 154, 1);
++}
++
++static int IBLIS_FilterWhere(D2UnitStrc* pItem, D2UnitStrc* pPlayer)
++{
++    if (pItem->dwAnimMode == 3 || pItem->dwAnimMode == 5)
++        return IBLIS_IF_GROUND;
++    if (pItem == gpHoverItem && gnInvPanelMode >= 1 && gnInvPanelMode <= 9 && !gbHoverPlayerItem)
++        return IBLIS_IF_SHOP;
++    if (pItem->dwAnimMode == 1)
++        return pPlayer->pInventory && INVENTORY_CompareWithItemsParentInventory(pPlayer->pInventory, pItem) ? IBLIS_IF_EQUIPPED : IBLIS_IF_MERC;
++    if (pItem->dwAnimMode == 0)
++        switch (ITEMS_GetInvPage(pItem))
++        {
++        case 3: return IBLIS_IF_CUBE;
++        case 4: return IBLIS_IF_STASH;
++        }
++    return IBLIS_IF_INVENTORY;   // the belt and the cursor, too
++}
++
++// What the filter makes of the item, 0 without one. Made again only when what the rules see of it changes; what isn't on
++// the ground (sockets filled, quantities) at least twice a second.
++extern "C" const IblisFilterResult* IBLIS_ItemFilterOf(D2UnitStrc* pItem)
++{
++    D2UnitStrc* pPlayer = CUNIT_GetPlayerUnit();
++    if (!pItem || pItem->dwUnitType != 4 || !pPlayer || !IBLIS_ItemFilterOn())
++        return 0;
++    D2ItemsTxt* pRecord = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
++    if (!pRecord)
++        return 0;
++    IblisFilterItem t = {};
++    const unsigned int dwFlags = ITEMS_GetItemFlags(pItem);
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++    t.nWhere = IBLIS_FilterWhere(pItem, pPlayer);
++    t.nCharLevel = STATLIST_UnitGetStatValue(pPlayer, 12, 0);
++    t.nDifficulty = GAME_GetDifficulty();
++    t.nArea = pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0;
++    t.nClass = pPlayer->dwClassId;
++    const unsigned int anKey[] = { (unsigned int)pItem->dwClassId, dwFlags, ITEMS_GetItemStartSeed(pItem), (unsigned int)t.nWhere,
++        (unsigned int)t.nCharLevel, (unsigned int)t.nDifficulty, (unsigned int)t.nArea, (unsigned int)t.nClass,
++        t.nWhere == IBLIS_IF_GROUND ? 0 : GetTickCount() >> 9 };
++    unsigned int nKey = 2166136261u;
++    for (int i = 0; i < (int)(sizeof(anKey) / sizeof(anKey[0])); ++i)
++        nKey = (nKey ^ anKey[i]) * 16777619u ^ nKey >> 15;
++    if (const IblisFilterResult* pMade = IBLIS_ItemFilterMade(pItem->dwUnitId, nKey))
++        return pMade;
++
++    for (int i = 0; i < 4 && (char)(pRecord->dwCode >> 8 * i) != ' '; ++i)
++        t.szCode[i] = (char)(pRecord->dwCode >> 8 * i);
++    t.nQuality = ITEMS_GetItemQuality(pItem);
++    t.nFlags = (dwFlags & 0x10 ? IBLIS_IF_ID : 0) | (dwFlags & 0x400000 ? IBLIS_IF_ETH : 0) | (dwFlags & 0x4000000 ? IBLIS_IF_RW : 0)
++        | (dwFlags & 0x800 && ITEMS_GetSockets(pItem) && pItem->pInventory && INVENTORY_GetFirstItem(pItem->pInventory) ? IBLIS_IF_GEMMED : 0)
++        | (pRecord->n2Handed ? IBLIS_IF_TWOHAND : 0);
++    for (int i = 1; i < IBLIS_IF_TYPES; ++i)
++        t.aTypes[i] = ITEMSIsA(pItem, i) != 0;
++    t.nTier = !t.aTypes[ITEMTYPE_WEAPON] && !t.aTypes[ITEMTYPE_ANY_ARMOR] ? -1
++        : pRecord->dwCode == pRecord->dwUltraCode ? 2 : pRecord->dwCode == pRecord->dwUberCode ? 1 : 0;
++    t.nItemLevel = ITEMS_GetItemLevel(pItem);
++    t.nBaseLevel = pRecord->nLevel;
++    t.nMagicLevel = pRecord->nMagicLevel;
++    t.nMaxSockets = ITEMS_CheckIfSocketable(pItem) ? ITEMS_GetMaxSockets(pItem) : 0;
++    t.nWidth = pRecord->nInvWidth;
++    t.nHeight = pRecord->nInvHeight;
++    t.nSpeed = pRecord->dwSpeed;
++    t.nRange = pRecord->nRangeAdder;
++    t.nBlock = pRecord->nBlock;
++    const int nLess = STATLIST_UnitGetStatValue(pItem, 91, 0), nEthereal = dwFlags & 0x400000 ? 10 : 0;   // item_req_percent
++#define IBLIS_FILTER_REQ(n) ((n) ? D2_MAX((n) + (n) * nLess / 100 - nEthereal, 0) : 0)
++    t.nReqLevel = t.nUpLevel = D2_MAX(ITEMS_GetLevelRequirement(pItem, pPlayer), 0);
++    t.nReqStr = t.nUpStr = IBLIS_FILTER_REQ((int)pRecord->wReqStr);
++    t.nReqDex = t.nUpDex = IBLIS_FILTER_REQ((int)pRecord->wReqDex);
++    int nUpgraded = 0;
++    if (t.nTier == 0 || t.nTier == 1)
++        if (const D2ItemsTxt* pUpgraded = DATATBLS_GetItemRecordFromItemCode(t.nTier ? pRecord->dwUltraCode : pRecord->dwUberCode, &nUpgraded))
++        {
++            t.nUpLevel = D2_MAX(t.nUpLevel, (int)pUpgraded->levelReq);
++            t.nUpStr = IBLIS_FILTER_REQ((int)pUpgraded->wReqStr);
++            t.nUpDex = IBLIS_FILTER_REQ((int)pUpgraded->wReqDex);
++        }
++#undef IBLIS_FILTER_REQ
++    for (int i = 0; i < 3 && !(dwFlags & 0x4000000); ++i)   // a runeword's first prefix is its name
++    {
++        t.anPrefix[i] = ITEMS_GetPrefixId(pItem, i);
++        t.anSuffix[i] = ITEMS_GetSuffixId(pItem, i);
++    }
++    t.nAutoAffix = ITEMS_GetAutoAffix(pItem);
++    if (D2StatListStrc* pOwn = STATLIST_GetStatListFromUnitAndFlag(pItem, 0x40))
++    {
++        t.nMinDamage = D2_MAX(STATLIST_GetStatValue(pOwn, 21, 0), D2_MAX(STATLIST_GetStatValue(pOwn, 23, 0), STATLIST_GetStatValue(pOwn, 159, 0)));
++        t.nMaxDamage = D2_MAX(STATLIST_GetStatValue(pOwn, 22, 0), D2_MAX(STATLIST_GetStatValue(pOwn, 24, 0), STATLIST_GetStatValue(pOwn, 160, 0)));
++    }
++    const int anBase[6] = { pRecord->nMinDam, pRecord->nMaxDam, pRecord->n2HandMinDam, pRecord->n2HandMaxDam, pRecord->nMinMisDam, pRecord->nMaxMisDam };
++    memcpy(t.anBase, anBase, sizeof(anBase));
++
++    Unicode wszName[0x100] = { 0 };
++    if (ITEMS_GetItemType(pItem) == ITEMTYPE_GOLD)   // "250 Gold", as its label
++    {
++        char szGold[16];
++        wsprintfA(szGold, "%d", STATLIST_UnitGetStatValue(pItem, 14, 0));
++        sub_00526F20(wszName, szGold, 15);
++        sub_00526700(wszName, D2LANG_GetStringFromTblIndex(0xF9B));
++        sub_00526700(wszName, D2LANG_GetStringFromTblIndex(pRecord->wNameStr));
++    }
++    else
++        INV_BuildItemName(pItem, wszName, 0x100);
++    t.wszName = (const unsigned short*)wszName;
++    t.wszBaseName = (const unsigned short*)D2LANG_GetStringFromTblIndex(pRecord->wNameStr);
++    t.pItem = pItem;
++    t.Stat = IBLIS_FilterStat;
++    t.Price = IBLIS_FilterPrice;
++    return IBLIS_ItemFilterMake(pItem->dwUnitId, nKey, &t);
++}
++
++// The filter's name in the place of the game's, which stays for what the filter hides. wszName holds 0x80 at least.
++extern "C" void IBLIS_ItemFilterName(D2UnitStrc* pItem, Unicode* wszName)
++{
++    const IblisFilterResult* pResult = IBLIS_ItemFilterOf(pItem);
++    if (pResult && pResult->wszName[0])
++        sub_005267E0(wszName, (const Unicode*)pResult->wszName);
++}
++
++// The sounds and notices of what drops: the item's packet comes before its stats are all in, so on the next frame
++// (UI/ui.cpp). Each item once: not again as the player drops it.
++static unsigned int ganIblisDropped[64], ganIblisTold[256];
++static int gnIblisDropped, gnIblisTold;
++extern "C" void IBLIS_ItemFilterDropped(D2UnitStrc* pItem)   // UNIT/Item.cpp
++{
++    if (IBLIS_ItemFilterOn() && gnIblisDropped < 64)
++        ganIblisDropped[gnIblisDropped++] = pItem->dwUnitId;
++}
++extern "C" void IBLIS_ItemFilterTick()
++{
++    const int nDropped = gnIblisDropped;
++    gnIblisDropped = 0;
++    for (int i = 0; i < nDropped; ++i)
++    {
++        D2UnitStrc* pItem = CUNIT_FindClientUnit(ganIblisDropped[i], 4);
++        const IblisFilterResult* pResult = pItem && (pItem->dwAnimMode == 3 || pItem->dwAnimMode == 5) ? IBLIS_ItemFilterOf(pItem) : 0;
++        if (!pResult || (!pResult->nSound && !pResult->bNotify))
++            continue;
++        // the seed with the id: another game has the same ids
++        const unsigned int nTold = pItem->dwUnitId * 16777619u ^ ITEMS_GetItemStartSeed(pItem);
++        int bTold = 0;
++        for (int k = 0; k < 256; ++k)
++            bTold |= ganIblisTold[k] == nTold;
++        if (bTold)
++            continue;
++        ganIblisTold[gnIblisTold++ & 255] = nTold;
++        if (pResult->nSound > 0 && SOUNDHDR_GetSoundRecord(pResult->nSound))
++            SOUNDINST_PlaySound(pResult->nSound, 0, 0, 0, 0);
++        if (pResult->bNotify && pResult->wszName[0])
++        {
++            Unicode wszLine[0x80] = { 0 };
++            UI_BuildItemHoverName(pItem, wszLine, 0x80);   // in the item's colour
++            if (pResult->nNotifyColor >= 0)
++                sub_005267E0(wszLine, (const Unicode*)pResult->wszName);
++            for (int k = 0; wszLine[k].wChar; ++k)
++                if (wszLine[k].wChar == '\n')
++                    wszLine[k].wChar = ' ';
++            TEXT_PrintChatLine(wszLine, (char)D2_MAX(pResult->nNotifyColor, 0));
++        }
++    }
++}
++
++// The popup's lines between the item's properties and its requirements: its level and sockets, and the filter's
+ static void IBLIS_AppendHoverInfo(Unicode* text)
+ {
++    const IblisFilterResult* pResult = IBLIS_ItemFilterOf(gpHoverItem);
++    if (pResult && pResult->wszDesc[0])
++    {
++        Unicode wszNote[IBLIS_IF_DESC + 8];
++        sub_005267E0(wszNote, (const Unicode*)pResult->wszDesc);
++        sub_00526700(wszNote, D2LANG_GetStringFromTblIndex(0xF9E));
++        sub_00526700(text, INV_PrefixColorCode(wszNote, 3));
++    }
+     Unicode info[0x100];
+     IBLIS_AppendItemInfo(gpHoverItem, info);
+     sub_00526700(text, INV_PrefixColorCode(info, 0));
+@@ -9157,6 +9353,7 @@
+     IBLIS_AppendHoverInfo(wszText);
+     Unicode wszLine[0x80];
+     INV_BuildItemName(gpHoverItem, wszLine, 0x80);
++    IBLIS_ItemFilterName(gpHoverItem, wszLine);   // Iblis Engine (0672)
+     sub_00452170_ReturnText(wszLine);
+     sub_00526700(wszText, wszLine);
+ 
+@@ -9201,7 +9398,7 @@
+     Unicode wszBlock[256];
+     Unicode wszThrow[256];
+     Unicode wszDefense[256];
+-    Unicode wszStats[1024];
++    Unicode wszStats[2048];   // Iblis Engine: 1024 without an item filter's notes (0672)
+     Unicode wszSpeed[256];
+     Unicode wszSetItems[512];
+     Unicode wszProps[2048];
+@@ -9345,6 +9542,7 @@
+     }
+ 
+     INV_BuildItemName(gpHoverItem, wszName, 0x100);
++    IBLIS_ItemFilterName(gpHoverItem, wszName);   // Iblis Engine (0672)
+     if (ITEMS_CheckItemFlag(gpHoverItem, 0x100, 0xDDB, ".\\UI\\inv.cpp"))
+     {
+         INV_PrefixColorCode(wszName, 1);
+@@ -9490,6 +9688,7 @@
+     IBLIS_AppendHoverInfo(wszText);
+     Unicode wszLine[0x80];
+     INV_BuildItemName(gpHoverItem, wszLine, 0x80);
++    IBLIS_ItemFilterName(gpHoverItem, wszLine);   // Iblis Engine (0672)
+     sub_00452170_ReturnText(wszLine);
+     sub_00526700(wszText, wszLine);
+ 
+@@ -9634,6 +9833,7 @@
+             if (gbHoverInGrid && !gbHoverPlayerItem && NPCMENU_IsGambleShop() && (unsigned int)(gnInvPanelMode - 1) <= 8)
+             {
+                 INV_BuildItemName(gpHoverItem, wszName, 0x80);
++                IBLIS_ItemFilterName(gpHoverItem, wszName);   // Iblis Engine (0672)
+                 sub_005267E0(wszUnidentified, D2LANG_GetStringFromTblIndex(0xD7F));
+                 Unicode::strcat(wszUnidentified, pColorEnd);
+                 Unicode::strcat(wszText, wszUnidentified);
+@@ -9883,6 +10083,7 @@
+             Unicode wszModReq[0x80];
+             IBLIS_AppendModRequirement(gpHoverItem, pPlayer, wszModReq, &bRedModReq);   // Iblis Engine (engine/patches/0066)
+             INV_BuildItemName(gpHoverItem, wszName, 0x100);
++            IBLIS_ItemFilterName(gpHoverItem, wszName);   // Iblis Engine (0672)
+             sub_005267E0(wszText, INV_PrefixColorCode(wszEthSock, 3));
+ 
+             const unsigned int dwCode = pItemsTxt->dwCode;
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -15,6 +15,8 @@
+ #include "D2ClientDecls.h"
+ #include "D2DataTbls.h"
+ #include "D2TxtTables.h"
++#include "../../../../engine/include/IblisItemFilter.h"   // Iblis Engine (0672)
++extern "C" const IblisFilterResult* IBLIS_ItemFilterOf(D2UnitStrc* pItem);   // UI/inv.cpp
+ extern "C" int IBLIS_ModTemperedColor();   // Iblis Engine: engine/platform/Mods.cpp (0506)
+ 
+ extern "C" const char gszEmptyAssertText;                                                                   // 0x006CC837
+@@ -244,6 +246,8 @@
+             if(!UnitIsSelectable(pItem) || GetUnitType(pItem)!=4 || gnItemLabelCount>=32)continue;
+             IblisLootStyle tStyle;
+             if(!IBLIS_LootFilterLabels(pItem,&tStyle))continue;   // Iblis Engine: the loot filter (0214)
++            const IblisFilterResult* pFilter=IBLIS_ItemFilterOf(pItem);   // and a mod's item filter (0672); quest items always show
++            if(pFilter && !pFilter->wszName[0] && !DATATBLS_GetItemsTxtRecord(pItem->dwClassId)->nQuest)continue;
+             D2ItemLabelStrc* pLabel=&gaItemLabels[gnItemLabelCount];
+             pLabel->pItem=pItem;
+             int nX,nY,nBottom;
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -655,6 +655,9 @@
+     gnHoverTextState = 4;
+ }
+ 
++extern "C" void IBLIS_ItemFilterName(D2UnitStrc* pItem, Unicode* wszName);   // Iblis Engine: UI/inv.cpp (0672)
++extern "C" void IBLIS_ItemFilterTick();
++
+ // 0x004527D0
+ void __fastcall UI_BuildItemHoverName(D2UnitStrc* pUnit, Unicode* pOut, int nMaxLength)
+ {
+@@ -713,6 +716,7 @@
+         sub_005267E0(wszText, wszGold);
+         Unicode::strcat(wszText, D2LANG_GetStringFromTblIndex(0xF9B));
+         Unicode::strcat(wszText, pName);
++        IBLIS_ItemFilterName(pUnit, wszText);   // Iblis Engine (0672)
+         if (!pOut)
+         {
+             D2Win_10129_DrawFramedText(wszText, gnHoverX, gnHoverY, nColor, 1);
+@@ -728,6 +732,7 @@
+     {
+         Unicode wszItem[0x80] = { 0 };
+         INV_BuildItemName(pUnit, (Unicode*)wszItem, 0x100);
++        IBLIS_ItemFilterName(pUnit, wszItem);   // Iblis Engine (0672)
+         if (!pOut)
+         {
+             D2Win_10129_DrawFramedText((Unicode*)wszItem, gnHoverX, gnHoverY, nColor, 1);
+@@ -3269,6 +3274,7 @@
+         }
+     }
+     IBLIS_DrawDamageNumbers();   // Iblis Engine: UI/showitems.cpp (0655)
++    IBLIS_ItemFilterTick();      // Iblis Engine: UI/inv.cpp (0672)
+     // Iblis Engine (0651): at high resolution, show ground item labels in the open world strip even with Stash/Cube + Inventory open.
+     if (gaUIVarStates[13] && (UI_GetPanelSlideMode() != 3 || IBLIS_IsHighResolution()))
+     {
+--- a/Source/D2Client/UNIT/Item.cpp
++++ b/Source/D2Client/UNIT/Item.cpp
+@@ -967,8 +967,11 @@
+ extern "C" int IBLIS_LootFilterLabels(D2UnitStrc* pItem, IblisLootStyle* pStyle);   // UI/showitems.cpp (0645)
+ extern "C" int IBLIS_LootSoundRow(const char* szKey);                                // engine/platform/Mods.cpp
+ 
++extern "C" void IBLIS_ItemFilterDropped(D2UnitStrc* pItem);   // UI/inv.cpp (0672)
++
+ static void ITEM_PlayDropSound(D2UnitStrc* pItem)
+ {
++    IBLIS_ItemFilterDropped(pItem);
+     int nDelay = 0x0C;
+     const int nSound = ITEM_GetDropSoundAndDelay(pItem, &nDelay);
+     SOUNDINST_PlaySound(0xD8, pItem, 0, 0, 0);

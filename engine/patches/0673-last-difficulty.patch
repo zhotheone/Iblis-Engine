@@ -1,0 +1,29 @@
+--- a/Source/D2Launch/Src/CharSel.cpp
++++ b/Source/D2Launch/Src/CharSel.cpp
+@@ -1709,6 +1709,9 @@
+ 
+ int gnCounter_00779DDC; // 0x00779DDC
+ 
++extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey);
++extern "C" int IBLIS_LastDifficulty(const char* szCharacter);   // Iblis Engine: engine/platform/Mods.cpp (0673)
++
+ // 0x00439840
+ int __stdcall CHARSEL_OnCharSelectOk(int nArg)
+ {
+@@ -1776,8 +1779,14 @@
+             int nClass = (pEntry->wFlags >> 8) & 0x1F;
+             if ((!(pEntry->wFlags & 0x20) && nClass >= 4) || nClass >= 5)
+             {
+-                CHARSEL_PickClass(nClass, pEntry->wFlags & 0x20);
+-                return 1;
++                // Iblis Engine (0673): a mod's "lastDifficulty" asks only with Shift held
++                const int nLast = GetKeyState(0x10) & 0x8000 ? -1 : IBLIS_LastDifficulty(pEntry->szName);
++                if (nLast < 0 || nLast > nClass / (pEntry->wFlags & 0x20 ? 5 : 4))
++                {
++                    CHARSEL_PickClass(nClass, pEntry->wFlags & 0x20);
++                    return 1;
++                }
++                gpCharSelect_007795D4->nMode = nLast;
+             }
+         }
+ 

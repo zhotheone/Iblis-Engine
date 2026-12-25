@@ -1,11 +1,11 @@
 {
   "id": "better-diablo",
   "name": "BetterDiablo",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "engine": ">=0.1 <0.2",
   "kind": "gameplay",
   "author": "Iblis Engine",
-  "description": "A stash of ten 10x15 tabs, one personal and nine shared by all your characters, with tabs that count gems, runes, keys, organs, essences and rejuvenation potions, a compendium with a slot for one of every unique and set item, a 4x4 Horadric Cube, a 10x4 charm inventory in a tab of its own, the only place charms work, an advanced stats panel beside the character sheet (key 8), statistics of your playtime, boss runs and kills (Ctrl+T), mercenaries that wear gloves, boots and belts, tomes that hold 100 scrolls and show how many are left, and Ctrl and Shift clicks that move, identify and drop items. An item's popup lists the clicks that work on it and shows what each of its affixes can roll. Life, mana, experience and the belt's filled rows are always shown on the control panel.",
+  "description": "A stash of ten 10x15 tabs, one personal and nine shared by all your characters, with tabs that count gems, runes, keys, organs, essences and rejuvenation potions, a compendium with a slot for one of every unique and set item, a 4x4 Horadric Cube, a 10x4 charm inventory in a tab of its own, the only place charms work, an advanced stats panel beside the character sheet (key 8), statistics of your playtime, boss runs and kills (Ctrl+T), mercenaries that wear gloves, boots and belts, tomes that hold 100 scrolls and show how many are left, and Ctrl and Shift clicks that move, identify and drop items. An item's popup lists the clicks that work on it and shows what each of its affixes can roll. Life, mana, experience and the belt's filled rows are always shown on the control panel. An item filter (Ctrl+L) hides trash at four levels of strictness, tells more in the names of what drops, marks it on the automap and announces it, and reads Project Diablo 2's .filter files from the game's Filters folder. A character starts in the difficulty it last played; hold Shift to choose another.",
   "sharedStashPages": 9,
   "stashPageTabs": true,
   "advancedStash": {
@@ -50,6 +50,8 @@
   "statistics": true,
   "affixRanges": true,
   "hudInfo": true,
+  "lastDifficulty": true,
+  "itemFilter": "filters/BetterDiablo.filter",
   "mercenaryGear": true,
   "stashCompendium": {
     "types": [
