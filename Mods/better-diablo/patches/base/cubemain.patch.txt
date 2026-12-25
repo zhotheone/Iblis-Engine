@@ -1,0 +1,582 @@
+description	*copy	ladder	numinputs	input 1	input 2	input 3	input 4	output	mod 1	mod 1 min	mod 1 max	mod 2	mod 2 min	mod 2 max	mod 3	mod 3 min	mod 3 max	mod 4	mod 4 min	mod 4 max	enabled	version	op	param	value	*eol	lvl	mod 2 param
+3 rune 14 + 1 chipped emerald -> rune 15		0																										
+3 rune 15 + 1 chipped diamond -> rune 16		0																										
+3 rune 16 + 1 flawed topaz -> rune 17		0																										
+3 rune 17 + 1 flawed amethyst -> rune 18		0																										
+3 rune 18 + 1 flawed sapphire -> rune 19		0																										
+3 rune 19 + 1 flawed ruby -> rune 20		0																										
+3 rune 20 + 1 flawed emerald -> rune 21		0																										
+2 rune 21 + 1 flawed diamond -> rune 22		0																										
+2 rune 22 + 1 standard topaz -> rune 23		0																										
+2 rune 23 + 1 standard amethyst -> rune 24		0																										
+2 rune 24 + 1 standard sapphire -> rune 25		0																										
+2 rune 25 + 1 standard ruby -> rune 26		0																										
+2 rune 26 + 1 standard emerald -> rune 27		0																										
+2 rune 27 + 1 standard diamond -> rune 28		0																										
+2 rune 28 + 1 flawless topaz -> rune 29		0																										
+2 rune 29 + 1 flawless amethyst -> rune 30		0																										
+2 rune 30 + 1 flawless sapphire -> rune 31		0																										
+2 rune 31 + 1 flawless ruby -> rune 32		0																										
+2 rune 32 + 1 flawless emerald -> rune 33		0																										
+r08 + r12 + perfect emerald + basic unique weapon -> exceptional unique weapon									*clear	*clear	*clear																	
+r07 + r13 + perfect diamond + basic unique armor -> exceptional unique armor									*clear	*clear	*clear																	
+r17 + r21 + perfect emerald + exceptional unique weapon -> elite unique weapon		0							*clear	*clear	*clear																	
+r18 + r20 + perfect diamond + exceptional unique armor -> elite unique armor		0							*clear	*clear	*clear																	
+r09 + r11 + perfect sapphire + basic rare weapon -> exceptional rare weapon									*clear	*clear	*clear																	
+r08 + r10 + perfect amethyst + basic rare armor -> exceptional rare armor									*clear	*clear	*clear																	
+r19 + r22 + perfect sapphire + exceptional rare weapon -> elite rare weapon									*clear	*clear	*clear																	
+r18 + r21 + perfect amethyst + exceptional rare armor -> elite rare armor									*clear	*clear	*clear																	
+r09 + weapon -> repair								"useitem,rep,rch,qty=255"																				
+r08 + armor -> repair								"useitem,rep,rch,qty=255"																				
+r33 + perfect skull + any weapon -> repair + recharge	r09 + weapon -> repair		3	weap	r33	skz																						
+r33 + perfect skull + any armor -> repair + recharge	r08 + armor -> repair		3	armo	r33	skz																						
+3 rune 10 -> rune 11	3 rune 10 + 1 chipped topaz -> rune 11		3		*clear																							
+3 rune 11 -> rune 12	3 rune 11 + 1 chipped amethyst -> rune 12		3		*clear																							
+3 rune 12 -> rune 13	3 rune 12 + 1 chipped sapphire -> rune 13		3		*clear																							
+3 rune 13 -> rune 14	3 rune 13 + 1 chipped ruby -> rune 14		3		*clear																							
+3 rune 14 -> rune 15	3 rune 14 + 1 chipped emerald -> rune 15		3		*clear																							
+3 rune 15 -> rune 16	3 rune 15 + 1 chipped diamond -> rune 16		3		*clear																							
+3 rune 16 -> rune 17	3 rune 16 + 1 flawed topaz -> rune 17		3		*clear																							
+3 rune 17 -> rune 18	3 rune 17 + 1 flawed amethyst -> rune 18		3		*clear																							
+3 rune 18 -> rune 19	3 rune 18 + 1 flawed sapphire -> rune 19		3		*clear																							
+3 rune 19 -> rune 20	3 rune 19 + 1 flawed ruby -> rune 20		3		*clear																							
+3 rune 20 -> rune 21	3 rune 20 + 1 flawed emerald -> rune 21		3		*clear																							
+2 rune 21 -> rune 22	2 rune 21 + 1 flawed diamond -> rune 22		2		*clear																							
+2 rune 22 -> rune 23	2 rune 22 + 1 standard topaz -> rune 23		2		*clear																							
+2 rune 23 -> rune 24	2 rune 23 + 1 standard amethyst -> rune 24		2		*clear																							
+2 rune 24 -> rune 25	2 rune 24 + 1 standard sapphire -> rune 25		2		*clear																							
+2 rune 25 -> rune 26	2 rune 25 + 1 standard ruby -> rune 26		2		*clear																							
+2 rune 26 -> rune 27	2 rune 26 + 1 standard emerald -> rune 27		2		*clear																							
+2 rune 27 -> rune 28	2 rune 27 + 1 standard diamond -> rune 28		2		*clear																							
+2 rune 28 -> rune 29	2 rune 28 + 1 flawless topaz -> rune 29		2		*clear																							
+2 rune 29 -> rune 30	2 rune 29 + 1 flawless amethyst -> rune 30		2		*clear																							
+2 rune 30 -> rune 31	2 rune 30 + 1 flawless sapphire -> rune 31		2		*clear																							
+2 rune 31 -> rune 32	2 rune 31 + 1 flawless ruby -> rune 32		2		*clear																							
+2 rune 32 -> rune 33	2 rune 32 + 1 flawless emerald -> rune 33		2		*clear																							
+3 perfect skulls + 1 rare item -> 1 low level rare item	6 perfect skulls + 1 rare item -> 1 low level rare item		4		"skz,qty=3"																							
+r07 + r10 + 1 perfect topaz + superior torso -> socketed torso	r07 + r10 + 1 perfect topaz + normal torso -> socketed torso			"tors,hiq,nos"																								
+r08 + r11 + 1 perfect amethyst + superior weapon -> socketed weapon	r08 + r11 + 1 perfect amethyst + normal weapon -> socketed weapon			"weap,hiq,nos"																								
+r08 + r10 + 1 perfect sapphire + superior helm -> socketed helm	r08 + r10 + 1 perfect sapphire + normal helm -> socketed helm			"helm,hiq,nos"																								
+r07 + r11 + 1 perfect ruby + superior shield -> socketed shield	r07 + r11 + 1 perfect ruby + normal shield -> socketed shield			"shld,hiq,nos"																								
+r08 + r12 + perfect emerald + basic set weapon -> exceptional set weapon	r08 + r12 + perfect emerald + basic unique weapon -> exceptional unique weapon			"weap,bas,set"																								
+r09 + r11 + perfect sapphire + basic crafted weapon -> exceptional crafted weapon	r09 + r11 + perfect sapphire + basic rare weapon -> exceptional rare weapon			"weap,bas,crf"																								
+r07 + r13 + perfect diamond + basic set armor -> exceptional set armor	r07 + r13 + perfect diamond + basic unique armor -> exceptional unique armor			"armo,bas,set"																								
+r08 + r10 + perfect amethyst + basic crafted armor -> exceptional crafted armor	r08 + r10 + perfect amethyst + basic rare armor -> exceptional rare armor			"armo,bas,crf"																								
+r17 + r21 + perfect emerald + exceptional set weapon -> elite set weapon	r17 + r21 + perfect emerald + exceptional unique weapon -> elite unique weapon			"weap,exc,set"																								
+r19 + r22 + perfect sapphire + exceptional crafted weapon -> elite crafted weapon	r19 + r22 + perfect sapphire + exceptional rare weapon -> elite rare weapon			"weap,exc,crf"																								
+r18 + r20 + perfect diamond + exceptional set armor -> elite set armor	r18 + r20 + perfect diamond + exceptional unique armor -> elite unique armor			"armo,exc,set"																								
+r18 + r21 + perfect amethyst + exceptional crafted armor -> elite crafted armor	r18 + r21 + perfect amethyst + exceptional rare armor -> elite rare armor			"armo,exc,crf"																								
+hitpower weapon: magic weap	magic blunt + jewel + rune 03 + perfect sapphire -> hitpower weapon			"weap,mag"																								
+hitpower weapon: rare weap	magic blunt + jewel + rune 03 + perfect sapphire -> hitpower weapon			"weap,rar"																								
+hitpower helm: magic cap	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"cap,mag,upg"																								
+hitpower helm: rare cap	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"cap,rar,upg"																								
+hitpower helm: magic skp	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"skp,mag,upg"																								
+hitpower helm: rare skp	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"skp,rar,upg"																								
+hitpower helm: magic hlm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"hlm,mag,upg"																								
+hitpower helm: rare hlm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"hlm,rar,upg"																								
+hitpower helm: magic fhl	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"fhl,mag,upg"																								
+hitpower helm: rare fhl	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"fhl,rar,upg"																								
+hitpower helm: magic ghm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"ghm,mag,upg"																								
+hitpower helm: rare ghm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"ghm,rar,upg"																								
+hitpower helm: magic crn	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"crn,mag,upg"																								
+hitpower helm: rare crn	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"crn,rar,upg"																								
+hitpower helm: magic msk	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"msk,mag,upg"																								
+hitpower helm: rare msk	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"msk,rar,upg"																								
+hitpower helm: magic bhm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"bhm,mag,upg"																								
+hitpower helm: rare bhm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"bhm,rar,upg"																								
+hitpower helm: magic phlm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"phlm,mag"																								
+hitpower helm: rare phlm	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"phlm,rar"																								
+hitpower helm: magic pelt	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"pelt,mag"																								
+hitpower helm: rare pelt	magic full helm + jewel + rune 06 + perfect sapphire -> hitpower helm			"pelt,rar"																								
+hitpower body: magic tors	magic field plate + jewel + rune 04 + perfect sapphire -> hitpower body			"tors,mag"																								
+hitpower body: rare tors	magic field plate + jewel + rune 04 + perfect sapphire -> hitpower body			"tors,rar"																								
+hitpower shield: magic shld	magic gothic shield + jewel + rune 05 + perfect sapphire -> hitpower shield			"shld,mag"																								
+hitpower shield: rare shld	magic gothic shield + jewel + rune 05 + perfect sapphire -> hitpower shield			"shld,rar"																								
+hitpower gloves: magic glov	magic chain gloves + jewel + rune 09 + perfect sapphire -> hitpower gloves			"glov,mag"																								
+hitpower gloves: rare glov	magic chain gloves + jewel + rune 09 + perfect sapphire -> hitpower gloves			"glov,rar"																								
+hitpower boots: magic boot	magic chain boots + jewel + rune 08 + perfect sapphire -> hitpower boots			"boot,mag"																								
+hitpower boots: rare boot	magic chain boots + jewel + rune 08 + perfect sapphire -> hitpower boots			"boot,rar"																								
+hitpower belt: magic belt	magic heavy belt + jewel + rune 07 + perfect sapphire -> hitpower belt			"belt,mag"																								
+hitpower belt: rare belt	magic heavy belt + jewel + rune 07 + perfect sapphire -> hitpower belt			"belt,rar"																								
+hitpower amulet: rare amul	magic amulet + jewel + rune 10 + perfect sapphire -> hitpower amulet			"amul,rar"																								
+hitpower ring: rare ring	magic ring + jewel + rune 11 + perfect sapphire -> hitpower ring			"ring,rar"																								
+blood weapon: magic weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,mag"																								
+blood weapon: rare weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,rar"																								
+blood helm: magic cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,mag,upg"																								
+blood helm: rare cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,rar,upg"																								
+blood helm: magic skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,mag,upg"																								
+blood helm: rare skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,rar,upg"																								
+blood helm: magic hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,mag,upg"																								
+blood helm: rare hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,rar,upg"																								
+blood helm: magic fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,mag,upg"																								
+blood helm: rare fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,rar,upg"																								
+blood helm: magic ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,mag,upg"																								
+blood helm: rare ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,rar,upg"																								
+blood helm: magic crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,mag,upg"																								
+blood helm: rare crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,rar,upg"																								
+blood helm: magic msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,mag,upg"																								
+blood helm: rare msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,rar,upg"																								
+blood helm: magic bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,mag,upg"																								
+blood helm: rare bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,rar,upg"																								
+blood helm: magic phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,mag"																								
+blood helm: rare phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,rar"																								
+blood helm: magic pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,mag"																								
+blood helm: rare pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,rar"																								
+blood body: magic tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,mag"																								
+blood body: rare tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,rar"																								
+blood shield: magic shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,mag"																								
+blood shield: rare shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,rar"																								
+blood gloves: magic glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,mag"																								
+blood gloves: rare glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,rar"																								
+blood boots: magic boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,mag"																								
+blood boots: rare boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,rar"																								
+blood belt: magic belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,mag"																								
+blood belt: rare belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,rar"																								
+blood amulet: rare amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,rar"																								
+blood ring: rare ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,rar"																								
+caster weapon: magic weap	magic rod + jewel + rune 03 + perfect amethyst -> caster weapon			"weap,mag"																								
+caster weapon: rare weap	magic rod + jewel + rune 03 + perfect amethyst -> caster weapon			"weap,rar"																								
+caster helm: magic cap	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"cap,mag,upg"																								
+caster helm: rare cap	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"cap,rar,upg"																								
+caster helm: magic skp	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"skp,mag,upg"																								
+caster helm: rare skp	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"skp,rar,upg"																								
+caster helm: magic hlm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"hlm,mag,upg"																								
+caster helm: rare hlm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"hlm,rar,upg"																								
+caster helm: magic fhl	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"fhl,mag,upg"																								
+caster helm: rare fhl	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"fhl,rar,upg"																								
+caster helm: magic ghm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"ghm,mag,upg"																								
+caster helm: rare ghm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"ghm,rar,upg"																								
+caster helm: magic crn	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"crn,mag,upg"																								
+caster helm: rare crn	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"crn,rar,upg"																								
+caster helm: magic msk	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"msk,mag,upg"																								
+caster helm: rare msk	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"msk,rar,upg"																								
+caster helm: magic bhm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"bhm,mag,upg"																								
+caster helm: rare bhm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"bhm,rar,upg"																								
+caster helm: magic phlm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"phlm,mag"																								
+caster helm: rare phlm	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"phlm,rar"																								
+caster helm: magic pelt	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"pelt,mag"																								
+caster helm: rare pelt	magic mask + jewel + rune 04 + perfect amethyst -> caster helm			"pelt,rar"																								
+caster body: magic tors	magic light plate + jewel + rune 07 + perfect amethyst -> caster body			"tors,mag"																								
+caster body: rare tors	magic light plate + jewel + rune 07 + perfect amethyst -> caster body			"tors,rar"																								
+caster shield: magic shld	magic small shield + jewel + rune 05 + perfect amethyst -> caster shield			"shld,mag"																								
+caster shield: rare shld	magic small shield + jewel + rune 05 + perfect amethyst -> caster shield			"shld,rar"																								
+caster gloves: magic glov	magic leather gloves + jewel + rune 09 + perfect amethyst -> caster gloves			"glov,mag"																								
+caster gloves: rare glov	magic leather gloves + jewel + rune 09 + perfect amethyst -> caster gloves			"glov,rar"																								
+caster boots: magic boot	magic boots + jewel + rune 10 + perfect amethyst -> caster boots			"boot,mag"																								
+caster boots: rare boot	magic boots + jewel + rune 10 + perfect amethyst -> caster boots			"boot,rar"																								
+caster belt: magic belt	magic light belt + jewel + rune 06 + perfect amethyst -> caster belt			"belt,mag"																								
+caster belt: rare belt	magic light belt + jewel + rune 06 + perfect amethyst -> caster belt			"belt,rar"																								
+caster amulet: rare amul	magic amulet + jewel + rune 08 + perfect amethyst -> caster amulet			"amul,rar"																								
+caster ring: rare ring	magic ring + jewel + rune 11 + perfect amethyst -> caster ring			"ring,rar"																								
+safety weapon: magic weap	magic spear + jewel + rune 12 + perfect emerald -> safety weapon			"weap,mag"																								
+safety weapon: rare weap	magic spear + jewel + rune 12 + perfect emerald -> safety weapon			"weap,rar"																								
+safety helm: magic cap	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"cap,mag,upg"																								
+safety helm: rare cap	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"cap,rar,upg"																								
+safety helm: magic skp	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"skp,mag,upg"																								
+safety helm: rare skp	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"skp,rar,upg"																								
+safety helm: magic hlm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"hlm,mag,upg"																								
+safety helm: rare hlm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"hlm,rar,upg"																								
+safety helm: magic fhl	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"fhl,mag,upg"																								
+safety helm: rare fhl	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"fhl,rar,upg"																								
+safety helm: magic ghm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"ghm,mag,upg"																								
+safety helm: rare ghm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"ghm,rar,upg"																								
+safety helm: magic crn	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"crn,mag,upg"																								
+safety helm: rare crn	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"crn,rar,upg"																								
+safety helm: magic msk	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"msk,mag,upg"																								
+safety helm: rare msk	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"msk,rar,upg"																								
+safety helm: magic bhm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"bhm,mag,upg"																								
+safety helm: rare bhm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"bhm,rar,upg"																								
+safety helm: magic phlm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"phlm,mag"																								
+safety helm: rare phlm	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"phlm,rar"																								
+safety helm: magic pelt	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"pelt,mag"																								
+safety helm: rare pelt	magic crown + jewel + rune 06 + perfect emerald -> safety helm			"pelt,rar"																								
+safety body: magic tors	magic breastplate + jewel + rune 05 + perfect emerald -> safety body			"tors,mag"																								
+safety body: rare tors	magic breastplate + jewel + rune 05 + perfect emerald -> safety body			"tors,rar"																								
+safety shield: magic shld	magic kite shield + jewel + rune 04 + perfect emerald -> safety shield			"shld,mag"																								
+safety shield: rare shld	magic kite shield + jewel + rune 04 + perfect emerald -> safety shield			"shld,rar"																								
+safety gloves: magic glov	magic gauntlets + jewel + rune 08 + perfect emerald -> safety gloves			"glov,mag"																								
+safety gloves: rare glov	magic gauntlets + jewel + rune 08 + perfect emerald -> safety gloves			"glov,rar"																								
+safety boots: magic boot	magic plate boots + jewel + rune 09 + perfect emerald -> safety boots			"boot,mag"																								
+safety boots: rare boot	magic plate boots + jewel + rune 09 + perfect emerald -> safety boots			"boot,rar"																								
+safety belt: magic belt	magic sash + jewel + rune 07 + perfect emerald -> safety belt			"belt,mag"																								
+safety belt: rare belt	magic sash + jewel + rune 07 + perfect emerald -> safety belt			"belt,rar"																								
+safety amulet: rare amul	magic amulet + jewel + rune 10 + perfect emerald -> safety amulet			"amul,rar"																								
+safety ring: rare ring	magic ring + jewel + rune 11 + perfect emerald -> safety ring			"ring,rar"																								
+vampiric amulet: magic amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,mag"		r14	skz		manasteal	3	6	regen	20	30	*clear	*clear	*clear											
+vampiric amulet: rare amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,rar"		r14	skz		manasteal	3	6	regen	20	30	*clear	*clear	*clear											
+vampiric ring: magic ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,mag"		r15	skz		res-pois-len	15	25	manasteal	2	3	dmg-min	2	4											
+vampiric ring: rare ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,rar"		r15	skz		res-pois-len	15	25	manasteal	2	3	dmg-min	2	4											
+vampiric belt: magic belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,mag"		r02	skz		res-pois-len	15	25	manasteal	3	6	regen	10	20											
+vampiric belt: rare belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,rar"		r02	skz		res-pois-len	15	25	manasteal	3	6	regen	10	20											
+vampiric gloves: magic glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,mag"		r16	skz		deadly	5	10	manasteal	2	4	regen	10	20											
+vampiric gloves: rare glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,rar"		r16	skz		deadly	5	10	manasteal	2	4	regen	10	20											
+vampiric boots: magic boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,mag"		r01	skz		res-pois-len	15	25	manasteal	2	4	regen	10	20											
+vampiric boots: rare boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,rar"		r01	skz		res-pois-len	15	25	manasteal	2	4	regen	10	20											
+vampiric helm: magic cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,mag,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,rar,upg"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,mag"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,rar"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: magic pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,mag"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric helm: rare pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,rar"		r17	skz		deadly	10	15	manasteal	2	4	regen	10	15											
+vampiric body: magic tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,mag"		r03	skz		manasteal	4	6	ac%	30	50	res-pois-len	30	50											
+vampiric body: rare tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,rar"		r03	skz		manasteal	4	6	ac%	30	50	res-pois-len	30	50											
+vampiric shield: magic shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,mag"		r12	skz		block	10	20	manasteal	3	6	res-pois-len	30	50											
+vampiric shield: rare shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,rar"		r12	skz		block	10	20	manasteal	3	6	res-pois-len	30	50											
+vampiric weapon: magic weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,mag"		r13	skz		dmg-demon	100	140	dmg-undead	100	140	manasteal	3	6	regen	10	15								
+vampiric weapon: rare weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,rar"		r13	skz		dmg-demon	100	140	dmg-undead	100	140	manasteal	3	6	regen	10	15								
+bountiful amulet: magic amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,mag"		r18	gpy		vit	10	20	mag%	20	30	gold%	30	50											
+bountiful amulet: rare amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,rar"		r18	gpy		vit	10	20	mag%	20	30	gold%	30	50											
+bountiful ring: magic ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,mag"		r17	gpy		vit	5	10	mag%	10	20	gold%	20	30											
+bountiful ring: rare ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,rar"		r17	gpy		vit	5	10	mag%	10	20	gold%	20	30											
+bountiful belt: magic belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,mag"		r01	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful belt: rare belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,rar"		r01	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful gloves: magic glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,mag"		r15	gpy		ac%	25	50	mag%	10	20	gold%	20	30											
+bountiful gloves: rare glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,rar"		r15	gpy		ac%	25	50	mag%	10	20	gold%	20	30											
+bountiful boots: magic boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,mag"		r16	gpy		ac%	25	50	mag%	10	20	gold%	20	30											
+bountiful boots: rare boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,rar"		r16	gpy		ac%	25	50	mag%	10	20	gold%	20	30											
+bountiful helm: magic cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,mag,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,rar,upg"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,mag"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,rar"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: magic pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,mag"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful helm: rare pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,rar"		r03	gpy		ac%	25	50	mag%	15	25	gold%	25	40											
+bountiful body: magic tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,mag"		r02	gpy		ac%	30	50	mag%	20	30	gold%	30	50											
+bountiful body: rare tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,rar"		r02	gpy		ac%	30	50	mag%	20	30	gold%	30	50											
+bountiful shield: magic shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,mag"		r14	gpy		block	10	20	mag%	20	30	gold%	30	50											
+bountiful shield: rare shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,rar"		r14	gpy		block	10	20	mag%	20	30	gold%	30	50											
+bountiful weapon: magic weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,mag"		r13	gpy		allskills	1	1	mag%	15	25	gold%	25	40											
+bountiful weapon: rare weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,rar"		r13	gpy		allskills	1	1	mag%	15	25	gold%	25	40											
+brilliant amulet: magic amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,mag"		r07	gpw		ac-miss	100	150	all-stats	4	8	res-all	5	10											
+brilliant amulet: rare amul	magic amulet + jewel + rune 11 + perfect ruby -> blood amulet			"amul,rar"		r07	gpw		ac-miss	100	150	all-stats	4	8	res-all	5	10											
+brilliant ring: magic ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,mag"		r15	gpw		ac-miss	50	100	res-all	3	5	half-freeze	1	1											
+brilliant ring: rare ring	magic ring + jewel + rune 12 + perfect ruby -> blood ring			"ring,rar"		r15	gpw		ac-miss	50	100	res-all	3	5	half-freeze	1	1											
+brilliant belt: magic belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,mag"		r16	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant belt: rare belt	magic belt + jewel + rune 07 + perfect ruby -> blood belt			"belt,rar"		r16	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant gloves: magic glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,mag"		r13	gpw		swing1	5	10	att%	10	20	ac%	25	50											
+brilliant gloves: rare glov	magic heavy gloves + jewel + rune 04 + perfect ruby -> blood gloves			"glov,rar"		r13	gpw		swing1	5	10	att%	10	20	ac%	25	50											
+brilliant boots: magic boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,mag"		r18	gpw		move1	5	10	ac-miss	100	150	half-freeze	1	1											
+brilliant boots: rare boot	magic light plated boots + jewel + rune 05 + perfect ruby -> blood boots			"boot,rar"		r18	gpw		move1	5	10	ac-miss	100	150	half-freeze	1	1											
+brilliant helm: magic cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare cap	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"cap,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare skp	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"skp,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare hlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"hlm,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare fhl	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"fhl,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare ghm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"ghm,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare crn	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"crn,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare msk	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"msk,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,mag,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare bhm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"bhm,rar,upg"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,mag"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare phlm	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"phlm,rar"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: magic pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,mag"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant helm: rare pelt	magic helm + jewel + rune 08 + perfect ruby -> blood helm			"pelt,rar"		r02	gpw		swing1	5	10	ac%	25	50	half-freeze	1	1											
+brilliant body: magic tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,mag"		r01	gpw		block	10	20	ac%	25	50	res-all	5	10											
+brilliant body: rare tors	magic plate mail + jewel + rune 10 + perfect ruby -> blood body			"tors,rar"		r01	gpw		block	10	20	ac%	25	50	res-all	5	10											
+brilliant shield: magic shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,mag"		r09	gpw		block	10	20	res-all	5	10	half-freeze	1	1											
+brilliant shield: rare shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,rar"		r09	gpw		block	10	20	res-all	5	10	half-freeze	1	1											
+brilliant weapon: magic weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,mag"		r12	gpw		swing1	20	20	dmg%	20	40	att	50	100											
+brilliant weapon: rare weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,rar"		r12	gpw		swing1	20	20	dmg%	20	40	att	50	100											
+Corrupt weap 1			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	80							1	100	0	8	288	0		
+Corrupt weap 2			2	weap	wss			corrupt	corrupted	1	1	att	150	250							1	100	0	8	288	0		
+Corrupt weap 3			2	weap	wss			corrupt	corrupted	1	1	dmg-demon	100	150	att-demon	200	200				1	100	0	8	288	0		
+Corrupt weap 4			2	weap	wss			corrupt	corrupted	1	1	dmg-undead	100	150	att-undead	200	200				1	100	0	8	288	0		
+Corrupt weap 5			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	288	0		
+Corrupt weap 6			2	weap	wss			corrupt	corrupted	1	1	regen	10	20							1	100	0	8	288	0		
+Corrupt weap 7			2	weap	wss			corrupt	corrupted	1	1	heal-kill	3	6							1	100	0	8	288	0		
+Corrupt weap 8			2	weap	wss			corrupt	corrupted	1	1	mana-kill	3	5							1	100	0	8	288	0		
+Corrupt weap 9			2	weap	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	288	0		
+Corrupt weap 10			2	weap	wss			corrupt	corrupted	1	1	ease	-50	-25							1	100	0	8	288	0		
+Corrupt weap 11			2	weap	wss			corrupt	corrupted	1	1	cast2	20	20							1	100	0	8	192	0		
+Corrupt weap 12			2	weap	wss			corrupt	corrupted	1	1	swing2	30	40							1	100	0	8	192	0		
+Corrupt weap 13			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	60	lifesteal	5	5				1	100	0	8	192	0		
+Corrupt weap 14			2	weap	wss			corrupt	corrupted	1	1	reduce-ac	40	60							1	100	0	8	192	0		
+Corrupt weap 15			2	weap	wss			corrupt	corrupted	1	1	crush	20	30							1	100	0	8	192	0		
+Corrupt weap 16			2	weap	wss			corrupt	corrupted	1	1	deadly	20	30							1	100	0	8	192	0		
+Corrupt weap 17			2	weap	wss			corrupt	corrupted	1	1	pierce-fire	7	10							1	100	0	8	192	0		
+Corrupt weap 18			2	weap	wss			corrupt	corrupted	1	1	pierce-ltng	7	10							1	100	0	8	192	0		
+Corrupt weap 19			2	weap	wss			corrupt	corrupted	1	1	pierce-cold	7	10							1	100	0	8	192	0		
+Corrupt weap 20			2	weap	wss			corrupt	corrupted	1	1	pierce-pois	7	10							1	100	0	8	192	0		
+Corrupt weap 21			2	weap	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
+Corrupt weap 22			2	weap	wss			corrupt	corrupted	1	1	swing2	30	30	crush	20	30				1	100	0	8	171	0		
+Corrupt weap 23			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	swing2	20	20				1	100	0	8	171	0		
+Corrupt weap 24			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	att	250	250				1	100	0	8	171	0		
+Corrupt weap 25			2	weap	wss			corrupt	corrupted	1	1	dmg%	50	70	deadly	25	25				1	100	0	8	171	0		
+Corrupt weap 26			2	weap	wss			corrupt	corrupted	1	1	dmg%	60	80	ignore-ac	1	1				1	100	0	8	171	0		
+Corrupt weap 27			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10	extra-elem	5	5				1	100	0	8	171	0		
+Corrupt weap 28			2	weap	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt weap 29			2	weap	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt weap 30			2	weap	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	9	1440	0		
+Corrupt weap 31			2	weap	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	5	2880	0		
+Corrupt weap 32			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	9	840	0		
+Corrupt weap 33			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	5	1680	0		
+Corrupt weap 34			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	9	720	0		
+Corrupt weap 35			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	5	1440	0		
+Corrupt weap 36			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	10	900	0		
+Corrupt weap 37			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	6	1800	0		
+Corrupt weap 38			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	10	840	0		
+Corrupt weap 39			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	6	1680	0		
+Corrupt weap 40			2	weap	wss			corrupt	corrupted	1	1	sock	5	5							1	100	0	10	720	0		
+Corrupt weap 41			2	weap	wss			corrupt	corrupted	1	1	sock	5	5							1	100	0	6	1440	0		
+Corrupt weap 42			2	weap	wss			corrupt	corrupted	1	1	sock	6	6							1	100	0	10	540	0		
+Corrupt weap 43			2	weap	wss			corrupt	corrupted	1	1	sock	6	6							1	100	0	6	1080	0		
+Corrupt shld 44			2	shld	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
+Corrupt shld 45			2	shld	wss			corrupt	corrupted	1	1	block2	20	20							1	100	0	8	360	0		
+Corrupt shld 46			2	shld	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
+Corrupt shld 47			2	shld	wss			corrupt	corrupted	1	1	hp	30	40							1	100	0	8	360	0		
+Corrupt shld 48			2	shld	wss			corrupt	corrupted	1	1	res-fire	35	40							1	100	0	8	360	0		
+Corrupt shld 49			2	shld	wss			corrupt	corrupted	1	1	res-ltng	35	40							1	100	0	8	360	0		
+Corrupt shld 50			2	shld	wss			corrupt	corrupted	1	1	res-cold	35	40							1	100	0	8	360	0		
+Corrupt shld 51			2	shld	wss			corrupt	corrupted	1	1	res-pois	35	40							1	100	0	8	360	0		
+Corrupt shld 52			2	shld	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	240	0		25
+Corrupt shld 53			2	shld	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	240	0		
+Corrupt shld 54			2	shld	wss			corrupt	corrupted	1	1	block2	10	10	block	10	20				1	100	0	8	240	0		
+Corrupt shld 55			2	shld	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	240	0		
+Corrupt shld 56			2	shld	wss			corrupt	corrupted	1	1	red-dmg	6	10							1	100	0	8	240	0		
+Corrupt shld 57			2	shld	wss			corrupt	corrupted	1	1	red-mag	6	10							1	100	0	8	240	0		
+Corrupt shld 58			2	shld	wss			corrupt	corrupted	1	1	thorns/lvl	40	40							1	100	0	8	240	0		40
+Corrupt shld 59			2	shld	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	240	0		
+Corrupt shld 60			2	shld	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
+Corrupt shld 61			2	shld	wss			corrupt	corrupted	1	1	res-all	20	25							1	100	0	8	171	0		
+Corrupt shld 62			2	shld	wss			corrupt	corrupted	1	1	red-dmg%	6	8							1	100	0	8	171	0		
+Corrupt shld 63			2	shld	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	20				1	100	0	8	171	0		
+Corrupt shld 64			2	shld	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	20				1	100	0	8	171	0		
+Corrupt shld 65			2	shld	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	20				1	100	0	8	171	0		
+Corrupt shld 66			2	shld	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	20				1	100	0	8	171	0		
+Corrupt shld 67			2	shld	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt shld 68			2	shld	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt shld 69			2	shld	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
+Corrupt shld 70			2	shld	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
+Corrupt shld 71			2	shld	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
+Corrupt shld 72			2	shld	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
+Corrupt shld 73			2	shld	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
+Corrupt shld 74			2	shld	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
+Corrupt tors 75			2	tors	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
+Corrupt tors 76			2	tors	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	360	0		
+Corrupt tors 77			2	tors	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
+Corrupt tors 78			2	tors	wss			corrupt	corrupted	1	1	mana	30	40							1	100	0	8	360	0		
+Corrupt tors 79			2	tors	wss			corrupt	corrupted	1	1	res-fire	30	35							1	100	0	8	360	0		
+Corrupt tors 80			2	tors	wss			corrupt	corrupted	1	1	res-ltng	30	35							1	100	0	8	360	0		
+Corrupt tors 81			2	tors	wss			corrupt	corrupted	1	1	res-cold	30	35							1	100	0	8	360	0		
+Corrupt tors 82			2	tors	wss			corrupt	corrupted	1	1	res-pois	30	35							1	100	0	8	360	0		
+Corrupt tors 83			2	tors	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	274	0		25
+Corrupt tors 84			2	tors	wss			corrupt	corrupted	1	1	move2	20	20							1	100	0	8	274	0		
+Corrupt tors 85			2	tors	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	274	0		
+Corrupt tors 86			2	tors	wss			corrupt	corrupted	1	1	red-dmg	6	10							1	100	0	8	274	0		
+Corrupt tors 87			2	tors	wss			corrupt	corrupted	1	1	red-mag	6	10							1	100	0	8	274	0		
+Corrupt tors 88			2	tors	wss			corrupt	corrupted	1	1	thorns/lvl	40	40							1	100	0	8	274	0		40
+Corrupt tors 89			2	tors	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	274	0		
+Corrupt tors 90			2	tors	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	150	0		
+Corrupt tors 91			2	tors	wss			corrupt	corrupted	1	1	cast2	20	20							1	100	0	8	150	0		
+Corrupt tors 92			2	tors	wss			corrupt	corrupted	1	1	res-all	20	25							1	100	0	8	150	0		
+Corrupt tors 93			2	tors	wss			corrupt	corrupted	1	1	red-dmg%	6	8							1	100	0	8	150	0		
+Corrupt tors 94			2	tors	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15				1	100	0	8	150	0		
+Corrupt tors 95			2	tors	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15				1	100	0	8	150	0		
+Corrupt tors 96			2	tors	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15				1	100	0	8	150	0		
+Corrupt tors 97			2	tors	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15				1	100	0	8	150	0		
+Corrupt tors 98			2	tors	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt tors 99			2	tors	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt tors 100			2	tors	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
+Corrupt tors 101			2	tors	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
+Corrupt tors 102			2	tors	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
+Corrupt tors 103			2	tors	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
+Corrupt tors 104			2	tors	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
+Corrupt tors 105			2	tors	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
+Corrupt helm 106			2	helm	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
+Corrupt helm 107			2	helm	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	360	0		
+Corrupt helm 108			2	helm	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
+Corrupt helm 109			2	helm	wss			corrupt	corrupted	1	1	regen	20	30							1	100	0	8	360	0		
+Corrupt helm 110			2	helm	wss			corrupt	corrupted	1	1	res-fire	30	35							1	100	0	8	360	0		
+Corrupt helm 111			2	helm	wss			corrupt	corrupted	1	1	res-ltng	30	35							1	100	0	8	360	0		
+Corrupt helm 112			2	helm	wss			corrupt	corrupted	1	1	res-cold	30	35							1	100	0	8	360	0		
+Corrupt helm 113			2	helm	wss			corrupt	corrupted	1	1	res-pois	30	35							1	100	0	8	360	0		
+Corrupt helm 114			2	helm	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	240	0		25
+Corrupt helm 115			2	helm	wss			corrupt	corrupted	1	1	att	150	250	light	2	4				1	100	0	8	240	0		
+Corrupt helm 116			2	helm	wss			corrupt	corrupted	1	1	lifesteal	3	5							1	100	0	8	240	0		
+Corrupt helm 117			2	helm	wss			corrupt	corrupted	1	1	manasteal	3	5							1	100	0	8	240	0		
+Corrupt helm 118			2	helm	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	240	0		
+Corrupt helm 119			2	helm	wss			corrupt	corrupted	1	1	heal-kill	3	4							1	100	0	8	240	0		
+Corrupt helm 120			2	helm	wss			corrupt	corrupted	1	1	mana-kill	3	4							1	100	0	8	240	0		
+Corrupt helm 121			2	helm	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	240	0		
+Corrupt helm 122			2	helm	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
+Corrupt helm 123			2	helm	wss			corrupt	corrupted	1	1	res-all	15	20							1	100	0	8	171	0		
+Corrupt helm 124			2	helm	wss			corrupt	corrupted	1	1	red-dmg%	4	6							1	100	0	8	171	0		
+Corrupt helm 125			2	helm	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15				1	100	0	8	171	0		
+Corrupt helm 126			2	helm	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15				1	100	0	8	171	0		
+Corrupt helm 127			2	helm	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15				1	100	0	8	171	0		
+Corrupt helm 128			2	helm	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15				1	100	0	8	171	0		
+Corrupt helm 129			2	helm	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt helm 130			2	helm	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt helm 131			2	helm	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
+Corrupt helm 132			2	helm	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
+Corrupt helm 133			2	helm	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
+Corrupt helm 134			2	helm	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
+Corrupt helm 135			2	helm	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
+Corrupt helm 136			2	helm	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
+Corrupt boot 137			2	boot	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	540	0		
+Corrupt boot 138			2	boot	wss			corrupt	corrupted	1	1	regen-mana	10	15							1	100	0	8	540	0		
+Corrupt boot 139			2	boot	wss			corrupt	corrupted	1	1	gold%	50	100							1	100	0	8	540	0		
+Corrupt boot 140			2	boot	wss			corrupt	corrupted	1	1	mag%	10	25							1	100	0	8	540	0		
+Corrupt boot 141			2	boot	wss			corrupt	corrupted	1	1	res-fire	15	20							1	100	0	8	540	0		
+Corrupt boot 142			2	boot	wss			corrupt	corrupted	1	1	res-ltng	15	20							1	100	0	8	540	0		
+Corrupt boot 143			2	boot	wss			corrupt	corrupted	1	1	res-cold	15	20							1	100	0	8	540	0		
+Corrupt boot 144			2	boot	wss			corrupt	corrupted	1	1	res-pois	15	20							1	100	0	8	540	0		
+Corrupt boot 145			2	boot	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	360	0		25
+Corrupt boot 146			2	boot	wss			corrupt	corrupted	1	1	block2	10	10							1	100	0	8	360	0		
+Corrupt boot 147			2	boot	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
+Corrupt boot 148			2	boot	wss			corrupt	corrupted	1	1	hp	20	40							1	100	0	8	360	0		
+Corrupt boot 149			2	boot	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	360	0		
+Corrupt boot 150			2	boot	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
+Corrupt boot 151			2	boot	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
+Corrupt boot 152			2	boot	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
+Corrupt boot 153			2	boot	wss			corrupt	corrupted	1	1	move2	15	15							1	100	0	8	257	0		
+Corrupt boot 154			2	boot	wss			corrupt	corrupted	1	1	red-dmg%	3	4							1	100	0	8	257	0		
+Corrupt boot 155			2	boot	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	257	0		
+Corrupt boot 156			2	boot	wss			corrupt	corrupted	1	1	res-fire-max	2	3	res-fire	10	10				1	100	0	8	257	0		
+Corrupt boot 157			2	boot	wss			corrupt	corrupted	1	1	res-ltng-max	2	3	res-ltng	10	10				1	100	0	8	257	0		
+Corrupt boot 158			2	boot	wss			corrupt	corrupted	1	1	res-cold-max	2	3	res-cold	10	10				1	100	0	8	257	0		
+Corrupt boot 159			2	boot	wss			corrupt	corrupted	1	1	res-pois-max	2	3	res-pois	10	10				1	100	0	8	257	0		
+Corrupt boot 160			2	boot	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt boot 161			2	boot	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt glov 162			2	glov	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	540	0		
+Corrupt glov 163			2	glov	wss			corrupt	corrupted	1	1	regen-mana	20	30							1	100	0	8	540	0		
+Corrupt glov 164			2	glov	wss			corrupt	corrupted	1	1	gold%	50	100							1	100	0	8	540	0		
+Corrupt glov 165			2	glov	wss			corrupt	corrupted	1	1	mag%	10	25							1	100	0	8	540	0		
+Corrupt glov 166			2	glov	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
+Corrupt glov 167			2	glov	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
+Corrupt glov 168			2	glov	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
+Corrupt glov 169			2	glov	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
+Corrupt glov 170			2	glov	wss			corrupt	corrupted	1	1	pierce	10	15							1	100	0	8	360	0		
+Corrupt glov 171			2	glov	wss			corrupt	corrupted	1	1	block2	10	20							1	100	0	8	360	0		
+Corrupt glov 172			2	glov	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
+Corrupt glov 173			2	glov	wss			corrupt	corrupted	1	1	lifesteal	2	3							1	100	0	8	360	0		
+Corrupt glov 174			2	glov	wss			corrupt	corrupted	1	1	manasteal	2	3							1	100	0	8	360	0		
+Corrupt glov 175			2	glov	wss			corrupt	corrupted	1	1	all-stats	3	6							1	100	0	8	360	0		
+Corrupt glov 176			2	glov	wss			corrupt	corrupted	1	1	hp	20	40							1	100	0	8	360	0		
+Corrupt glov 177			2	glov	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
+Corrupt glov 178			2	glov	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	225	0		
+Corrupt glov 179			2	glov	wss			corrupt	corrupted	1	1	swing2	10	10							1	100	0	8	225	0		
+Corrupt glov 180			2	glov	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	225	0		
+Corrupt glov 181			2	glov	wss			corrupt	corrupted	1	1	dmg%	30	40							1	100	0	8	225	0		
+Corrupt glov 182			2	glov	wss			corrupt	corrupted	1	1	reduce-ac	15	25							1	100	0	8	225	0		
+Corrupt glov 183			2	glov	wss			corrupt	corrupted	1	1	deadly	10	10							1	100	0	8	225	0		
+Corrupt glov 184			2	glov	wss			corrupt	corrupted	1	1	mana-kill	3	4							1	100	0	8	225	0		
+Corrupt glov 185			2	glov	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	225	0		
+Corrupt glov 186			2	glov	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt glov 187			2	glov	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt belt 188			2	belt	wss			corrupt	corrupted	1	1	str	7	10							1	100	0	8	540	0		
+Corrupt belt 189			2	belt	wss			corrupt	corrupted	1	1	dex	7	10							1	100	0	8	540	0		
+Corrupt belt 190			2	belt	wss			corrupt	corrupted	1	1	vit	7	10							1	100	0	8	540	0		
+Corrupt belt 191			2	belt	wss			corrupt	corrupted	1	1	enr	7	10							1	100	0	8	540	0		
+Corrupt belt 192			2	belt	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
+Corrupt belt 193			2	belt	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
+Corrupt belt 194			2	belt	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
+Corrupt belt 195			2	belt	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
+Corrupt belt 196			2	belt	wss			corrupt	corrupted	1	1	pierce	10	15							1	100	0	8	360	0		
+Corrupt belt 197			2	belt	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
+Corrupt belt 198			2	belt	wss			corrupt	corrupted	1	1	all-stats	3	6							1	100	0	8	360	0		
+Corrupt belt 199			2	belt	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
+Corrupt belt 200			2	belt	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
+Corrupt belt 201			2	belt	wss			corrupt	corrupted	1	1	thorns/lvl	24	24							1	100	0	8	360	0		24
+Corrupt belt 202			2	belt	wss			corrupt	corrupted	1	1	gold%	60	100							1	100	0	8	360	0		
+Corrupt belt 203			2	belt	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
+Corrupt belt 204			2	belt	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
+Corrupt belt 205			2	belt	wss			corrupt	corrupted	1	1	swing2	10	10							1	100	0	8	257	0		
+Corrupt belt 206			2	belt	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
+Corrupt belt 207			2	belt	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	257	0		
+Corrupt belt 208			2	belt	wss			corrupt	corrupted	1	1	res-all-max	2	2							1	100	0	8	257	0		
+Corrupt belt 209			2	belt	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	257	0		
+Corrupt belt 210			2	belt	wss			corrupt	corrupted	1	1	red-dmg%	3	4							1	100	0	8	257	0		
+Corrupt belt 211			2	belt	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt belt 212			2	belt	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
+Corrupt ring 213			2	ring	wss			corrupt	corrupted	1	1	str	7	10							1	100	0	8	540	0		
+Corrupt ring 214			2	ring	wss			corrupt	corrupted	1	1	dex	7	10							1	100	0	8	540	0		
+Corrupt ring 215			2	ring	wss			corrupt	corrupted	1	1	vit	7	10							1	100	0	8	540	0		
+Corrupt ring 216			2	ring	wss			corrupt	corrupted	1	1	enr	7	10							1	100	0	8	540	0		
+Corrupt ring 217			2	ring	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
+Corrupt ring 218			2	ring	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
+Corrupt ring 219			2	ring	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
+Corrupt ring 220			2	ring	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
+Corrupt ring 221			2	ring	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
+Corrupt ring 222			2	ring	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
+Corrupt ring 223			2	ring	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
+Corrupt ring 224			2	ring	wss			corrupt	corrupted	1	1	red-dmg	4	6							1	100	0	8	360	0		
+Corrupt ring 225			2	ring	wss			corrupt	corrupted	1	1	red-mag	4	6							1	100	0	8	360	0		
+Corrupt ring 226			2	ring	wss			corrupt	corrupted	1	1	hp	30	40							1	100	0	8	360	0		
+Corrupt ring 227			2	ring	wss			corrupt	corrupted	1	1	gold%	40	80							1	100	0	8	360	0		
+Corrupt ring 228			2	ring	wss			corrupt	corrupted	1	1	mag%	15	20							1	100	0	8	360	0		
+Corrupt ring 229			2	ring	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
+Corrupt ring 230			2	ring	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
+Corrupt ring 231			2	ring	wss			corrupt	corrupted	1	1	manasteal	3	4							1	100	0	8	257	0		
+Corrupt ring 232			2	ring	wss			corrupt	corrupted	1	1	lifesteal	3	4							1	100	0	8	257	0		
+Corrupt ring 233			2	ring	wss			corrupt	corrupted	1	1	all-stats	4	6							1	100	0	8	257	0		
+Corrupt ring 234			2	ring	wss			corrupt	corrupted	1	1	res-all	4	6							1	100	0	8	257	0		
+Corrupt ring 235			2	ring	wss			corrupt	corrupted	1	1	red-dmg%	3	3							1	100	0	8	257	0		
+Corrupt ring 236			2	ring	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt amul 237			2	amul	wss			corrupt	corrupted	1	1	str	6	12							1	100	0	8	540	0		
+Corrupt amul 238			2	amul	wss			corrupt	corrupted	1	1	dex	6	12							1	100	0	8	540	0		
+Corrupt amul 239			2	amul	wss			corrupt	corrupted	1	1	vit	6	12							1	100	0	8	540	0		
+Corrupt amul 240			2	amul	wss			corrupt	corrupted	1	1	enr	6	12							1	100	0	8	540	0		
+Corrupt amul 241			2	amul	wss			corrupt	corrupted	1	1	res-fire	15	20							1	100	0	8	540	0		
+Corrupt amul 242			2	amul	wss			corrupt	corrupted	1	1	res-ltng	15	20							1	100	0	8	540	0		
+Corrupt amul 243			2	amul	wss			corrupt	corrupted	1	1	res-cold	15	20							1	100	0	8	540	0		
+Corrupt amul 244			2	amul	wss			corrupt	corrupted	1	1	res-pois	15	20							1	100	0	8	540	0		
+Corrupt amul 245			2	amul	wss			corrupt	corrupted	1	1	pierce	10	20							1	100	0	8	360	0		
+Corrupt amul 246			2	amul	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
+Corrupt amul 247			2	amul	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	360	0		
+Corrupt amul 248			2	amul	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
+Corrupt amul 249			2	amul	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
+Corrupt amul 250			2	amul	wss			corrupt	corrupted	1	1	all-stats	6	8							1	100	0	8	360	0		
+Corrupt amul 251			2	amul	wss			corrupt	corrupted	1	1	gold%	60	100							1	100	0	8	360	0		
+Corrupt amul 252			2	amul	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
+Corrupt amul 253			2	amul	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	257	0		
+Corrupt amul 254			2	amul	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
+Corrupt amul 255			2	amul	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
+Corrupt amul 256			2	amul	wss			corrupt	corrupted	1	1	dmg%	30	40							1	100	0	8	257	0		
+Corrupt amul 257			2	amul	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	257	0		
+Corrupt amul 258			2	amul	wss			corrupt	corrupted	1	1	res-all-max	2	2							1	100	0	8	257	0		
+Corrupt amul 259			2	amul	wss			corrupt	corrupted	1	1	res-all	7	10							1	100	0	8	257	0		
+Corrupt amul 260			2	amul	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
+Corrupt cm1,uni 261			2	"cm1,uni"	tws			corrupt	corrupted	1	1	allskills	1	1							1	100	0	0	20	0		
+Corrupt cm1,uni 262			2	"cm1,uni"	tws			corrupt	corrupted	1	1	vit	20	25	enr	10	15				1	100	0	0	20	0		
+Corrupt cm1,uni 263			2	"cm1,uni"	tws			corrupt	corrupted	1	1	res-all	5	10							1	100	0	0	20	0		
+Corrupt cm1,uni 264			2	"cm1,uni"	tws			corrupt	corrupted	1	1	addxp	3	5							1	100	0	0	20	0		
+Corrupt cm1,uni 265			2	"cm1,uni"	tws			"corrupt,mag"	corrupted	1	1										1	100	0	0	20	0	100	
+1 Wirt's leg + 1 town portal book -> portal to cow lvl																							*clear					
+Three sigils -> Relic of the Ancients			3	sg1	sg2	sg3		rla													1	100				0		
+Vision of Terror			3	pvs	bss	pde		vot													1	100				0		
+Voidstone			3	tjb	spv	"cm2,uni"		vst													1	100				0		
+Shadow of Hatred			3	dmi	tot	fom		soh													1	100				0		

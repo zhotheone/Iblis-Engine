@@ -1,0 +1,15 @@
+--- a/Source/D2Common/ITEMS/ItemMods.cpp
++++ b/Source/D2Common/ITEMS/ItemMods.cpp
+@@ -3311,6 +3311,12 @@
+         }
+         if (!bFits)
+             continue;
++        int bSame = nFound;   // Iblis Engine (0674): a recipe with the same properties, for a rare item or any base, is the same one
++        for (int j = 0; bSame && j < 5; ++j)
++            bSame = aMods[j].nProperty == aFound[j].nProperty && (aMods[j].nProperty < 0 || (aMods[j].nLayer == aFound[j].nLayer
++                && aMods[j].nMin == aFound[j].nMin && aMods[j].nMax == aFound[j].nMax));
++        if (bSame)
++            continue;
+         if (nFound++)
+             return 0;
+         for (int j = 0; j < 5; ++j)

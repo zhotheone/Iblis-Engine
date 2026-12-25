@@ -150,6 +150,13 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   bar and the belt's filled rows above its slots (docs/DIFFERENCES.md).
 - `lastDifficulty` (true or false) starts a character in the difficulty its save was last played in, without asking; with
   Shift held on the character screen the game asks, as 1.14d does (0673). On touch it always asks.
+- `cowPortalAfterKing` (true or false) opens the cow portal for a character that has killed the Cow King, once a game as
+  ever (0675; `Mods/better-diablo` has it, and the next two). 1.14d's cube recipe also refuses his leg in that difficulty:
+  clear its `op` (28).
+- `baalWaveDelay` (0 to 100) is the percent of 1.14d's pauses between the waves in the Throne of Destruction.
+- `bulkPoints` (true or false): a click on a stat's or a skill's button spends 5 points with Ctrl, 20 with Shift and all of
+  them with both. A skill takes as many as its maximum and the character's level allow. Without it Shift spends all the
+  stat points, as in 1.14d.
 - `itemFilter` (a path in the mod, `"filters/BetterDiablo.filter"`) gives the mod an item filter (0672): a file in Project
   Diablo 2's filter language that hides and renames the labels of what lies on the ground, renames items and adds notes in
   their popups, and marks drops on the automap, with a sound and a line of chat. See "Item filter".
@@ -2192,6 +2199,11 @@ a Reign of the Warlock version: `desecratedzones.json` gives each a block of Ter
 wherever the engine has both (`IBLIS_ModRotw`); `"expansion"`, or no key, keeps the expansion's. So far the engine
 reads the Terror Zones' settings from the `rotw` block (the `expansion` block where the file has no `rotw`).
 
+A mod's own `desecratedzones.json` can have more than D2R's (0675; `Mods/better-diablo` has it). In a zone list,
+`"after_baal": true` keeps the zones from a game until a character that has killed Baal in its difficulty is in it, and
+`label` and `zone_label` are the automap's words. In a difficulty's `defaults`, `density_percent` is how many percent more
+monsters a zone has. A difficulty the file leaves out has no zones when `after_baal` is set.
+
 ### Shared stash
 
 With a mod's `sharedStashPages` in a game saved to local files (single player; not an open or TCP/IP game), the
@@ -2385,14 +2397,16 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
 - **An element without immunes** (a map's `"noImmune"`, optional): `physical`, `magic`, `fire`, `lightning`, `cold` or
   `poison`. No monster in its levels has over 75 of that resistance, whatever its kind, its unique mods or the map's
   rolls give it. The other resistances are as ever. Say it in the item's text: the engine doesn't.
-- **The boss** (`boss`) is a superuniques.txt row. It comes in the room farthest from the portal, or in another when
+- **The boss** (`boss`) is a superuniques.txt row, or a list of them: the first is the one that counts, the others come
+  beside it (0675). With `"bossMods": false` in `maps`, none gets the two unique mods Hell adds at random. It comes in the room farthest from the portal, or in another when
   that one has no place for it. The rooms made with the portal, where the players arrive, stay without monsters.
 - **What an item can roll**, by the itemstatcost.txt stats the mod adds: `map_density`, `map_life`, `map_damage` (percent
   more monsters, and life and damage for each), `map_resist` (taken off the players' resistances), `map_rarity` (magic
   find there), `map_quantity` (the chance that a monster drops twice), and `map_umod<N>`, which gives every monster
   monumod.txt's mod N.
 - **Where they come from**: any monster killed in Hell drops from `treasureClass` with the `chance` of its kind, in ten
-  thousandths: normal, champion, unique and minion, superunique.
+  thousandths: normal, champion, unique and minion, superunique. `"zone": { "treasureClass", "chance" }` is one more such
+  drop, in a terrorized zone alone (0675).
 - **The atlas**: the first time a character kills a map's boss, it is marked for good, and each mark adds `atlasBonus`
   percent to the chance of a map and to magic find in maps. It is kept in the mod's state file beside the save.
 - **An endless map** (`endless`, optional): one of the list's items goes on. Its boss always leaves the same map one
@@ -2409,11 +2423,19 @@ A mod's `maps` gives the game items that open a level of their own, made dense a
     (strings `MapDeepestDepth`, and `MapDeepest` over the player's head). A `usetype` cube output keeps the depth.
 - **The Maps tab**: with `sharedStashPages` too, the stash has one more shared page, for maps alone, as its last tab
   (string `maps`, `MapsStashOnlyMaps`). It is the shared file's page after the others, so an older file's pages stay
-  as they are.
+  as they are. `"stashTab": false` in `maps` leaves it out (0675).
+- **A name after 1.14d's own twice-given one**: in monstats.txt a link to a row of 1.14d's end (`skeleton8`) gives the row
+  before it. Copy the row under a name of the mod's and link to that.
 
 A cubemain.txt output `corrupt` changes a finished item once and for all: `mod 1` is always given, then one of `mod 2`
 to `mod 5` by its chance in a hundred, or the item turns into a rare of its base (`lvl`, the chance), or nothing more
 happens. An item with the stat `item_corrupted` is refused by the cube afterwards.
+
+With `op` 0 and a `value`, `corrupt` recipes for the same items are weighed instead (0675; `Mods/better-diablo` has 265):
+one is picked, by its `value` against the others', and gives all of its `mod 1` to `mod 5`. `lvl` 100 makes the item a new
+rare of its base, or of the quality the output names, ethereal if it was. Only these recipes then refuse a corrupted item.
+Their `param` adds up what the inputs can't say: 1 a one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that
+isn't (a runeword isn't white). A row with `sock` is passed over for an item that has sockets or can't.
 
 ### Mercenary gear
 

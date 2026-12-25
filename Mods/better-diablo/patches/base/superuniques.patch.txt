@@ -1,0 +1,8 @@
+Superunique	Name	Class	hcIdx	Mod1	Mod2	Mod3	MinGrp	MaxGrp	EClass	AutoPos	Stacks	Utrans	Utrans(N)	Utrans(H)	TC	TC(N)	TC(H)	*eol
+Madawc the Undying	Madawc the Undying	ubermadawc	66	0	0	0	0	0	0	1	1	0	0	0	PD2 Uber Ancient	PD2 Uber Ancient	PD2 Uber Ancient	0
+Talic the Undying	Talic the Undying	ubertalic	67	0	0	0	0	0	0	1	1	0	0	0	PD2 Uber Ancient	PD2 Uber Ancient	PD2 Uber Ancient	0
+Korlic the Undying	Korlic the Undying	uberkorlic	68	0	0	0	0	0	0	1	1	0	0	0	PD2 Uber Ancient B	PD2 Uber Ancient B	PD2 Uber Ancient B	0
+Diablo, the Terror	Diablo, the Terror	terrordiablo	69	0	0	0	0	0	0	1	1	0	0	0	PD2 Terror	PD2 Terror	PD2 Terror	0
+Rathma	Rathma	rathma	70	0	0	0	5	7	1	1	1	0	0	0	PD2 Rathma	PD2 Rathma	PD2 Rathma	0
+Mendeln	Mendeln	mendeln	71	0	0	0	0	0	0	1	1	0	0	0	PD2 Uber Loot	PD2 Uber Loot	PD2 Uber Loot	0
+Lucion	Lucion	lucion	72	0	0	0	0	0	0	1	1	0	0	0	PD2 Lucion	PD2 Lucion	PD2 Lucion	0

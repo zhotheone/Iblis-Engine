@@ -1,0 +1,576 @@
+{
+ "desecrated_zones": [
+  {
+   "start_time_utc": "2026-12-01 00:00:00",
+   "seed": 20261225,
+   "zone_duration_minutes": 15,
+   "break_duration_minutes": 0,
+   "after_baal": true,
+   "label": "Corrupted",
+   "zone_label": "Corrupted Zone: ",
+   "game_difficulties": {
+    "expansion": {
+     "hell": {
+      "defaults": {
+       "bound_incl_min": 85,
+       "bound_incl_max": 85,
+       "boost_level": 0,
+       "boost_experience_percent": 0,
+       "density_percent": 30
+      }
+     }
+    }
+   },
+   "zones": [
+    {
+     "id": "BloodMoor",
+     "levels": [
+      {
+       "level_id": 2
+      },
+      {
+       "level_id": 8
+      }
+     ]
+    },
+    {
+     "id": "ColdPlains",
+     "levels": [
+      {
+       "level_id": 3
+      },
+      {
+       "level_id": 9
+      },
+      {
+       "level_id": 13
+      }
+     ]
+    },
+    {
+     "id": "StonyField",
+     "levels": [
+      {
+       "level_id": 4
+      },
+      {
+       "level_id": 38
+      }
+     ]
+    },
+    {
+     "id": "DarkWood",
+     "levels": [
+      {
+       "level_id": 5
+      },
+      {
+       "level_id": 10
+      },
+      {
+       "level_id": 14
+      }
+     ]
+    },
+    {
+     "id": "BlackMarsh",
+     "levels": [
+      {
+       "level_id": 6
+      },
+      {
+       "level_id": 11
+      },
+      {
+       "level_id": 15
+      }
+     ]
+    },
+    {
+     "id": "Tamoe",
+     "levels": [
+      {
+       "level_id": 7
+      },
+      {
+       "level_id": 12
+      },
+      {
+       "level_id": 16
+      }
+     ]
+    },
+    {
+     "id": "BurialGrounds",
+     "levels": [
+      {
+       "level_id": 17
+      },
+      {
+       "level_id": 18
+      },
+      {
+       "level_id": 19
+      }
+     ]
+    },
+    {
+     "id": "Tower",
+     "levels": [
+      {
+       "level_id": 20
+      },
+      {
+       "level_id": 21
+      },
+      {
+       "level_id": 22
+      },
+      {
+       "level_id": 23
+      },
+      {
+       "level_id": 24
+      },
+      {
+       "level_id": 25
+      }
+     ]
+    },
+    {
+     "id": "OuterCloister",
+     "levels": [
+      {
+       "level_id": 27
+      },
+      {
+       "level_id": 28
+      }
+     ]
+    },
+    {
+     "id": "Jail",
+     "levels": [
+      {
+       "level_id": 29
+      },
+      {
+       "level_id": 30
+      },
+      {
+       "level_id": 31
+      },
+      {
+       "level_id": 32
+      },
+      {
+       "level_id": 33
+      }
+     ]
+    },
+    {
+     "id": "Catacombs",
+     "levels": [
+      {
+       "level_id": 34
+      },
+      {
+       "level_id": 35
+      },
+      {
+       "level_id": 36
+      },
+      {
+       "level_id": 37
+      }
+     ]
+    },
+    {
+     "id": "CowLevel",
+     "levels": [
+      {
+       "level_id": 39
+      }
+     ]
+    },
+    {
+     "id": "RockyWaste",
+     "levels": [
+      {
+       "level_id": 41
+      },
+      {
+       "level_id": 55
+      },
+      {
+       "level_id": 59
+      }
+     ]
+    },
+    {
+     "id": "DryHills",
+     "levels": [
+      {
+       "level_id": 42
+      },
+      {
+       "level_id": 56
+      },
+      {
+       "level_id": 57
+      },
+      {
+       "level_id": 60
+      }
+     ]
+    },
+    {
+     "id": "FarOasis",
+     "levels": [
+      {
+       "level_id": 43
+      },
+      {
+       "level_id": 62
+      },
+      {
+       "level_id": 63
+      },
+      {
+       "level_id": 64
+      }
+     ]
+    },
+    {
+     "id": "LostCity",
+     "levels": [
+      {
+       "level_id": 44
+      },
+      {
+       "level_id": 65
+      },
+      {
+       "level_id": 45
+      },
+      {
+       "level_id": 58
+      },
+      {
+       "level_id": 61
+      }
+     ]
+    },
+    {
+     "id": "Canyon",
+     "levels": [
+      {
+       "level_id": 46
+      },
+      {
+       "level_id": 66
+      },
+      {
+       "level_id": 67
+      },
+      {
+       "level_id": 68
+      },
+      {
+       "level_id": 69
+      },
+      {
+       "level_id": 70
+      },
+      {
+       "level_id": 71
+      },
+      {
+       "level_id": 72
+      }
+     ]
+    },
+    {
+     "id": "Sewers",
+     "levels": [
+      {
+       "level_id": 47
+      },
+      {
+       "level_id": 48
+      },
+      {
+       "level_id": 49
+      },
+      {
+       "level_id": 52
+      },
+      {
+       "level_id": 53
+      },
+      {
+       "level_id": 54
+      }
+     ]
+    },
+    {
+     "id": "Arcane",
+     "levels": [
+      {
+       "level_id": 74
+      }
+     ]
+    },
+    {
+     "id": "SpiderForest",
+     "levels": [
+      {
+       "level_id": 76
+      },
+      {
+       "level_id": 84
+      },
+      {
+       "level_id": 85
+      }
+     ]
+    },
+    {
+     "id": "GreatMarsh",
+     "levels": [
+      {
+       "level_id": 77
+      },
+      {
+       "level_id": 86
+      },
+      {
+       "level_id": 87
+      },
+      {
+       "level_id": 90
+      }
+     ]
+    },
+    {
+     "id": "FlayerJungle",
+     "levels": [
+      {
+       "level_id": 78
+      },
+      {
+       "level_id": 88
+      },
+      {
+       "level_id": 89
+      },
+      {
+       "level_id": 91
+      }
+     ]
+    },
+    {
+     "id": "LowerKurast",
+     "levels": [
+      {
+       "level_id": 79
+      },
+      {
+       "level_id": 92
+      },
+      {
+       "level_id": 93
+      }
+     ]
+    },
+    {
+     "id": "Bazaar",
+     "levels": [
+      {
+       "level_id": 80
+      },
+      {
+       "level_id": 94
+      },
+      {
+       "level_id": 95
+      }
+     ]
+    },
+    {
+     "id": "UpperKurast",
+     "levels": [
+      {
+       "level_id": 81
+      },
+      {
+       "level_id": 96
+      },
+      {
+       "level_id": 97
+      }
+     ]
+    },
+    {
+     "id": "Travincal",
+     "levels": [
+      {
+       "level_id": 83
+      },
+      {
+       "level_id": 82
+      },
+      {
+       "level_id": 98
+      },
+      {
+       "level_id": 99
+      }
+     ]
+    },
+    {
+     "id": "Durance",
+     "levels": [
+      {
+       "level_id": 100
+      },
+      {
+       "level_id": 101
+      },
+      {
+       "level_id": 102
+      }
+     ]
+    },
+    {
+     "id": "Steppes",
+     "levels": [
+      {
+       "level_id": 104
+      },
+      {
+       "level_id": 105
+      }
+     ]
+    },
+    {
+     "id": "CityOfTheDamned",
+     "levels": [
+      {
+       "level_id": 106
+      },
+      {
+       "level_id": 107
+      }
+     ]
+    },
+    {
+     "id": "Chaos",
+     "levels": [
+      {
+       "level_id": 108
+      }
+     ]
+    },
+    {
+     "id": "Foothills",
+     "levels": [
+      {
+       "level_id": 110
+      },
+      {
+       "level_id": 111
+      }
+     ]
+    },
+    {
+     "id": "ArreatPlateau",
+     "levels": [
+      {
+       "level_id": 112
+      },
+      {
+       "level_id": 113
+      },
+      {
+       "level_id": 114
+      }
+     ]
+    },
+    {
+     "id": "GlacialTrail",
+     "levels": [
+      {
+       "level_id": 115
+      },
+      {
+       "level_id": 116
+      },
+      {
+       "level_id": 117
+      }
+     ]
+    },
+    {
+     "id": "AncientsWay",
+     "levels": [
+      {
+       "level_id": 118
+      },
+      {
+       "level_id": 119
+      }
+     ]
+    },
+    {
+     "id": "Nihlathak",
+     "levels": [
+      {
+       "level_id": 121
+      },
+      {
+       "level_id": 122
+      },
+      {
+       "level_id": 123
+      },
+      {
+       "level_id": 124
+      }
+     ]
+    },
+    {
+     "id": "Hells",
+     "levels": [
+      {
+       "level_id": 125
+      },
+      {
+       "level_id": 126
+      },
+      {
+       "level_id": 127
+      }
+     ]
+    },
+    {
+     "id": "WorldstoneKeep",
+     "levels": [
+      {
+       "level_id": 128
+      },
+      {
+       "level_id": 129
+      },
+      {
+       "level_id": 130
+      },
+      {
+       "level_id": 131
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

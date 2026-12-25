@@ -1,0 +1,5 @@
+Name	Level	Rooms	Rooms(N)	Rooms(H)	SizeX	SizeY	Merge	Beta
+Uber Ancients Lair	Uber Ancients Lair	5	5	5	16	16	500	0
+Terror Lair	Terror Lair	4	4	4	24	24	500	0
+Rathma Lair	Rathma Lair	5	5	5	16	16	500	0
+Lucion Lair	Lucion Lair	6	6	6	12	12	500	0

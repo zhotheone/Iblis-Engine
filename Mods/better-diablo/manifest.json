@@ -1,11 +1,11 @@
 {
   "id": "better-diablo",
   "name": "BetterDiablo",
-  "version": "1.11.0",
+  "version": "1.13.0",
   "engine": ">=0.1 <0.2",
   "kind": "gameplay",
   "author": "Iblis Engine",
-  "description": "A stash of ten 10x15 tabs, one personal and nine shared by all your characters, with tabs that count gems, runes, keys, organs, essences and rejuvenation potions, a compendium with a slot for one of every unique and set item, a 4x4 Horadric Cube, a 10x4 charm inventory in a tab of its own, the only place charms work, an advanced stats panel beside the character sheet (key 8), statistics of your playtime, boss runs and kills (Ctrl+T), mercenaries that wear gloves, boots and belts, tomes that hold 100 scrolls and show how many are left, and Ctrl and Shift clicks that move, identify and drop items. An item's popup lists the clicks that work on it and shows what each of its affixes can roll. Life, mana, experience and the belt's filled rows are always shown on the control panel. An item filter (Ctrl+L) hides trash at four levels of strictness, tells more in the names of what drops, marks it on the automap and announces it, and reads Project Diablo 2's .filter files from the game's Filters folder. A character starts in the difficulty it last played; hold Shift to choose another.",
+  "description": "A stash of ten 10x15 tabs, one personal and nine shared by all your characters, with tabs that count gems, runes, keys, organs, essences and rejuvenation potions, a compendium with a slot for one of every unique and set item, a 4x4 Horadric Cube, a 10x4 charm inventory in a tab of its own, the only place charms work, an advanced stats panel beside the character sheet (key 8), statistics of your playtime, boss runs and kills (Ctrl+T), mercenaries that wear gloves, boots and belts, tomes that hold 100 scrolls and show how many are left, and Ctrl and Shift clicks that move, identify and drop items. An item's popup lists the clicks that work on it and shows what each of its affixes can roll. Life, mana, experience and the belt's filled rows are always shown on the control panel. An item filter (Ctrl+L) hides trash at four levels of strictness, tells more in the names of what drops, marks it on the automap and announces it, and reads Project Diablo 2's .filter files from the game's Filters folder. A character starts in the difficulty it last played; hold Shift to choose another. Project Diablo 2's cube recipes with three more crafting families (RECIPES.md), its level 85 areas and corrupted zones in Hell, corruption with Worldstone Shards, Uber Tristram and four more uber fights, cow levels after the Cow King's death, Baal's waves twice as fast, stat and skill points in bulk with Ctrl and Shift, keys in stacks of 50, and antidote, thawing and stamina potions that go to the belt.",
   "sharedStashPages": 9,
   "stashPageTabs": true,
   "advancedStash": {
@@ -40,7 +40,7 @@
       ["pk1", 2, 43, 58, 29, 58], ["pk2", 2, 72, 58, 29, 58], ["pk3", 2, 101, 58, 29, 58],
       ["mbr", 2, 43, 116, 29, 29], ["bey", 2, 72, 116, 29, 29], ["dhn", 2, 101, 116, 29, 29],
       ["std", 2, 72, 145, 29, 29],
-      ["tes", 3, 88, 145, 29, 29], ["ceh", 3, 117, 145, 29, 29], ["bet", 3, 146, 145, 29, 29],
+      ["sg1", 2, 159, 58, 29, 29], ["sg2", 2, 188, 58, 29, 29], ["sg3", 2, 217, 58, 29, 29], ["rla", 2, 246, 58, 29, 29], ["pvs", 2, 159, 87, 29, 29], ["bss", 2, 188, 87, 29, 29], ["pde", 2, 217, 87, 29, 29], ["vot", 2, 246, 87, 29, 29], ["tjb", 2, 159, 116, 29, 29], ["spv", 2, 188, 116, 29, 29], ["vst", 2, 246, 116, 29, 29], ["dmi", 2, 159, 145, 29, 29], ["tot", 2, 188, 145, 29, 29], ["fom", 2, 217, 145, 29, 29], ["soh", 2, 246, 145, 29, 29], ["wss", 2, 159, 203, 29, 29], ["tws", 2, 188, 203, 29, 29], ["tes", 3, 88, 145, 29, 29], ["ceh", 3, 117, 145, 29, 29], ["bet", 3, 146, 145, 29, 29],
       ["fed", 3, 175, 145, 29, 29], ["toa", 3, 204, 145, 29, 29],
       ["rvs", 3, 131, 205, 29, 29], ["rvl", 3, 160, 205, 29, 29]
     ]
@@ -81,5 +81,24 @@
     ["shift+left", "identify"],
     ["shift+left", "transferStack"],
     ["ctrl+left", "transferOne"]
-  ]
+  ],
+  "cowPortalAfterKing": true,
+  "baalWaveDelay": 50,
+  "bulkPoints": true,
+  "offlineContent": true,
+  "events": ["pandemonium"],
+  "terrorZones": true,
+  "maps": {
+    "stashTab": false,
+    "bossMods": false,
+    "treasureClass": "PD2 Finds",
+    "chance": [32, 64, 64, 400],
+    "zone": { "treasureClass": "PD2 Zone Finds", "chance": [22, 60, 60, 400] },
+    "list": [
+      { "item": "rla", "levels": ["Uber Ancients Lair"], "boss": ["Korlic the Undying", "Madawc the Undying", "Talic the Undying"] },
+      { "item": "vot", "levels": ["Terror Lair"], "boss": "Diablo, the Terror" },
+      { "item": "vst", "levels": ["Rathma Lair"], "boss": ["Rathma", "Mendeln"] },
+      { "item": "soh", "levels": ["Lucion Lair"], "boss": "Lucion" }
+    ]
+  }
 }

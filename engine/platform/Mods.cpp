@@ -390,11 +390,18 @@ struct Mod
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
     std::vector<std::string> aAdvStashTabs = { "Gems", "Materials", "Runes" };   // the framed stash's (0661)
-    struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; int nNoImmune; };
+    struct Map { char szCode[5]; std::vector<std::string> aLevels; std::vector<std::string> aBosses; int nNoImmune; };
     std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0654)
     std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
     int aMapChance[4] = {};             // a unique's or minion's, a superunique's
     int nMapAtlas = 0;                  // its "atlasBonus": percent for each map whose boss the character has killed
+    std::string sMapZoneTreasure;       // its "zone": what a terrorized zone's monsters drop from besides (0675)
+    int aMapZoneChance[4] = {};
+    bool bMapStashTab = true;           // its "stashTab": the Maps tab of the shared stash (0675)
+    bool bMapPlainBosses = false;       // its "bossMods" is false: its bosses get none of Hell's random unique mods (0675)
+    int nBaalWaveDelay = 100;           // "baalWaveDelay": the percent of 1.14d's pauses between Baal's waves (0675)
+    bool bCowPortalAfterKing = false;   // "cowPortalAfterKing": the cow portal opens for a character that killed the Cow King (0675)
+    bool bBulkPoints = false;           // "bulkPoints": Ctrl 5, Shift 20, both all the points at a click (0675)
     std::string sMapEndless, sMapEndlessTreasure;   // its "endless": the "item" that goes on a depth at each boss, its boss's
     int aMapPerDepth[4] = {};           // "treasureClass" from depth 1, and what a depth adds: "life", "damage", "resist", "drop"
     bool bShowLevelInfo = false;
@@ -1337,6 +1344,12 @@ void ReadManifest(Mod& tMod)
             Fail("The mod \"" + tMod.sId + "\": \"sharedStashPages\" in manifest.json is the number of shared stash pages, 0 to 16.");
         tMod.nSharedStashPages = (int)pPages->fValue;
     }
+    if (const Json* pDelay = tManifest.Get("baalWaveDelay"))   // 0675
+    {
+        if (pDelay->eType != Json::Number || pDelay->fValue < 0 || pDelay->fValue > 100)
+            Fail("The mod \"" + tMod.sId + "\": \"baalWaveDelay\" in manifest.json is a percent, 0 to 100.");
+        tMod.nBaalWaveDelay = (int)pDelay->fValue;
+    }
     if (const Json* pAdv = tManifest.Get("advancedStash"))
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"advancedStash\" in manifest.json is {\"limit\": N, "
@@ -1395,9 +1408,10 @@ void ReadManifest(Mod& tMod)
     if (const Json* pMaps = tManifest.Get("maps"))   // 0654
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"maps\" in manifest.json is {\"list\": [{\"item\": item code, "
-            "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name, \"noImmune\": physical, magic, fire, lightning, cold or poison}, ...], "
+            "\"levels\": [levels.txt Name, ...], \"boss\": superuniques.txt name or a list of them, \"noImmune\": physical, magic, fire, lightning, cold or poison}, ...], "
             "\"treasureClass\": name, "
-            "\"chance\": [4 numbers, 0 to 10000], \"atlasBonus\": 0 to 100}, at most 32 maps.";
+            "\"chance\": [4 numbers, 0 to 10000], \"zone\": {\"treasureClass\", \"chance\"}, \"atlasBonus\": 0 to 100, "
+            "\"stashTab\" and \"bossMods\": true or false}, at most 32 maps.";
         const Json* pList = pMaps->eType == Json::Object ? pMaps->Get("list") : 0;
         if (!pList || pList->eType != Json::Array || pList->aItems.empty() || pList->aItems.size() > 32)
             Fail(sBad);
@@ -1407,11 +1421,20 @@ void ReadManifest(Mod& tMod)
             const Json* pLevels = pCode ? tItem.Get("levels") : 0;
             const Json* pBoss = pCode ? tItem.Get("boss") : 0;
             if (!pCode || pCode->eType != Json::String || pCode->sValue.empty() || pCode->sValue.size() > 4
-                || !pLevels || pLevels->eType != Json::Array || pLevels->aItems.empty() || !pBoss || pBoss->eType != Json::String)
+                || !pLevels || pLevels->eType != Json::Array || pLevels->aItems.empty()
+                || !pBoss || (pBoss->eType != Json::String && (pBoss->eType != Json::Array || pBoss->aItems.empty())))
                 Fail(sBad);
             Mod::Map tMap = {};
             memcpy(tMap.szCode, pCode->sValue.c_str(), pCode->sValue.size());
-            tMap.sBoss = pBoss->sValue;
+            if (pBoss->eType == Json::String)
+                tMap.aBosses.push_back(pBoss->sValue);
+            else
+                for (const Json& tBoss : pBoss->aItems)
+                {
+                    if (tBoss.eType != Json::String)
+                        Fail(sBad);
+                    tMap.aBosses.push_back(tBoss.sValue);
+                }
             if (const Json* pNoImmune = tItem.Get("noImmune"))
             {
                 static const std::map<std::string, int> aResists = {{"physical", 36}, {"magic", 37}, {"fire", 39},
@@ -1429,18 +1452,40 @@ void ReadManifest(Mod& tMod)
             }
             tMod.aMaps.push_back(tMap);
         }
-        if (const Json* pTreasure = pMaps->Get("treasureClass"))
+        auto ReadDrop = [&](const Json* pFrom, std::string& sTreasure, int* pnChance)
         {
-            const Json* pChance = pMaps->Get("chance");
+            const Json* pTreasure = pFrom->Get("treasureClass");
+            if (!pTreasure)
+                return;
+            const Json* pChance = pFrom->Get("chance");
             if (pTreasure->eType != Json::String || !pChance || pChance->eType != Json::Array || pChance->aItems.size() != 4)
                 Fail(sBad);
-            tMod.sMapTreasure = pTreasure->sValue;
+            sTreasure = pTreasure->sValue;
             for (int i = 0; i < 4; ++i)
             {
                 if (pChance->aItems[i].eType != Json::Number || pChance->aItems[i].fValue < 0 || pChance->aItems[i].fValue > 10000)
                     Fail(sBad);
-                tMod.aMapChance[i] = (int)pChance->aItems[i].fValue;
+                pnChance[i] = (int)pChance->aItems[i].fValue;
             }
+        };
+        ReadDrop(pMaps, tMod.sMapTreasure, tMod.aMapChance);
+        if (const Json* pZone = pMaps->Get("zone"))   // 0675
+        {
+            if (pZone->eType != Json::Object)
+                Fail(sBad);
+            ReadDrop(pZone, tMod.sMapZoneTreasure, tMod.aMapZoneChance);
+        }
+        if (const Json* pTab = pMaps->Get("stashTab"))
+        {
+            if (pTab->eType != Json::Bool)
+                Fail(sBad);
+            tMod.bMapStashTab = pTab->bValue;
+        }
+        if (const Json* pRandom = pMaps->Get("bossMods"))
+        {
+            if (pRandom->eType != Json::Bool)
+                Fail(sBad);
+            tMod.bMapPlainBosses = !pRandom->bValue;
         }
         if (const Json* pAtlas = pMaps->Get("atlasBonus"))
         {
@@ -1508,6 +1553,8 @@ void ReadManifest(Mod& tMod)
         { "monsterCounter", &tMod.bMonsterCounter },
         { "hudInfo", &tMod.bHudInfo },
         { "lastDifficulty", &tMod.bLastDifficulty },
+        { "cowPortalAfterKing", &tMod.bCowPortalAfterKing },
+        { "bulkPoints", &tMod.bBulkPoints },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -4339,6 +4386,33 @@ extern "C" int IBLIS_ModMercenaryGear()
     return 0;
 }
 
+// "cowPortalAfterKing", "bulkPoints" and "baalWaveDelay" (0675): whether the cow portal opens for a character that killed
+// the Cow King, whether Ctrl and Shift spend several points at a click, and the percent of 1.14d's pauses between
+// Baal's waves, the shortest a mod in the profile asks for.
+extern "C" int IBLIS_ModCowPortalAfterKing()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bCowPortalAfterKing)
+            return 1;
+    return 0;
+}
+
+extern "C" int IBLIS_ModBulkPoints()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bBulkPoints)
+            return 1;
+    return 0;
+}
+
+extern "C" int IBLIS_ModBaalWaveDelay()
+{
+    int nDelay = 100;
+    for (const auto& pMod : State().aMods)
+        nDelay = std::min(nDelay, pMod->nBaalWaveDelay);
+    return nDelay;
+}
+
 // Whether a mod in the profile has the stash in the mods' frame, a tab for each page ("stashPageTabs"; engine/patches/0661).
 extern "C" int IBLIS_ModStashPageTabs()
 {
@@ -4445,9 +4519,29 @@ extern "C" int IBLIS_ModMapNoImmune(int nLevel)
     return 0;
 }
 
+// Whether the maps have a tab of their own in the shared stash.
+extern "C" int IBLIS_ModMapStashTab()
+{
+    const Mod* pMod = MapsMod();
+    return pMod && pMod->bMapStashTab;
+}
+
+extern "C" int IBLIS_ModMapPlainBosses()
+{
+    const Mod* pMod = MapsMod();
+    return pMod && pMod->bMapPlainBosses;
+}
+
+// A map's boss: the first is the one that ends it, those after come with it. 0 past the last.
+extern "C" const char* IBLIS_ModMapBossAt(int nMap, int nBoss)
+{
+    return nMap >= 0 && nMap < IBLIS_ModMapCount() && nBoss >= 0 && nBoss < (int)MapsMod()->aMaps[nMap].aBosses.size()
+        ? MapsMod()->aMaps[nMap].aBosses[nBoss].c_str() : 0;
+}
+
 extern "C" const char* IBLIS_ModMapBoss(int nMap)
 {
-    return nMap >= 0 && nMap < IBLIS_ModMapCount() ? MapsMod()->aMaps[nMap].sBoss.c_str() : 0;
+    return IBLIS_ModMapBossAt(nMap, 0);
 }
 
 // The treasure class maps drop from and the chance of a monster of nKind (0 normal, 1 champion, 2 unique or minion,
@@ -4463,6 +4557,16 @@ extern "C" const char* IBLIS_ModMapTreasure(int nKind, int* pnChance)
 
 extern "C" int IBLIS_StateRead(const char* szModId, unsigned int nPlayerId, int nDifficulty, void* pBuffer, int nMax);
 extern "C" int IBLIS_StateWrite(const char* szModId, unsigned int nPlayerId, int nDifficulty, const void* pData, int nSize);
+
+// The same for what the monsters of a terrorized zone drop from besides ("zone").
+extern "C" const char* IBLIS_ModMapZoneTreasure(int nKind, int* pnChance)
+{
+    const Mod* pMod = MapsMod();
+    if (!pMod || pMod->sMapZoneTreasure.empty() || nKind < 0 || nKind > 3)
+        return 0;
+    *pnChance = pMod->aMapZoneChance[nKind];
+    return pMod->sMapZoneTreasure.c_str();
+}
 
 // The character's atlas: a bit for each map whose boss he has killed, by the map's item code so that a changed list
 // keeps it (his state file's Hell block: the codes). nAdd: the map to add, -1 for none.
@@ -7595,6 +7699,8 @@ enum
 struct TerrorDifficulty
 {
     int nMin = 0, nMax = 0, nBoost = 0, nScale = 0, nExperience = 0;
+    bool bHere = false;                                         // the file has the difficulty
+    int nDensity = 0;                                           // the engine's own density_percent (0675)
     int nMaxHeraldTiers = 0;                                    // max_herald_tiers (Heralds only in rotw Hell in 3.4)
     std::vector<std::array<int, IBLIS_HERALD_VALUES>> aHeraldTiers;   // defaults.herald_tiers
     std::vector<std::array<double, 4>> aHeraldChance;           // zone_chance_slope, midpoint, asymptote, vertical_shift
@@ -7627,6 +7733,10 @@ struct TerrorZones
     long long nStart = 0;                   // start_time_utc, seconds since 1970
     int nMinutes = 30;
     int nBreakMinutes = 0;                  // break_duration_minutes: no zone after each zone's time, for this long
+    // the engine's own keys (0675): the zone waits for a character that killed Baal in the game's difficulty, and what
+    // the automap calls it
+    bool bAfterBaal = false;
+    std::string sLabel = "Terrorized", sZoneLabel = "Terror Zone: ";
 };
 
 static long long ParseUtc(const std::string& sTime)
@@ -7698,6 +7808,12 @@ static const TerrorZones& Terror()
         tZones.nMinutes = 30;
     if (const Json* pStart = tConfig.Get("start_time_utc"))
         tZones.nStart = ParseUtc(pStart->sValue);
+    if (const Json* pBaal = tConfig.Get("after_baal"))
+        tZones.bAfterBaal = pBaal->eType == Json::Bool && pBaal->bValue;
+    if (const Json* pLabel = tConfig.Get("label"))
+        tZones.sLabel = pLabel->sValue;
+    if (const Json* pLabel = tConfig.Get("zone_label"))
+        tZones.sZoneLabel = pLabel->sValue;
     const char* aszDifficulty[3] = { "normal", "nightmare", "hell" };
     const Json* pDifficulties = tConfig.Get("game_difficulties");
     const Json* pExpansion = pDifficulties && IBLIS_ModRotw() ? pDifficulties->Get("rotw") : nullptr;
@@ -7710,6 +7826,8 @@ static const TerrorZones& Terror()
         if (!pDefaults)
             continue;
         TerrorDifficulty& tDifficulty = tZones.aDifficulty[i];
+        tDifficulty.bHere = true;
+        tDifficulty.nDensity = std::max((int)Number(pDefaults->Get("density_percent"), 0), 0);
         tDifficulty.nMin = (int)Number(pDefaults->Get("bound_incl_min"), 0);
         tDifficulty.nMax = (int)Number(pDefaults->Get("bound_incl_max"), 0);
         tDifficulty.nBoost = (int)Number(pDefaults->Get("boost_level"), 0);
@@ -7855,6 +7973,27 @@ static int TerrorZoneOfWindow(const TerrorZones& tZones, long long nWindow, long
     return nZone;
 }
 
+// Whether the game being played has zones at all (0675): not in a difficulty the file leaves out, nor before a character
+// in it killed Baal there when the file says after_baal. -1 begins a game; a player who joins gives its difficulty.
+// shortcut: this process's game alone, so over TCP/IP a guest's automap names a zone the host's game doesn't have; send
+// it with an event if a mod's zones are to be played that way.
+static int gnTerrorGame = 1;
+
+extern "C" void IBLIS_TerrorGame(int nDifficulty, int bKilledBaal)
+{
+    const TerrorZones& t = Terror();
+    if (nDifficulty < 0 || nDifficulty > 2)
+        gnTerrorGame = !t.bAfterBaal && t.aDifficulty[0].bHere && t.aDifficulty[1].bHere && t.aDifficulty[2].bHere;
+    else if (t.aDifficulty[nDifficulty].bHere && (!t.bAfterBaal || bKilledBaal))
+        gnTerrorGame = 1;
+}
+
+// The automap's words: 0 for being in the zone, 1 before the zone's name.
+extern "C" const char* IBLIS_TerrorLabel(int nWhich)
+{
+    return nWhich ? Terror().sZoneLabel.c_str() : Terror().sLabel.c_str();
+}
+
 // The terrorized zone now, or -1 (the option off, no mod has D2R's file, or a break between zones). D2R's schedule
 // (0x14035B380, from the file's start time, zone and break minutes and seed; 2026-12-10).
 static int TerrorZoneNow()
@@ -7865,6 +8004,8 @@ static int TerrorZoneNow()
     const int nForced = SwitchValue("terrorzone", -1);
     if (nForced >= 0)
         return nForced < (int)tZones.aZones.size() ? nForced : -1;
+    if (!gnTerrorGame)
+        return -1;
     const long long nNow = (long long)std::time(nullptr);
     const long long nPeriod = 60LL * (tZones.nMinutes + tZones.nBreakMinutes);
     const long long nSince = nNow - tZones.nStart;
@@ -8037,6 +8178,14 @@ extern "C" int IBLIS_TerrorMonsterLevelForGame(int nLevel, int nDifficulty, int 
     if (nBoosted > t.nMax)
         nBoosted = t.nMax;
     return nResult > nBoosted ? nResult : nBoosted;
+}
+
+// The percent more monsters a terrorized zone has (0675), 0 elsewhere.
+extern "C" int IBLIS_TerrorDensityForGame(int nLevel, int nDifficulty, int nActMask)
+{
+    if (nDifficulty < 0 || nDifficulty > 2 || !IBLIS_TerrorLevelForGame(nLevel, nActMask))
+        return 0;
+    return Terror().aDifficulty[nDifficulty].nDensity;
 }
 
 // boost_experience_percent for a monster of levels.txt row nLevel (0 outside the terrorized zone).

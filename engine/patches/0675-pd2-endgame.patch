@@ -1,0 +1,729 @@
+--- a/Source/D2Client/UI/automap.cpp
++++ b/Source/D2Client/UI/automap.cpp
+@@ -3414,6 +3414,8 @@
+ // 0x0045A050
+ extern "C" int IBLIS_TerrorLevelForGame(int nLevel, int nActMask);
+ extern "C" int IBLIS_TerrorZoneFirstLevel();
++extern "C" const char* IBLIS_TerrorLabel(int nWhich);   // 0675
++extern "C" int IBLIS_TerrorMonsterLevelForGame(int nLevel, int nDifficulty, int nCharacterLevel, int nBaseLevel, int nActMask);
+ extern int gnIblisTerrorActs;   // Iblis Engine: the acts the game's Worldstone Shards terrorized (UI/text.cpp)
+ 
+ void __cdecl AUTOMAP_DrawLevelName()
+@@ -3432,11 +3434,11 @@
+             Unicode wszText[200];
+             if (IBLIS_TerrorLevelForGame(DUNGEON_GetLevelIdFromRoom(room), gnIblisTerrorActs))
+             {
+-                UNICODE_ToUnicode(wszText, "Terrorized", 200);
++                UNICODE_ToUnicode(wszText, IBLIS_TerrorLabel(0), 200);
+                 D2Win_10117_DrawText(wszText, gnAutomapWidth - D2Win_10121_GetTextWidth(wszText) - 16, gnAutomapTextY, 1, 0);
+                 gnAutomapTextY += 16;
+             }
+-            UNICODE_ToUnicode(wszText, "Terror Zone: ", 200);
++            UNICODE_ToUnicode(wszText, IBLIS_TerrorLabel(1), 200);
+             const Unicode* pName = UI_GetLevelName(IBLIS_TerrorZoneFirstLevel());
+             int n = 0;
+             while (wszText[n].wChar)
+@@ -3502,8 +3504,13 @@
+     if (mods >= 0)
+     {
+         if (D2ActiveRoomStrc* room = CUNIT_GetPlayerRoom())
+-            AUTOMAP_DrawInfoNumber("Area Level: %d", DATATBLS_GetMonsterLevelInArea(
+-                DUNGEON_GetLevelIdFromRoom(room), GAME_GetDifficulty(), GAME_IsExpansion()));
++        {
++            const int nLevel = DUNGEON_GetLevelIdFromRoom(room);
++            const int nArea = DATATBLS_GetMonsterLevelInArea(nLevel, GAME_GetDifficulty(), GAME_IsExpansion());
++            // 0675: a terrorized area's own level
++            AUTOMAP_DrawInfoNumber("Area Level: %d", GAME_IsExpansion()
++                ? IBLIS_TerrorMonsterLevelForGame(nLevel, GAME_GetDifficulty(), STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), 12, 0), nArea, gnIblisTerrorActs) : nArea);
++        }
+         AUTOMAP_DrawInfoNumber("Loaded Mods: %d", mods);
+     }
+ 
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -5326,12 +5326,13 @@
+ static D2CelFileStrc* gpIblisSharedStashCel;
+ static D2CelFileStrc* gpIblisStashNavCel;
+ 
++extern "C" int IBLIS_ModMapStashTab();   // 0675
+ static int INV_IblisSharedPages()
+ {
+     if (!GAME_IsExpansion() || (GAME_GetConnectionType() != 0 && GAME_GetConnectionType() != 1))
+         return 0;
+     int nPages = IBLIS_ModSharedStashPages();
+-    if (nPages && IBLIS_ModMapCount())
++    if (nPages && IBLIS_ModMapStashTab())
+         ++nPages;   // the Maps tab's page, the last (0654)
+     return nPages > 16 ? 16 : nPages;
+ }
+@@ -5339,7 +5340,7 @@
+ // The Maps tab's page (0654, D2Game PLAYER/PlrSave.cpp), 0 without a mod's "maps".
+ static int INV_IblisMapsPage()
+ {
+-    return IBLIS_ModMapCount() ? INV_IblisSharedPages() : 0;
++    return IBLIS_ModMapStashTab() ? INV_IblisSharedPages() : 0;
+ }
+ 
+ // Iblis Engine: D2R's gem, material and rune tabs (engine/patches/0210). With a mod's manifest "advancedStash" beside
+--- a/Source/D2Client/Unknown_004A6460.cpp
++++ b/Source/D2Client/Unknown_004A6460.cpp
+@@ -2003,6 +2003,18 @@
+ 
+ 
+ extern "C" __declspec(dllimport) short __stdcall GetKeyState(int nVirtKey);
++extern "C" int IBLIS_ModBulkPoints();   // engine/platform/Mods.cpp
++
++// Iblis Engine (0675): how many of nHave points a click spends. 1.14d's stat buttons spend them all with Shift
++// (bShiftAll); with a mod's "bulkPoints", Ctrl spends 5, Shift 20 and both all, on stats and skills alike.
++extern "C" int IBLIS_PointsAtClick(int nHave, int bShiftAll)
++{
++    const int bShift = GetKeyState(0x10) < 0;
++    int nCount = bShift && bShiftAll ? nHave : 1;
++    if (IBLIS_ModBulkPoints())
++        nCount = GetKeyState(0x11) < 0 ? (bShift ? nHave : 5) : (bShift ? 20 : 1);
++    return nCount < nHave ? nCount : nHave;
++}
+ 
+ // 0x004A78C0
+ void __stdcall TEXT_OnLButtonUp(SMSGHANDLER_PARAMS* pMsg)
+@@ -2029,10 +2041,8 @@
+                 gaStatButtons[i].bActive = 0;
+                 if (nY > gaStatButtons[i].nY + gnPanelOffsetY + nScreenH - 0x1F6 && nY < gaStatButtons[i].nY + gnPanelOffsetY + nScreenH - 0x1E0 && nX > gaStatButtons[i].nX + gnPanelOffsetX && nX < gaStatButtons[i].nX + gnPanelOffsetX + 0x28)
+                 {
+-                    int nCount = STATLIST_UnitGetStatValue(pPlayer, STAT_STATPTS, 0);
+-                    if (GetKeyState(0x10) >= 0)
+-                        nCount = 1;
+-                    else if (!nCount)
++                    int nCount = IBLIS_PointsAtClick(STATLIST_UnitGetStatValue(pPlayer, STAT_STATPTS, 0), 1);
++                    if (nCount <= 0)
+                         break;
+                     do
+                     {
+@@ -2459,9 +2469,7 @@
+     {
+         if (nButton >= 0 && nButton == gnIblisSheetButton)
+         {
+-            int nCount = STATLIST_UnitGetStatValue(pPlayer, STAT_STATPTS, 0);
+-            if (GetKeyState(0x10) >= 0)
+-                nCount = 1;
++            int nCount = IBLIS_PointsAtClick(STATLIST_UnitGetStatValue(pPlayer, STAT_STATPTS, 0), 1);
+             while (nCount > 0)
+             {
+                 const int nStack = nCount < 0x20 ? nCount : 0x20;
+--- a/Source/D2Client/Unknown_004AA9C0.cpp
++++ b/Source/D2Client/Unknown_004AA9C0.cpp
+@@ -854,6 +854,9 @@
+ }
+ 
+ // 0x004ABC30
++extern "C" int IBLIS_PointsAtClick(int nHave, int bShiftAll);   // Unknown_004A6460.cpp (0675)
++int __stdcall SKILLS_GetRequiredLevelBasedOnCurrent(D2UnitStrc* pUnit, int nSkillId); // 0x00644750
++
+ void __stdcall SKILLTREE_OnLButtonUp(SMSGHANDLER_PARAMS* pMsg)
+ {
+     const int nMouseX = pMsg->nXpos;
+@@ -946,7 +949,20 @@
+ 
+                                 if (nLevel <= SPELLSEL_GetSkillMaxLevel(pSkillsTxt->nSkillId) && !SKILLTREE_IsSkillPointsHighlighted())
+                                 {
+-                                    MSG_SendWord(0x3B, nSkillId);
++                                    // Iblis Engine (0675): as many as the click asks for that the skill and the
++                                    // character's level take; one in 1.14d
++                                    int nCount = pSkillsTxt->dwSkPoints != -1 ? 1 : IBLIS_PointsAtClick(nNewSkills, 0);
++                                    const int nLevels = SPELLSEL_GetSkillMaxLevel(pSkillsTxt->nSkillId) - nLevel;
++                                    const int nReach = STATLIST_UnitGetStatValue(pPlayer, STAT_LEVEL, 0) - SKILLS_GetRequiredLevelBasedOnCurrent(pPlayer, nSkillId) + 1;
++                                    if (nCount > nLevels)
++                                        nCount = nLevels;
++                                    if (nCount > nReach)
++                                        nCount = nReach;
++                                    // the count less one in the skill's upper five bits (PlrMsg.cpp): the same
++                                    // message sent again at once is dropped
++                                    if (nCount > 32)
++                                        nCount = 32;
++                                    MSG_SendWord(0x3B, nSkillId | (nCount > 1 && nSkillId < 0x800 ? (nCount - 1) << 11 : 0));
+                                     gbSkillPointsHighlight = 0;
+                                 }
+                             }
+--- a/Source/D2Common/ITEMS/ItemMods.cpp
++++ b/Source/D2Common/ITEMS/ItemMods.cpp
+@@ -3327,10 +3327,15 @@
+     return nFound;
+ }
+ 
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // DATATBLS/DataTbls.cpp
++
+ extern "C" int IBLIS_ItemRanges(D2UnitStrc* pItem, int nState, D2StatListStrc* pLo, D2StatListStrc* pHi)
+ {
+     if (!pItem || pItem->dwUnitType != UNIT_ITEM || ITEMS_GetItemFormat(pItem) < 1 || !ITEMS_CheckItemFlag(pItem, 0x10, 0, ""))
+         return 0;
++    static const int nCorrupted = IBLIS_StatIdByName("item_corrupted");
++    if (nCorrupted >= 0 && STATLIST_UnitGetStatValue(pItem, nCorrupted, 0) > 0)
++        return 0;   // 0675: its corruption is part of its totals, so they are in no range of its own
+     const int nQuality = ITEMS_GetItemQuality(pItem);
+     if (nQuality == ITEMQUAL_SET)
+     {
+--- a/Source/D2Game/Ai/AiBaal.cpp
++++ b/Source/D2Game/Ai/AiBaal.cpp
+@@ -3,6 +3,7 @@
+ #include "D2LevelIds.h"
+ #include "D2StatIds.h"
+ #include "D2Game.h"
++#include "../IblisOffline.h"   // Iblis Engine (0675)
+ #include "D2GameTypes.h"
+ #include "D2DataTbls.h"
+ #include "D2Txt.h"
+@@ -1143,8 +1144,15 @@
+ }
+ 
+ // 0x005FD200
++int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber);   // AiThink4.cpp (0675)
++
+ void __fastcall AITHINK_Fn145_UberBaal(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
++    if (!IBLIS_OfflineContent(pGame))
++        return;
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 2))
++        AIBAAL_SpawnUberBaalMinion(pGame, pUnit);
++    AITHINK_Fn135_BaalCrab(pGame, pUnit, pAiTickParam);
+ }
+ 
+ 
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -8,6 +8,7 @@
+ #include "D2PlayerModes.h"
+ #include "D2StatIds.h"
+ #include "D2Game.h"
++#include "../IblisOffline.h"   // Iblis Engine (0675)
+ #include "D2Structs.h"
+ #include "D2LevelTxt.h"
+ #include "D2ItemsWorld.h"
+@@ -6167,8 +6168,27 @@
+ }
+ 
+ // 0x005E9DF0
++// Iblis Engine (0675): 1.14d's own game leaves the three of Uber Tristram without a mind (their AI ran on Battle.net's
++// servers); with the offline ladder content on they fight as the bosses they copy, and each calls up to 40 of the
++// minions 1.14d has for it (nUberFields[5-7] count them).
++void __fastcall AITHINK_Fn051_Diablo(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pTick);
++
++int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber)
++{
++    int& nCalled = pGame->nUberFields[5 + nUber];
++    if (nCalled >= 40 || AI_RollPercentage(pUnit) >= 6)
++        return 0;
++    ++nCalled;
++    return 1;
++}
++
+ void __fastcall AITHINK_Fn147_UberDiablo(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
++    if (!IBLIS_OfflineContent(pGame))
++        return;
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 1))
++        AITHINK_SpawnUberDiabloMinion(pGame, pUnit, pAiTickParam->pTarget);
++    AITHINK_Fn051_Diablo(pGame, pUnit, pAiTickParam);
+ }
+ 
+ // 0x005E9E00
+@@ -9305,7 +9325,8 @@
+     D2MonStatsTxt* pMonStatsTxt = pAiTickParam->pMonstatsTxt;
+     D2SeedStrc* pSeed = &pUnit->pSeed;
+ 
+-    if (ACT5Q5_IsNotActivatable(pGame) || STATES_CheckState(pUnit, STATE_UNINTERRUPTABLE))
++    // Iblis Engine (0675): not for a mod's own Ancient, which waits for no quest
++    if ((pUnit->dwClassId <= MONSTER_ANCIENTBARB3 && ACT5Q5_IsNotActivatable(pGame)) || STATES_CheckState(pUnit, STATE_UNINTERRUPTABLE))
+     {
+         AITACTICS_IdleInNeutralMode(pGame, pUnit, 25);
+         return;
+@@ -9410,7 +9431,7 @@
+ {
+     D2MonStatsTxt* pMonStatsTxt = pAiTickParam->pMonstatsTxt;
+ 
+-    if (ACT5Q5_IsNotActivatable(pGame))
++    if (pUnit->dwClassId <= MONSTER_ANCIENTBARB3 && ACT5Q5_IsNotActivatable(pGame))   // Iblis Engine (0675): the quest's own
+     {
+         AITACTICS_IdleInNeutralMode(pGame, pUnit, 25);
+         return;
+@@ -9479,7 +9500,7 @@
+ {
+     D2MonStatsTxt* pMonStatsTxt = pAiTickParam->pMonstatsTxt;
+ 
+-    if (ACT5Q5_IsNotActivatable(pGame))
++    if (pUnit->dwClassId <= MONSTER_ANCIENTBARB3 && ACT5Q5_IsNotActivatable(pGame))   // Iblis Engine (0675): the quest's own
+     {
+         AITACTICS_IdleInNeutralMode(pGame, pUnit, 25);
+         return;
+@@ -9534,7 +9555,11 @@
+ // 0x005EF1A0
+ void __fastcall AITHINK_Fn133_Ancient(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
+-    switch (!pUnit ? -1 : pUnit->dwClassId)
++    int nClassId = !pUnit ? -1 : pUnit->dwClassId;
++    // Iblis Engine (0675): a mod's own Ancient (BaseId ancientbarb1) is the one its TransLvl says
++    if (nClassId > MONSTER_ANCIENTBARB3 && pAiTickParam->pMonstatsTxt)
++        nClassId = MONSTER_ANCIENTBARB1 + pAiTickParam->pMonstatsTxt->nTransLvl;
++    switch (nClassId)
+     {
+     case MONSTER_ANCIENTBARB1:
+         AITHINK_AncientBarb1SkillHandler(pGame, pUnit, pAiTickParam);
+@@ -9578,6 +9603,8 @@
+     }
+ }
+ 
++extern "C" int IBLIS_ModBaalWaveDelay();   // engine/platform/Mods.cpp (0675): a percent
++
+ // 0x005EF210
+ void __fastcall AITHINK_BaalThroneSpawnMinions(D2UnitStrc* pUnit, int nSuperUnique, D2AiTickParamStrc* pAiTickParam)
+ {
+@@ -9631,7 +9658,7 @@
+ 
+     AITACTICS_UseSkill(pGame, pUnit, MONMODE_SKILL3, SKILL_BAALMONSTERSPAWN, 0, nX, nY + 13);
+     ++pAiTickParam->pAiControl->dwAiParam[0];
+-    pAiTickParam->pAiControl->dwAiParam[2] = pGame->dwGameFrame + 100;
++    pAiTickParam->pAiControl->dwAiParam[2] = pGame->dwGameFrame + 100 * IBLIS_ModBaalWaveDelay() / 100;
+     AITHINK_BaalThroneSetAiParamFlag(pAiTickParam, 2, 1);
+     AITHINK_BaalThroneSetAiParamFlag(pAiTickParam, 1, 0);
+ }
+@@ -9705,7 +9732,7 @@
+             }
+             AITACTICS_UseSkill(pGame, pUnit, 10, SKILL_BAALCORPSEEXPLODE, pUnit, 0, 0);
+             pTick->pAiControl->dwAiParam[1] |= 1;
+-            pTick->pAiControl->dwAiParam[2] = pGame->dwGameFrame + 250;
++            pTick->pAiControl->dwAiParam[2] = pGame->dwGameFrame + 250 * IBLIS_ModBaalWaveDelay() / 100;
+             SUNIT_AttachSound(pUnit, 16, 0);
+             return;
+         }
+--- a/Source/D2Game/Ai/AiThink_005EFB80.cpp
++++ b/Source/D2Game/Ai/AiThink_005EFB80.cpp
+@@ -8,6 +8,7 @@
+ #include "D2PlayerModes.h"
+ #include "D2StatIds.h"
+ #include "D2Game.h"
++#include "../IblisOffline.h"   // Iblis Engine (0675)
+ #include "D2Structs.h"
+ #include "D2LevelTxt.h"
+ #include "D2ItemsWorld.h"
+@@ -998,8 +999,17 @@
+ }
+ 
+ // 0x005F81C0
++void __fastcall AITHINK_Fn050_Mephisto(D2GameStrc* game,D2UnitStrc* unit,D2AiTickParamStrc* tick);
++void __fastcall AITHINK_SpawnUberMephistoMinion(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner);
++int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber);   // AiThink4.cpp (0675)
++
+ void __fastcall AITHINK_Fn146_UberMephisto(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
++    if (!IBLIS_OfflineContent(pGame))
++        return;
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 0))
++        AITHINK_SpawnUberMephistoMinion(pGame, pUnit, 0);
++    AITHINK_Fn050_Mephisto(pGame, pUnit, pAiTickParam);
+ }
+ 
+ // 0x005F9950
+@@ -3191,7 +3201,8 @@
+ 
+     if (!pAiControl->dwAiParam[0])
+     {
+-        ACT2Q5_OnSummonerActivated(pGame, pUnit);
++        if (pUnit->dwClassId == MONSTER_SUMMONER)   // Iblis Engine (0675): not for a mod's boss that thinks as he does
++            ACT2Q5_OnSummonerActivated(pGame, pUnit);
+         pAiControl->dwAiParam[0] = 1;
+     }
+ 
+--- a/Source/D2Game/GAME/Clients.cpp
++++ b/Source/D2Game/GAME/Clients.cpp
+@@ -3171,6 +3171,7 @@
+ // a client in 1.14d's event message (0x5A) with a type 1.14d's client passes over (96), so the automap can show the
+ // act's areas terrorized (D2Client/UI/text.cpp). Sent to a joining client too, only with the Terror Zones on.
+ extern "C" int IBLIS_TerrorZonesEnabled();
++extern "C" void IBLIS_TerrorGame(int nDifficulty, int bKilledBaal);   // engine/platform/Mods.cpp (0675)
+ void __fastcall D2GAME_PACKETS_SendPacket0x5A(D2ClientStrc* pClient, D2GSPacketSrv5A* pPacket); // 0x0053C850
+ 
+ void __fastcall IBLIS_SendTerrorActs(D2GameStrc* pGame, D2ClientStrc* pOnly)
+@@ -3323,6 +3324,7 @@
+         ACT5Q3_ApplyResistanceReward(ptGame, pPlayer);
+     }
+     IBLIS_ColossalReset(ptGame);   // Iblis Engine: a player joining restarts a mod's Colossal Ancients fight (D2R)
++    IBLIS_TerrorGame(ptGame->nDifficulty, IBLIS_QuestStateSide(ptGame, pPlayer, 40, 0));   // Iblis Engine (0675): 40 is Baal's quest
+     if (IBLIS_TerrorZonesEnabled())
+         IBLIS_SendTerrorActs(ptGame, ptClient);   // Iblis Engine: the acts its Worldstone Shards terrorized
+     return 0;
+--- a/Source/D2Game/GAME/Game.cpp
++++ b/Source/D2Game/GAME/Game.cpp
+@@ -149,6 +149,7 @@
+ #include "D2ClientApi.h"
+ 
+ extern "C" void IBLIS_MapResetGame();
++extern "C" void IBLIS_TerrorGame(int nDifficulty, int bKilledBaal);   // engine/platform/Mods.cpp (0675)
+ extern "C" void IBLIS_StashResetGame(D2GameStrc* pGame);   // Iblis Engine: PLAYER/PlrSave.cpp (0113)
+ extern "C" const char gszEmptyAssertText; // 0x006CC837
+ 
+@@ -4348,6 +4349,7 @@
+     memset(pGame->unused0x1DCC, 0, sizeof(pGame->unused0x1DCC));   // Iblis Engine: Diablo's clone (UNIT/SUNITNPC.CPP)
+     pGame->pad0x6F = 0;   // Iblis Engine: the acts Worldstone Shards terrorized (SKILLS/SkillItem.cpp)
+     IBLIS_MapResetGame();   // Iblis Engine: maps (MONSTER/MonsterUnique.cpp, 0654)
++    IBLIS_TerrorGame(-1, 0);   // Iblis Engine (0675)
+     IBLIS_MonsterCounterResetGame(pGame);   // Iblis Engine (0658)
+     IBLIS_StashResetGame(pGame);   // Iblis Engine: D2R's shared stash (PLAYER/PlrSave.cpp, 0113)
+ 
+@@ -4441,6 +4443,8 @@
+ 
+     pGame->wItemFormat = pGame->bExpansion != 0 ? 101 : 2;
+     pGame->dwGameType = (nFlags & 0x200000) != 0;
++    IBLIS_MapResetGame();   // Iblis Engine (0675): a character's own game begins here, not in SrvCreateNewEmptyGame
++    IBLIS_TerrorGame(-1, 0);
+ 
+     GAME_InitGameSeed(pGame);
+     EVENT_AllocEventQueue(pGame);
+--- a/Source/D2Game/MONSTER/MonsterSpawn.cpp
++++ b/Source/D2Game/MONSTER/MonsterSpawn.cpp
+@@ -437,7 +437,9 @@
+ 	const int nClassId = !pUnit ? -1 : pUnit->dwClassId;
+ 	D2GameStrc* pGame = SUNIT_GetGameFromUnit(pUnit);
+ 	const int nLevel = STATLIST_UnitGetStatValue(pUnit, STAT_LEVEL, 0);
+-	const D2MonsterEquipmentStrc* pItemInfo = &gtAncientEquipment[nClassId - 540];
++	// Iblis Engine (0675): a mod's own Ancient carries what the one its TransLvl says does
++	const int nAncient = nClassId > 542 ? sgptDataTables->pMonStatsTxt[nClassId].nTransLvl : nClassId - 540;
++	const D2MonsterEquipmentStrc* pItemInfo = &gtAncientEquipment[nAncient >= 0 && nAncient < 3 ? nAncient : 0];
+ 
+ 	int nItemId;
+ 	int nCount = 4;
+--- a/Source/D2Game/MONSTER/MonsterUnique.cpp
++++ b/Source/D2Game/MONSTER/MonsterUnique.cpp
+@@ -3147,7 +3147,7 @@
+         nBonus = nPercentage * nHitpoints / 100;
+     }
+ 
+-    nHitpoints += nBonus;
++    nHitpoints = nHitpoints > 0 && nBonus > 0x7FFFFFFF - nHitpoints ? 0x7FFFFFFF : nHitpoints + nBonus;   // Iblis Engine (0675): a mod's boss past 32 bits
+     STATLIST_SetUnitStat(pUnit, STAT_MAXHP, nHitpoints, 0);
+     STATLIST_SetUnitStat(pUnit, STAT_HITPOINTS, nHitpoints, 0);
+ }
+@@ -3685,6 +3685,8 @@
+     return 0;
+ }
+ 
++static int gbIblisPlainBoss;   // Iblis Engine (0675): a map's bosses are being made whose "bossMods" is false: none but their own unique mods
++
+ // 0x005A49B0
+ D2UnitStrc* __fastcall D2GAME_SpawnSuperUnique(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, int nX, int nY, int nSuperUnique)
+ {
+@@ -3784,7 +3786,7 @@
+     }
+ 
+     MONSTERUNIQUE_IblisZoneUModBoosts(pGame, pMonster);   // Iblis Engine (0150): D2R's superunique boosts
+-    for (int i = 0; i < pGame->nDifficulty; ++i)
++    for (int i = 0; i < pGame->nDifficulty && !gbIblisPlainBoss; ++i)
+     {
+         const int nUMod = MONSTERUNIQUE_RollNonChampionUMod(pGame, pMonster, bUModUsageTable);
+         if (!nUMod)
+@@ -4329,7 +4331,10 @@
+ extern "C" int IBLIS_ModMapOfItem(unsigned int nCode);
+ extern "C" int IBLIS_ModMapLevel(int nMap, int nRun);
+ extern "C" const char* IBLIS_ModMapBoss(int nMap);
++extern "C" const char* IBLIS_ModMapBossAt(int nMap, int nBoss);
++extern "C" int IBLIS_ModMapPlainBosses();
+ extern "C" const char* IBLIS_ModMapTreasure(int nKind, int* pnChance);
++extern "C" const char* IBLIS_ModMapZoneTreasure(int nKind, int* pnChance);
+ extern "C" unsigned int IBLIS_ModMapAtlas(unsigned int nPlayerId, int nAdd);
+ extern "C" int IBLIS_ModMapAtlasBonus(unsigned int nPlayerId);
+ extern "C" const char* IBLIS_ModMapEndless(int nMap, int* pnPerDepth);
+@@ -4518,6 +4523,7 @@
+     pRun->pBossRoom = 0;
+     int nX = 0, nY = 0;
+     D2DrlgRoomStrc* pNext = pRoom->pDrlgRoom->ptDrlgLevel->ptRoomFirst;
++    gbIblisPlainBoss = IBLIS_ModMapPlainBosses();
+     for (D2ActiveRoomStrc* pTry = pRoom; pTry && !pRun->bBossMade; )
+     {
+         nX = pTry->tCoords.nSubtileX + pTry->tCoords.nSubtileWidth / 2;
+@@ -4529,11 +4535,19 @@
+             if (pRun->bBossMade && pRun->nDepth)
+                 MONSTERUNIQUE_IblisMapDeepBoss(pGame, pBoss, pRun);
+         }
++        // 0675: those that come with it
++        for (int i = 1; const char* szNext = pRun->bBossMade ? IBLIS_ModMapBossAt(pRun->nMap, i) : 0; ++i)
++        {
++            const int nNext = FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, szNext, 0);
++            if (nNext < 0 || !D2GAME_SpawnSuperUnique(pGame, pTry, nX, nY, nNext))
++                IBLIS_ModLogLine("a boss that comes with a map's had no room or isn't in superuniques.txt");
++        }
+         while (pNext && (!pNext->pRoom || pNext == pRun->pArrivalRoom))
+             pNext = pNext->pDrlgRoomNext;
+         pTry = pNext ? pNext->pRoom : 0;
+         pNext = pNext ? pNext->pDrlgRoomNext : 0;
+     }
++    gbIblisPlainBoss = 0;
+     char szLine[160];
+     wsprintfA(szLine, "map %d, level %d: the boss (superunique %d) %s at %d,%d", pRun->nMap, pRun->nLevel, nBoss,
+         pRun->bBossMade ? "came" : "had no room", nX, nY);
+@@ -4680,6 +4694,16 @@
+         if (nTreasure > 0)
+             ITEMS_DropTreasureClassById(pGame, pMonster, pKiller, nTreasure, 0, nItemLevel, 1, 0, 0, 0);
+     }
++    // 0675: what a terrorized zone's monsters drop besides
++    const char* szZone = IBLIS_ModMapZoneTreasure(nKind, &nChance);
++    D2ActiveRoomStrc* pRoom = szZone ? UNITS_GetRoom(pMonster) : 0;
++    if (pRoom && IBLIS_TerrorLevelForGame(DUNGEON_GetLevelIdFromRoom(pRoom), pGame->pad0x6F)
++        && (int)((unsigned int)SEED_RollRandomNumber(&pMonster->pSeed) % 10000) < nChance)
++    {
++        const int nTreasure = FOG_GetLinkIndex(sgptDataTables->pTreasureClassExLinker, szZone, 0);
++        if (nTreasure > 0)
++            ITEMS_DropTreasureClassById(pGame, pMonster, pKiller, nTreasure, 0, nItemLevel, 1, 0, 0, 0);
++    }
+ 
+     const char* szBoss = pRun && nSuperUnique != -1 ? IBLIS_ModMapBoss(pRun->nMap) : 0;
+     if (!szBoss || FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, szBoss, 0) != nSuperUnique)
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp
+@@ -3679,6 +3679,8 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_ModBulkPoints();   // engine/platform/Mods.cpp
++
+ // 0x0054BD90
+ int __fastcall D2GAME_PACKETCALLBACK_Rcv0x3B_AddSkillPoint(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pPacket, int nSize)
+ {
+@@ -3686,7 +3688,18 @@
+     {
+         return 3;
+     }
+-    const int nSkillId = ((D2GSPacketClt3B*)pPacket)->nSkill;
++    int nSkillId = ((D2GSPacketClt3B*)pPacket)->nSkill;
++    // Iblis Engine (0675): with a mod's "bulkPoints" the upper five bits are how many points more; each is checked as one is
++    const int nMore = IBLIS_ModBulkPoints() ? (nSkillId >> 11) & 31 : 0;
++    if (nMore)
++    {
++        nSkillId &= 0x7FF;
++        D2GSPacketClt3B tOne = *(D2GSPacketClt3B*)pPacket;
++        tOne.nSkill = nSkillId;
++        for (int i = 0; i < nMore; ++i)
++            if (const int nFailed = D2GAME_PACKETCALLBACK_Rcv0x3B_AddSkillPoint(pGame, pUnit, &tOne, nSize))
++                return nFailed;
++    }
+     const int nResult = PLRMSG_CheckSkillAllocation(pUnit, nSkillId);
+     if (nResult)
+     {
+--- a/Source/D2Game/PLAYER/PlrSave.cpp
++++ b/Source/D2Game/PLAYER/PlrSave.cpp
+@@ -3096,7 +3096,7 @@
+ // the personal page: a save made on a shared page writes the personal items kept aside instead of the grid's.
+ unsigned char __stdcall ITEMS_GetInvPage(D2UnitStrc* pItem); // 0x00628250
+ extern "C" int IBLIS_ModSharedStashPages();   // engine/platform/Mods.cpp
+-extern "C" int IBLIS_ModMapCount();
++extern "C" int IBLIS_ModMapStashTab();   // 0675
+ extern "C" int IBLIS_ModMapOfItem(unsigned int nCode);
+ 
+ #ifndef INVPAGE_STASH
+@@ -3143,7 +3143,7 @@
+     if (!IBLIS_StashLocal(pGame))
+         return 0;
+     int nPages = IBLIS_ModSharedStashPages();
+-    if (nPages && IBLIS_ModMapCount())
++    if (nPages && IBLIS_ModMapStashTab())
+         ++nPages;
+     return nPages > IBLIS_STASH_MAX_PAGES ? IBLIS_STASH_MAX_PAGES : nPages;
+ }
+@@ -3509,7 +3509,7 @@
+         return 0;
+     IblisSharedStash* pShared = IBLIS_StashShared(pEntry->bHardcore, IBLIS_StashPages(pGame));
+     *ppPool = &pShared->aGold[0];
+-    *pLimit = (unsigned int)(pShared->nPages - (IBLIS_ModMapCount() ? 1 : 0)) * IBLIS_STASH_GOLD_PER_PAGE;
++    *pLimit = (unsigned int)(pShared->nPages - (IBLIS_ModMapStashTab() ? 1 : 0)) * IBLIS_STASH_GOLD_PER_PAGE;
+     return 1;
+ }
+ 
+@@ -3538,7 +3538,7 @@
+         return 0;
+     // 0210: an advanced tab's grid takes nothing (its items go in its slots)
+     const int bAdvanced = IBLIS_StashSharedTab(pGame, pPlayer) > IBLIS_StashPages(pGame);
+-    if (nWhat == 0 && IBLIS_ModMapCount() && IBLIS_StashSharedTab(pGame, pPlayer) == IBLIS_StashPages(pGame))
++    if (nWhat == 0 && IBLIS_ModMapStashTab() && IBLIS_StashSharedTab(pGame, pPlayer) == IBLIS_StashPages(pGame))
+     {
+         D2ItemsTxt* pItemsTxtRecord = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
+         if (pItemsTxtRecord && IBLIS_ModMapOfItem(pItemsTxtRecord->dwCode) >= 0)
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp
+@@ -1247,11 +1247,32 @@
+         ITEMMODS_AddCraftPropertyList(pItem, &tDepth, pGame->bExpansion);
+ }
+ 
++// 0675: a "corrupt" recipe with op 0 and a value is one of several for the same items, picked by that value as its weight
++static int PLRTRADE_IblisWeighed(const D2CubeMainTxt* pRow)
++{
++    return pRow->pOutputItem[0].nType == 5 && !pRow->nOp && pRow->nValue > 0;
++}
++
+ // Iblis Engine (0654): a "corrupt" output's roll in a hundred: the row's mods in turn, each with its chance; then the
+ // output's lvl, the chance the item turns into a rare one of its base; past them it is only marked. pOut is the output
+ // that gives, "corrupted" (properties.txt) its first mod.
+-static void PLRTRADE_IblisCorrupt(D2GameStrc* pGame, const D2CubeOutputItem* pRow, int nItemLevel, D2CubeOutputItem* pOut)
++static void PLRTRADE_IblisCorrupt(D2GameStrc* pGame, const D2CubeOutputItem* pRow, int nItemLevel, D2UnitStrc* pWeighed, D2CubeOutputItem* pOut)
+ {
++    if (pWeighed)   // 0675: a weighed row gives all it says
++    {
++        *pOut = *pRow;
++        pOut->nType = pRow->nLvl ? 255 : 254;
++        pOut->nLvl = 0;
++        if (pRow->nLvl)
++        {
++            if (!pOut->nQuality)
++                pOut->nQuality = ITEMQUAL_RARE;
++            pOut->nLvl = (unsigned char)nItemLevel;
++            if (ITEMS_IsEthereal(pWeighed))
++                pOut->wItemFlags |= 4;
++        }
++        return;
++    }
+     int nRoll = ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, 100);
+     int nPick = 1;
+     while (nPick < 5 && (pRow->pParam[nPick].nMod < 0 || nRoll >= pRow->pParam[nPick].nModChance))
+@@ -1290,7 +1311,7 @@
+  {
+   D2CubeOutputItem* out=&recipe->pOutputItem[index];
+   D2CubeOutputItem tCorrupt;
+-  if(out->nType==5) {PLRTRADE_IblisCorrupt(game,out,inputs[index].nItemLevel,&tCorrupt);out=&tCorrupt;}   // Iblis Engine (0654)
++  if(out->nType==5) {PLRTRADE_IblisCorrupt(game,out,inputs[index].nItemLevel,PLRTRADE_IblisWeighed(recipe)?inputs[index].pItem:0,&tCorrupt);out=&tCorrupt;}   // Iblis Engine (0654)
+   outputs[index]=0;
+   if((out->wItemFlags&0x10)||(out->wItemFlags&0x20)) remove[index]=1;
+   int level=0;
+@@ -1468,6 +1489,7 @@
+ // they can do with the cube's items while they are
+ #include "../../../../../engine/include/IblisModApi.h"
+ #include "D2PropertiesTxt.h"
++#include "D2TxtTables.h"   // Iblis Engine (0675)
+ #include "D2GameRecords.h"
+ #include "D2Drlg.h"
+ extern "C" char* __cdecl strchr(const char* sz, int c);
+@@ -1742,6 +1764,48 @@
+     return bDone;
+ }
+ 
++// Iblis Engine (0675): whether a weighed "corrupt" recipe is for this item. Its param adds up what the inputs can't say: 1 a
++// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't (a runeword isn't); one that gives sockets
++// (properties.txt "sock") needs an item that has none and can.
++extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem);
++static int PLRTRADE_IblisCorruptFits(const D2CubeMainTxt* pRow, D2UnitStrc* pItem)
++{
++    const D2ItemsTxt* pTxt = pItem ? DATATBLS_GetItemsTxtRecord(pItem->dwClassId) : 0;
++    const D2ItemTypesTxt* pType = pTxt ? &sgptDataTables->pItemTypesTxt[ITEMS_GetItemType(pItem)] : 0;
++    if (!pType || pTxt->nQuest || (!pType->nRare && ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR))   // a quest item, a throwing potion
++        return 0;
++    const int bTwo = pTxt->n2Handed;
++    const int bWhite = ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR && !ITEMS_CheckItemFlag(pItem, 0x4000000, __LINE__, __FILE__);
++    if (((pRow->nParam & 1) && bTwo) || ((pRow->nParam & 2) && !bTwo) || ((pRow->nParam & 4) && !bWhite) || ((pRow->nParam & 8) && bWhite))
++        return 0;
++    const int nSock = FOG_GetLinkIndex(sgptDataTables->pPropertiesLinker, "sock", 0);
++    for (int i = 0; i < 5; ++i)
++        if (nSock >= 0 && pRow->pOutputItem[0].pParam[i].nMod == nSock)
++            return !ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__) && IBLIS_ItemBaseHoldsSockets(pItem) && ITEMS_GetMaxSockets(pItem) > 0;
++    return 1;
++}
++
++// One of the weighed "corrupt" recipes for what is in the cube, 0 for none or an item corrupted before.
++static D2CubeMainTxt* PLRTRADE_IblisPickCorrupt(D2GameStrc* pGame, D2UnitStrc* pUnit, int nItemsInCube)
++{
++    D2CubeMainTxt* pPick = 0;
++    int nTotal = 0;
++    for (int i = 0; i < DATATBLS_GetCubemainTxtRecordCount(); ++i)
++    {
++        D2CubeMainTxt* pRow = DATATBLS_GetCubemainTxtRecord(i);
++        D2CubeItemStrc aItems[3] = {};
++        if (!pRow || !pRow->nEnabled || !PLRTRADE_IblisWeighed(pRow) || pRow->nNumInputs != nItemsInCube || pRow->nMinDiff > pGame->nDifficulty
++            || !PLRTRADE_CheckCubeInputs(pGame, aItems, pRow, pUnit->pInventory) || !PLRTRADE_IblisCorruptFits(pRow, aItems[0].pItem))
++            continue;
++        if (PLRTRADE_IblisCorrupted(aItems[0].pItem))
++            return 0;
++        nTotal += pRow->nValue;
++        if (ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, nTotal) < pRow->nValue)
++            pPick = pRow;
++    }
++    return pPick;
++}
++
+ // 0x005665F0
+ static void __stdcall PLRTRADE_HandleCubeInteraction(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+@@ -1758,8 +1822,11 @@
+         return;
+     }
+ 
+-    // Iblis Engine (0654): a corrupted item is never changed again
+-    for (D2UnitStrc* pNode = INVENTORY_GetFirstItem(pUnit->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
++    // Iblis Engine (0654): a corrupted item is never changed again, but by a mod whose corruptions are weighed (0675)
++    int bWeighed = 0;
++    for (int nId = 0; !bWeighed && nId < nCubeMainTxtRecordCount; ++nId)
++        bWeighed = PLRTRADE_IblisWeighed(DATATBLS_GetCubemainTxtRecord(nId));
++    for (D2UnitStrc* pNode = bWeighed ? 0 : INVENTORY_GetFirstItem(pUnit->pInventory); pNode; pNode = INVENTORY_GetNextItem(pNode))
+     {
+         D2UnitStrc* pItem = INVENTORY_UnitIsItem(pNode);
+         if (pItem && ITEMS_GetInventoryPage(pItem) == INVPAGE_CUBE && PLRTRADE_IblisCorrupted(pItem))
+@@ -2083,6 +2150,16 @@
+                 D2CubeItemStrc cubeItems[3] = {};
+                 if (PLRTRADE_CheckCubeInputs(pGame, cubeItems, pCubeMainTxtRecord, pUnit->pInventory))
+                 {
++                    if (PLRTRADE_IblisWeighed(pCubeMainTxtRecord))   // Iblis Engine (0675)
++                    {
++                        pCubeMainTxtRecord = PLRTRADE_IblisPickCorrupt(pGame, pUnit, nItemsInCube);
++                        memset(cubeItems, 0, sizeof(cubeItems));
++                        if (!pCubeMainTxtRecord || !PLRTRADE_CheckCubeInputs(pGame, cubeItems, pCubeMainTxtRecord, pUnit->pInventory))
++                        {
++                            SUNIT_AttachSound(pUnit, 0x13, pUnit);
++                            return;
++                        }
++                    }
+                     PLRTRADE_CreateCubeOutputs(pGame, pUnit, pCubeMainTxtRecord, cubeItems, 1);
+                     return;
+                 }
+--- a/Source/D2Game/Quests/a1q4.cpp
++++ b/Source/D2Game/Quests/a1q4.cpp
+@@ -1882,12 +1882,15 @@
+     QFLAG_CUSTOM7 = 11,
+ };
+ 
++extern "C" int IBLIS_ModCowPortalAfterKing();   // engine/platform/Mods.cpp (0675)
++
+ // 0x00594140
+ int __fastcall ACT1Q4_CreateCowPortal(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+     D2ActiveRoomStrc* pRoom;
+     if (QUESTS_GetGlobalState(pGame, QUESTSTATEFLAG_A1Q4, QFLAG_CUSTOM7)
+-        || QUESTRECORD_GetQuestState(QUESTS_GetPlayerQuestFlags_Inline(pGame, pUnit), QUESTSTATEFLAG_A1Q4, QFLAG_CUSTOM6))
++        || (QUESTRECORD_GetQuestState(QUESTS_GetPlayerQuestFlags_Inline(pGame, pUnit), QUESTSTATEFLAG_A1Q4, QFLAG_CUSTOM6)
++            && !IBLIS_ModCowPortalAfterKing()))   // Iblis Engine (0675): he killed the Cow King
+     {
+         goto fail;
+     }
+--- a/Source/D2Game/Unknown_0054DAC0.cpp
++++ b/Source/D2Game/Unknown_0054DAC0.cpp
+@@ -745,6 +745,8 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_TerrorDensityForGame(int nLevel, int nDifficulty, int nActMask);   // engine/platform/Mods.cpp (0675)
++
+ static inline D2MonStatsTxt* GetMonStatsRecord(D2DataTablesStrc* pDataTables, int nClassId)
+ {
+     D2MonStatsTxt* pRecord = 0;
+@@ -1237,6 +1239,10 @@
+ 
+     D2MonsterRegionStrc* pMonsterRegion = MONSTERREGION_GetMonsterRegionFromLevelId(pGame->pMonReg, DUNGEON_GetLevelIdFromPopulatedRoom(pRoom));
+     pMonsterRegion->nMonsterCount = pMonsterRegion->nMonsterCount > 10000 ? 10000 : pMonsterRegion->nMonsterCount;
++    // Iblis Engine (0675): a mod's terrorized zone may be denser
++    int nDensity = pMonsterRegion->nMonsterCount;
++    if (pGame->bExpansion)
++        nDensity += nDensity * IBLIS_TerrorDensityForGame(DUNGEON_GetLevelIdFromPopulatedRoom(pRoom), pGame->nDifficulty, pGame->pad0x6F) / 100;
+ 
+     int bIncrease = 0;
+     while (pRoomCoordList)
+@@ -1252,7 +1258,7 @@
+ 
+                 for (int i = (tRect.right - tRect.left) / 3 * ((tRect.bottom - tRect.top) / 3); i > 0; )
+                 {
+-                    if ((int)(SEED_RollRandomNumber(&pGame->pGameSeed) % 100000) <= pMonsterRegion->nMonsterCount)
++                    if ((int)(SEED_RollRandomNumber(&pGame->pGameSeed) % 100000) <= nDensity)
+                     {
+                         D2MonStatsTxt* pMonStatsTxtRecord;
+                         const int nMonsterId = MONSTERCHOOSE_GetPresetMonsterId(pGame, pMonsterRegion, pRoom, &pMonStatsTxtRecord, 20, 0);

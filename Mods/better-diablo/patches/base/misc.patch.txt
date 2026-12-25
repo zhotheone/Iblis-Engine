@@ -1,3 +1,24 @@
-code	maxstack
-tbk	100
-ibk	100
+code	*copy	maxstack	autobelt	name	*name	namestr	invfile	flippyfile	dropsound	usesound	cost	spelldesc	spelldescstr	pSpell
+tbk		100												
+ibk		100												
+key		50												
+yps			1											
+wms			1											
+vps			1											
+wss	tes			Worldstone Shard	Worldstone Shard	wss	invmss	flpmss	item_gem	item_gem	5000	1	Usewss	
+tws	tes			Tainted Worldstone Shard	Tainted Worldstone Shard	tws	invmss	flpmss	item_gem	item_gem	20000	1	Usetws	
+sg1	tes			Madawc's Sigil	Madawc's Sigil	sg1	invquil	flpquil	item_rare	item_rare	10000	1	Usesg1	
+sg2	tes			Talic's Sigil	Talic's Sigil	sg2	invfang	flpfang	item_rare	item_rare	10000	1	Usesg2	
+sg3	tes			Korlic's Sigil	Korlic's Sigil	sg3	invtail	flptail	item_rare	item_rare	10000	1	Usesg3	
+pvs	tes			Prime Evil Soul	Prime Evil Soul	pvs	invceh	flpgsy	item_rare	item_rare	10000	1	Usepvs	
+bss	tes			Black Soulstone	Black Soulstone	bss	invmss	flpmss	item_gem	item_gem	10000	1	Usebss	
+pde	tes			Pure Demonic Essence	Pure Demonic Essence	pde	invbet	flpgsr	item_rare	item_rare	10000	1	Usepde	
+tjb	tes			Trang-Oul's Jawbone	Trang-Oul's Jawbone	tjb	invjaw	flpjaw	item_monsterbone	item_monsterbone	10000	1	Usetjb	
+spv	tes			Splinter of the Void	Splinter of the Void	spv	invhorn	flphorn	item_monsterbone	item_monsterbone	10000	1	Usespv	
+dmi	tes			Demonic Insignia	Demonic Insignia	dmi	invflag	flpflag	item_rare	item_rare	10000	1	Usedmi	
+tot	tes			Talisman of Transgression	Talisman of Transgression	tot	invfed	flpgsg	item_rare	item_rare	10000	1	Usetot	
+fom	tes			Flesh of Malic	Flesh of Malic	fom	invhrt	flphrt	item_monsterguts	item_monsterguts	10000	1	Usefom	
+rla	toa			Relic of the Ancients	Relic of the Ancients	rla	invflag	flpflag			50000	1	Userla	16
+vot	toa			Vision of Terror	Vision of Terror	vot	inveye	flpeye			50000	1	Usevot	16
+vst	toa			Voidstone	Voidstone	vst	invmss	flpmss			50000	1	Usevst	16
+soh	toa			Shadow of Hatred	Shadow of Hatred	soh	invbrnz	flpbrnz			50000	1	Usesoh	16

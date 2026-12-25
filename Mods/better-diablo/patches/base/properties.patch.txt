@@ -1,0 +1,3 @@
+code	*done	func1	stat1	func2	stat2	func3	stat3	func4	stat4
+corrupted	1	1	item_corrupted						
+extra-elem	1	1	passive_fire_mastery	3	passive_ltng_mastery	3	passive_cold_mastery	3	passive_pois_mastery

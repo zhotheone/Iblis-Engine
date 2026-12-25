@@ -90,7 +90,8 @@ ItemDisplay[GEM=5]: %NAME%%DOT-9B%%NOTIFY-DEAD%{%GRAY%Cube: 3 perfect gems + a m
 ItemDisplay[GEM>0]: %NAME%
 
 // ---- Keys, organs, essences ----
-ItemDisplay[pk1 OR pk2 OR pk3 OR mbr OR bey OR dhn OR std]: %ORANGE%%NAME%%MAP-60%%SOUNDID-14%
+ItemDisplay[pk1 OR pk2 OR pk3 OR mbr OR bey OR dhn OR std OR wss OR tws]: %ORANGE%%NAME%%MAP-60%%SOUNDID-14%
+ItemDisplay[sg1 OR sg2 OR sg3 OR rla OR pvs OR bss OR pde OR vot OR tjb OR spv OR vst OR dmi OR tot OR fom OR soh]: %ORANGE%%NAME%%MAP-60%%SOUNDID-14%
 ItemDisplay[tes OR ceh OR bet OR fed OR toa]: %ORANGE%%NAME%%DOT-60%%SOUNDID-14%
 
 // ---- Uniques and sets ----
