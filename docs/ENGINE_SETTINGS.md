@@ -142,4 +142,5 @@ Flags for `IblisEngine.ini`, all off unless listed (docs/DIFFERENCES.md):
 -hudinfo         # life and mana, experience % and gain per second, and the belt's filled rows on the control panel
 -players 8        # every single-player or hosted game starts with /players 8 (1 to 8)
 -showitemstoggle  # Alt toggles the item labels; Ctrl+Alt shows them only while held
+-remembertoggles  # the automap and the item labels toggle start each game as you last left them
 ```

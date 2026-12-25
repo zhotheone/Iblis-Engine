@@ -1,0 +1,107 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -2605,6 +2605,8 @@
+ {
+ }
+ 
++extern "C" void IBLIS_SaveToggle(int nUIVar);   // ui.cpp (0677)
++
+ // 0x0044C6B0
+ void __cdecl GAME_CloseAllPanels()
+ {
+@@ -2612,6 +2614,7 @@
+     {
+         AUTOMAP_ResetBaseOffset(0);
+         UI_CloseUIVars(1, 0);
++        IBLIS_SaveToggle(0xA);
+     }
+ }
+ 
+--- a/Source/D2Client/UI/CmdTbl.cpp
++++ b/Source/D2Client/UI/CmdTbl.cpp
+@@ -1416,10 +1416,13 @@
+     }
+ }
+ 
++extern "C" void IBLIS_SaveToggle(int nUIVar);   // ui.cpp (0677)
++
+ // 0x00468A30
+ void __cdecl CMDTBL_SetUIVar10()
+ {
+     UI_SetUIVar(0xA, 2, 0);
++    IBLIS_SaveToggle(0xA);
+     if (!GAME_GetUIVarState(0xA))
+         AUTOMAP_ResetBaseOffset(0);
+ }
+@@ -1720,6 +1723,8 @@
+         const int held = GetKeyState(VK_CONTROL) & 0x8000;
+         gbTemporaryItems = held && !GAME_GetUIVarState(0xD);
+         UI_SetUIVar(0xD, held ? 0 : 2, 0);
++        if (!held)
++            IBLIS_SaveToggle(0xD);   // (0677)
+         return;
+     }
+     UI_SetUIVar(0xD, 0, 0);
+--- a/Source/D2Client/UI/ui.cpp
++++ b/Source/D2Client/UI/ui.cpp
+@@ -2873,6 +2873,33 @@
+     sub_00468740();
+ }
+ 
++// Iblis Engine (0677): a mod's "rememberToggles" or -remembertoggles: the automap and the Show Items toggle start a game
++// as the player last left them. Kept in the registry, as the automap's other options are. Saved where the player turns
++// one on or off, not in UI_SetUIVar: death, Esc and leaving the game close them too.
++extern "C" int IBLIS_RememberToggles();   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ShowItemsToggle();
++static const struct { int nUIVar; const char* szName; } gaIblisToggles[2] = { { 0xA, "AutoMap Open" }, { 0xD, "Show Items On" } };
++
++extern "C" void IBLIS_SaveToggle(int nUIVar)
++{
++    if (IBLIS_RememberToggles())
++        SRegSaveValue("Diablo II", gaIblisToggles[nUIVar == 0xD].szName, 0, gaUIVarStates[nUIVar]);
++}
++
++static void UI_IblisRestoreToggles()
++{
++    if (!IBLIS_RememberToggles())
++        return;
++    for (int i = 0; i < 2; ++i)
++    {
++        D2_ULONG dwOn = 0;
++        if (gaIblisToggles[i].nUIVar == 0xD && !IBLIS_ShowItemsToggle())
++            continue;   // shown only while the key is held
++        if (SRegLoadValue("Diablo II", gaIblisToggles[i].szName, 0, &dwOn) && dwOn)
++            UI_SetUIVar(gaIblisToggles[i].nUIVar, 0, 0);
++    }
++}
++
+ // 0x00456970
+ void __cdecl UI_InitUI()
+ {
+@@ -3020,6 +3047,7 @@
+     CMDTBL_EnableHotkeyHandlers();
+     ESCMENU_LoadOptionMenus();
+     TEXT_InitTextSlider();
++    UI_IblisRestoreToggles();
+ }
+ 
+ // 0x00456D80
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1918,6 +1918,8 @@
+     return gdwGlobal_007BC974 != 0;
+ }
+ 
++extern "C" void IBLIS_SaveToggle(int nUIVar);   // ui.cpp (0677)
++
+ // 0x0047EC50
+ static void MINIPANEL_DoSlotAction(int nButton)
+ {
+@@ -1955,6 +1957,7 @@
+             UI_SetUIVar(0xA, 1, 0);
+         else
+             UI_SetUIVar(0xA, 2, 0);
++        IBLIS_SaveToggle(0xA);   // (0677)
+         break;
+     case 5:
+         if (GAME_GetUIVarState(0x1F))

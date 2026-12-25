@@ -1,7 +1,7 @@
 {
   "id": "better-diablo",
   "name": "BetterDiablo",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "engine": ">=0.1 <0.2",
   "kind": "gameplay",
   "author": "Iblis Engine",
@@ -51,6 +51,7 @@
   "affixRanges": true,
   "hudInfo": true,
   "lastDifficulty": true,
+  "rememberToggles": true,
   "itemFilter": "filters/BetterDiablo.filter",
   "mercenaryGear": true,
   "stashCompendium": {

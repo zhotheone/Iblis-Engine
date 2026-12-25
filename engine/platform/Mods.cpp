@@ -409,6 +409,7 @@ struct Mod
     bool bAffixRanges = false;          // "affixRanges": what an affix can roll, in item popups (IBLIS_ModAffixRanges, 0661)
     bool bStatistics = false;           // "statistics": playtime, runs and kills by character (IBLIS_ModStatistics, 0661)
     std::string sItemFilter;            // "itemFilter": the mod's item filter, a file of its own (IBLIS_ItemFilterHas, 0672)
+    bool bRememberToggles = false;      // "rememberToggles": the automap and Show Items start as they were left (IBLIS_RememberToggles, 0677)
     bool bLastDifficulty = false;       // "lastDifficulty": a character starts in the difficulty it last played (IBLIS_LastDifficulty, 0673)
     bool bHudInfo = false;              // "hudInfo": life, mana and experience text and belt squares on the control panel (0669)
     bool bMonsterCounter = false;       // "monsterCounter": top-right location monster counter default when mod is active
@@ -1553,6 +1554,7 @@ void ReadManifest(Mod& tMod)
         { "monsterCounter", &tMod.bMonsterCounter },
         { "hudInfo", &tMod.bHudInfo },
         { "lastDifficulty", &tMod.bLastDifficulty },
+        { "rememberToggles", &tMod.bRememberToggles },
         { "cowPortalAfterKing", &tMod.bCowPortalAfterKing },
         { "bulkPoints", &tMod.bBulkPoints },
     };
@@ -7252,6 +7254,18 @@ extern "C" int IBLIS_ForceEnglish()
 extern "C" int IBLIS_ShowItemsToggle()
 {
     return IBLIS_GameplayOptionValue(kOptShowItemsToggle);
+}
+
+// -remembertoggles, or a mod's "rememberToggles": the automap and the Show Items toggle start a game as the player last
+// left them (D2Client UI/ui.cpp IBLIS_SaveToggle, engine/patches/0677).
+extern "C" int IBLIS_RememberToggles()
+{
+    if (HasFlag("remembertoggles"))
+        return 1;
+    for (const auto& pMod : State().aMods)
+        if (pMod->bRememberToggles)
+            return 1;
+    return 0;
 }
 
 extern "C" int IBLIS_MonsterCounterEnabled()

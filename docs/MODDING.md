@@ -150,6 +150,8 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   bar and the belt's filled rows above its slots (docs/DIFFERENCES.md).
 - `lastDifficulty` (true or false) starts a character in the difficulty its save was last played in, without asking; with
   Shift held on the character screen the game asks, as 1.14d does (0673). On touch it always asks.
+- `rememberToggles` (true or false) starts each game with the automap and the Show Items toggle as the player last left them
+  (0677). The launch flag `-remembertoggles` does the same with any profile or none.
 - `cowPortalAfterKing` (true or false) opens the cow portal for a character that has killed the Cow King, once a game as
   ever (0675; `Mods/better-diablo` has it, and the next two). 1.14d's cube recipe also refuses his leg in that difficulty:
   clear its `op` (28).
