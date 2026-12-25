@@ -1,0 +1,163 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 18:39:36.733163285 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 18:39:36.927429845 -0800
+@@ -1184,6 +1184,7 @@
+ }
+ 
+ // 0x004F2340
++#include "IblisBounce.h"
+ int __fastcall SKILLDESC_CltDoMissileRows(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pSkillsTxtRecord = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -1209,7 +1210,7 @@
+         return 0;
+     }
+ 
+-    const int nRows = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    const int nRows = SKILLS_EvaluateSkillFormula(pUnit, IBLIS_Bounces(nMissile) ? pSkillsTxtRecord->dwCalc[0] : pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);   // Iblis Engine (0471)
+     SKILLS_ScatterRequestsAroundTarget(pUnit, nMissile, nCount, nRows, nSkillId, nSkillLevel);
+     return 1;
+ }
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 18:39:36.712726633 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 18:39:36.926038889 -0800
+@@ -2659,7 +2659,8 @@
+         return 0;
+     }
+ 
+-    const int nAuraRange = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    // Iblis Engine (0471): for bouncing ones the skill's calc1, so that aurarangecalc is left for the blast's size
++    const int nAuraRange = SKILLS_EvaluateSkillFormula(pUnit, IBLIS_Bounces(nMissileId) ? pSkillsTxtRecord->dwCalc[0] : pSkillsTxtRecord->dwAuraRangeCalc, nSkillId, nSkillLevel);
+     return SKILLS_CreateMissilesAroundTarget(pGame, pUnit, pUnit, nMissileId, nSubMissiles, nAuraRange, nSkillId, nSkillLevel);
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 18:39:36.713233344 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 18:39:36.932254168 -0800
+@@ -5530,7 +5530,7 @@
+                 if (pTxt->wAuraStat[0] == nStat)
+                     nState = pTxt->wAuraTargetState;
+     }
+-    D2UnitStrc* pHunter = pAttacker->dwUnitType == UNIT_MONSTER ? SUNIT_GetOwner(pGame, pAttacker) : pAttacker;
++    D2UnitStrc* pHunter = pAttacker->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pAttacker) : pAttacker;
+     D2StatListStrc* pList = nState >= 0 ? STATLIST_GetStatListFromUnitAndState(pDefender, nState) : 0;
+     if (!pList || !pHunter || pHunter->dwUnitType != UNIT_PLAYER || (int)pList->dwOwnerId != (int)pHunter->dwUnitId)
+         return 0;
+@@ -5890,24 +5890,40 @@
+     }
+ }
+ 
++// the skill that marks (the first that gives `skill_markdamage`, 0464), -1 for none
++static int IBLIS_MarkSkill()
++{
++    if (IBLIS_MarkStat() < 0)
++        return -1;
++    for (int i = 0; i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++        if (D2SkillsTxt* pMark = SKILLS_GetSkillsTxtRecord(i))
++            if (pMark->wAuraStat[0] == IBLIS_MarkStat())
++                return i;
++    return -1;
++}
++
++// marks a unit by that skill at its owner's level in it, 1 at least
++static void IBLIS_MarkAsOwn(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget)
++{
++    const int nMark = IBLIS_MarkSkill();
++    if (nMark < 0)
++        return;
++    D2SkillStrc* pMarkSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nMark);
++    const int nLevel = pMarkSkill ? SKILLS_GetSkillLevel(pOwner, pMarkSkill, 1) : 0;
++    IBLIS_MarkUnit(pGame, pOwner, pTarget, nMark, nLevel > 0 ? nLevel : 1);
++}
++
+ static void IBLIS_PreyDone(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
+ {
+     D2UnitStrc* pPrey = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPreyGUID);
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(t.nSkill);
+     if (!pTxt || (pPrey && !SUNIT_IsDead(pPrey)) || IBLIS_MarkStat() < 0)
+         return;
+-    int nMark = -1;
+-    for (int i = 0; nMark < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
+-        if (D2SkillsTxt* pMark = SKILLS_GetSkillsTxtRecord(i))
+-            if (pMark->wAuraStat[0] == IBLIS_MarkStat())
+-                nMark = i;
+     const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, t.nSkill, t.nSkillLevel);
+-    D2UnitStrc* pNext = nMark >= 0 ? IBLIS_HuntNearest(pGame, pOwner, 0, t.nX, t.nY, nRange > 0 ? nRange : 13) : 0;
++    D2UnitStrc* pNext = IBLIS_MarkSkill() >= 0 ? IBLIS_HuntNearest(pGame, pOwner, 0, t.nX, t.nY, nRange > 0 ? nRange : 13) : 0;
+     if (!pNext)
+         return;
+-    D2SkillStrc* pMarkSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nMark);
+-    const int nLevel = pMarkSkill ? SKILLS_GetSkillLevel(pOwner, pMarkSkill, 1) : 0;
+-    IBLIS_MarkUnit(pGame, pOwner, pNext, nMark, nLevel > 0 ? nLevel : 1);
++    IBLIS_MarkAsOwn(pGame, pOwner, pNext);
+ }
+ 
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+@@ -5945,3 +5961,44 @@
+         }
+     }
+ }
++
++// Iblis Engine: a snare, skill server do 188 (engine/patches/0471; Iblis: Scions' Root Snare, whose trap casts it): the user's target, or
++// the enemy nearest him within aurarangecalc sub-tiles, is slowed by the skill's calc1 percent (hit 67's slow, 0470) and held, stunned where it
++// stands, for auralencalc frames; a boss is only slowed. The player whose trap it is marks it (0464).
++int __fastcall SKILLS_IblisSrvDo188_Snare(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    const int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++    if (!pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget) || !SUNIT_AreUnitsHostile(pGame, pUnit, pTarget))
++        pTarget = IBLIS_HuntNearest(pGame, pUnit, 0, CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nRange > 0 ? nRange : 4);
++    if (!pTarget)
++        return 0;
++    int nHold = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    nHold = nHold < 1 ? 1 : nHold > 250 ? 250 : nHold;
++    const int nSlowed = IBLIS_SlowFor(pGame, pUnit, pTarget, nSkillId, nSkillLevel, nHold);
++    if (nSlowed == 1 && !STATES_CheckState(pTarget, STATE_UNINTERRUPTABLE))
++    {
++        if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, STATE_STUNNED))
++            STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + nHold);
++        else if (D2StatListStrc* pNew = STATLIST_AllocStatList(pGame->pMemoryPool, 2, pGame->dwGameFrame + nHold, pUnit->dwUnitType, pUnit->dwUnitId))
++        {
++            STATLIST_SetState(pNew, STATE_STUNNED);
++            STATLIST_SetStatRemoveCallback(pNew, SKILLS_RemoveStateAndRefreshPassives);
++            D2COMMON_10475_PostStatToStatList(pTarget, pNew, 1);
++            STATES_ToggleState(pTarget, STATE_STUNNED, 1);
++        }
++        EVENT_SetEvent(pGame, pTarget, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + nHold, 0, 0);
++        D2ModeChangeStrc tMode;
++        MONSTERMODE_GetModeChangeInfo(pTarget, 1 /* neutral */, &tMode);
++        D2GAME_ModeChange(pGame, &tMode, 1);
++    }
++    D2UnitStrc* pOwner = pUnit->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pUnit) : pUnit;
++    if (pOwner && pOwner->dwUnitType == UNIT_PLAYER)
++        IBLIS_MarkAsOwn(pGame, pOwner, pTarget);
++    return 1;
++}
++static const int gbIblisSrvDo188 = (SKILLS_RegisterSrvDoFunction(188, &SKILLS_IblisSrvDo188_Snare), 1);
+diff -ruN a/Source/Include/IblisBounce.h b/Source/Include/IblisBounce.h
+--- a/Source/Include/IblisBounce.h	2026-12-24 18:39:36.756572719 -0800
++++ b/Source/Include/IblisBounce.h	2026-12-24 18:39:36.921520324 -0800
+@@ -23,13 +23,18 @@
+     *pY = nY + (nLong ? (2 * nDY * nFar + (nDY < 0 ? -nLong : nLong)) / (2 * nLong) : 0);
+ }
+ 
++static inline int IBLIS_Bounces(int nMissile)
++{
++    return nMissile >= 0 && nMissile < sgptDataTables->nMissilesTxtRecordCount && sgptDataTables->pMissilesTxt[nMissile].wSrvHitFunc == 66;
++}
++
+ // whether a missile bounces (its server hit is 66), and then the spot (*pX, *pY) aimed at drawn in, towards the thrower,
+ // so that its last bounce ends there
+ static inline int IBLIS_BounceAim(int nMissile, int nFromX, int nFromY, int* pX, int* pY)
+ {
+     const D2MissilesTxt* pTxt = sgptDataTables->pMissilesTxt;
+     const int nRows = sgptDataTables->nMissilesTxtRecordCount;
+-    if (nMissile < 0 || nMissile >= nRows || pTxt[nMissile].wSrvHitFunc != 66)
++    if (!IBLIS_Bounces(nMissile))
+         return 0;
+     const int nDX = *pX - nFromX, nDY = *pY - nFromY, nLong = IBLIS_BounceLong(nDX, nDY);
+     for (int nLand = nLong; nLand > 0; --nLand)

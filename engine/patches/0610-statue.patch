@@ -1,0 +1,120 @@
+diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
+--- a/Source/D2Client/UNIT/Player.cpp	2026-12-24 19:42:11.980280187 -0800
++++ b/Source/D2Client/UNIT/Player.cpp	2026-12-24 19:42:12.041355840 -0800
+@@ -2307,6 +2307,7 @@
+     int nDoneMode;
+ };
+ 
++extern "C" int IBLIS_IsStatue(D2UnitStrc* pUnit);   // Iblis Engine (0610): D2Game PLAYER/PlrModes.cpp
+ extern D2PlayerModeInfoStrc gaPlayerModeInfo[]; // 0x00711E00
+ struct D2DynamicPathStrc;
+ struct D2RoomStrc;
+@@ -2665,6 +2666,16 @@
+         }
+     }
+ 
++    // Iblis Engine (engine/patches/0610): a statue: he does nothing more, and has done with what he was doing as soon as he
++    // wakes; he is drawn standing (Unknown_004DC7B0.cpp)
++    if (IBLIS_IsStatue(pUnit) && gaPlayerModeInfo[pUnit->dwAnimMode].nSeqMode <= 1)
++    {
++        pUnit->nActionFrame = 0;
++        pUnit->nSeqCurrentFramePrecise = 0;
++        if (gaPlayerModeInfo[pUnit->dwAnimMode].nType == 2)
++            pUnit->dwFrameCountPrecise = 0x100;
++        return;
++    }
+     switch (gaPlayerModeInfo[pUnit->dwAnimMode].nSeqMode)
+     {
+     case 0:
+diff -ruN a/Source/D2Client/Unknown_004DC7B0.cpp b/Source/D2Client/Unknown_004DC7B0.cpp
+--- a/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-24 19:42:11.981056136 -0800
++++ b/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-24 19:42:12.043003480 -0800
+@@ -110,6 +110,20 @@
+     PATH_SetDirection(pOwner->pDynamicPath, nDirection);
+     *pOwner = tSaved;
+ }
++// Iblis Engine (engine/patches/0610): a player who is a statue is drawn standing, in the first picture of it, whatever he was doing
++extern "C" int IBLIS_IsStatue(D2UnitStrc* pUnit);   // D2Game PLAYER/PlrModes.cpp
++static int IBLIS_DrawStatue(D2UnitStrc* pUnit, int nColor, int nX, int nY)
++{
++    const D2UnitStrc tSaved = *pUnit;
++    pUnit->dwAnimMode = 1;
++    pUnit->pAnimSeq = 0;
++    UNITS_SetAnimData(pUnit, UNIT_PLAYER, pUnit->dwClassId, 1);
++    pUnit->dwFrameCountPrecise = pUnit->pAnimData ? pUnit->pAnimData->dwFrames << 8 : 0x100;
++    pUnit->nSeqCurrentFramePrecise = 0;
++    const int bDrawn = GFX_DrawUnit(pUnit, nColor, nX, nY, 0, 1);
++    *pUnit = tSaved;
++    return bDrawn;
++}
+ // Iblis Engine (engine/patches/0601): a player in a state of states.txt `Unseen` 1 is drawn see-through (GFX_DrawUnit's 1)
+ extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
+ extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
+@@ -228,7 +242,8 @@
+     {
+     case 0:
+         PLRSKILLS_SkillSeqDoForward(pUnit, nColor);
+-        if (GFX_DrawUnit(pUnit, nColor, nX, nTempY, IBLIS_UnseenDrawn(pUnit), 1) && pUnit)   // Iblis Engine (0601)
++        if ((IBLIS_IsStatue(pUnit) && !(pUnit->dwFlagEx & 8) ? IBLIS_DrawStatue(pUnit, nColor, nX, nTempY)   // Iblis Engine (0610); 8: in another shape
++             : GFX_DrawUnit(pUnit, nColor, nX, nTempY, IBLIS_UnseenDrawn(pUnit), 1)) && pUnit)   // Iblis Engine (0601)
+             pUnit->dwFlags |= 0x10000000;
+         PLRSKILLS_SkillSeqDoBackward(pUnit, nColor);
+         break;
+diff -ruN a/Source/D2Game/PLAYER/PlrModes.cpp b/Source/D2Game/PLAYER/PlrModes.cpp
+--- a/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-24 19:42:11.973554438 -0800
++++ b/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-24 19:42:12.038817162 -0800
+@@ -321,8 +321,30 @@
+ // IBLIS_HuntUpdate), 0 for a knockback's own 3; one of his own cuts his attack short, as a blow's does not
+ extern "C" int gnIblisSpringBack;
+ int gnIblisSpringBack;
++// Iblis Engine (engine/patches/0610): a player who is a statue: in a state of states.txt `Statue` 1. The server starts no mode of his but
++// standing and dying; the client holds his picture where it was (D2Client UNIT/Player.cpp)
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_IsStatue(D2UnitStrc* pUnit)
++{
++    static int nState = -2;
++    if (nState == -2)
++    {
++        nState = -1;
++        const int nColumn = IBLIS_ModTextColumnId("states", "statue");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nState < 0; ++i)
++        {
++            const char* szStatue = IBLIS_ModColumnText(nColumn, i);
++            if (szStatue && szStatue[0] == '1')
++                nState = i;
++        }
++    }
++    return nState >= 0 && pUnit && STATES_CheckState(pUnit, nState) ? 1 : 0;
++}
+ static int PLRMODE_CanStartMode(D2GameStrc* pGame, D2UnitStrc* pUnit, int nMode)
+ {
++    if (nMode != 0 && nMode != 1 && nMode != 17 && IBLIS_IsStatue(pUnit))
++        return 0;
+     if (nMode == 19 && gnIblisSpringBack > 0 && pUnit->dwAnimMode != 0 && pUnit->dwAnimMode != 17)
+         return 1;
+     if (pUnit->pInventory && INVENTORY_GetCursorItem(pUnit->pInventory) && nMode != 0 && nMode != 17)
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 19:42:11.976399338 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 19:42:12.042796783 -0800
+@@ -3122,6 +3122,20 @@
+     return nExpire > 0 && nLeft > 0 ? nLeft : 0;
+ }
+ 
++// Iblis Engine (engine/patches/0610): the state ends nFrames sooner than it would, at the soonest next frame. What is left of it
++extern "C" int IBLIS_SkillStateSooner(int nUnitType, unsigned int nUnitId, const char* szState, int nFrames)
++{
++    int nLeft = IBLIS_SkillStateLeft(nUnitType, nUnitId, szState);
++    if (nLeft <= 1 || nFrames <= 0)
++        return nLeft;
++    nLeft = nLeft > nFrames ? nLeft - nFrames : 1;
++    D2UnitStrc* pTarget = IBLIS_SkillUnit(nUnitType, nUnitId);
++    const int nEnd = (int)gpIblisSkillGame->dwGameFrame + nLeft;
++    STATLIST_SetListExpireFrame(STATLIST_GetStatListFromUnitAndState(pTarget, IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState)), nEnd);
++    EVENT_SetEvent(gpIblisSkillGame, pTarget, EVENTTYPE_REMOVESTATE, nEnd, 0, 0);
++    return nLeft;
++}
++
+ // SkillStates: a state with several stats ("strength=30;dexterity=22"), and when it ends a second state with the same
+ // stats negated for its own frames, the unit then losing nEndLifeCost life (never below 1) as that one ends
+ struct IblisAfterState

@@ -1,0 +1,148 @@
+diff -ruN a/Source/D2Client/ENGINE/GfxUtil.cpp b/Source/D2Client/ENGINE/GfxUtil.cpp
+--- a/Source/D2Client/ENGINE/GfxUtil.cpp	2026-12-24 23:22:15.063002396 -0800
++++ b/Source/D2Client/ENGINE/GfxUtil.cpp	2026-12-24 23:22:15.124360950 -0800
+@@ -2015,8 +2015,30 @@
+ // alone, whose files are named by the body armour's weight (lit, med, hvy) in every mode, death included, and with a
+ // shield in either hand by that weight's shield set: the token's last letter becomes s (lis, mes, hvs).
+ extern "C" int IBLIS_ModClassWholeSprite(int nClass);
+-static unsigned int GFXUTIL_WholeSpriteArmorToken(D2InventoryStrc* pInventory, unsigned int dwToken)
++// Iblis Engine (engine/patches/0613): the state of states.txt `ShieldAway` 1: while a player of such a class is in it (his shield thrown), he
++// is drawn without it, though he wears it. -1 for none
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_ShieldAwayState()
+ {
++    static int nState = -2;
++    if (nState == -2)
++    {
++        nState = -1;
++        const int nColumn = IBLIS_ModTextColumnId("states", "shieldaway");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nState < 0; ++i)
++        {
++            const char* szAway = IBLIS_ModColumnText(nColumn, i);
++            if (szAway && szAway[0] == '1')
++                nState = i;
++        }
++    }
++    return nState;
++}
++static unsigned int GFXUTIL_WholeSpriteArmorToken(D2UnitStrc* pUnit, D2InventoryStrc* pInventory, unsigned int dwToken)
++{
++    if (pUnit && IBLIS_ShieldAwayState() >= 0 && STATES_CheckState(pUnit, IBLIS_ShieldAwayState()))
++        return dwToken;
+     for (int nBodyLoc = 4; nBodyLoc <= 5; ++nBodyLoc)
+     {
+         D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(pInventory, nBodyLoc);
+@@ -2261,7 +2283,7 @@
+             if (COMPOSIT_IsArmorComponent(pToken->nComponent))
+             {
+                 if (pToken->nComponent == 1 && IBLIS_ModClassWholeSprite(pToken->nUnitIndex))
+-                    pToken->dwArmorType = GFXUTIL_WholeSpriteArmorToken(pInventory, gaClassTokens[COMPOSIT_GetArmorTypeFromComponent(1, &tComps.n0)]);
++                    pToken->dwArmorType = GFXUTIL_WholeSpriteArmorToken(pUnit, pInventory, gaClassTokens[COMPOSIT_GetArmorTypeFromComponent(1, &tComps.n0)]);
+                 else if (pToken->nMode != 0x11 && pToken->nMode != 0)
+                     pToken->dwArmorType = gaClassTokens[COMPOSIT_GetArmorTypeFromComponent(pToken->nComponent, &tComps.n0)];
+                 else
+diff -ruN a/Source/D2Client/UNIT/PlrSkills.cpp b/Source/D2Client/UNIT/PlrSkills.cpp
+--- a/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-24 23:22:15.063615418 -0800
++++ b/Source/D2Client/UNIT/PlrSkills.cpp	2026-12-24 23:22:15.125028125 -0800
+@@ -1035,6 +1035,7 @@
+     }
+ }
+ 
++extern "C" int IBLIS_ShieldAwayState();   // Iblis Engine (0613): ENGINE/GfxUtil.cpp
+ // 0x004D97F0
+ void __stdcall PLRSKILLS_UpdateStateColor(D2UnitStrc* pUnit)
+ {
+@@ -1399,6 +1400,8 @@
+     }
+ 
+     STATES_ToggleState(pUnit, nState, 1);
++    if (nState == IBLIS_ShieldAwayState())   // Iblis Engine (0613): drawn without his shield from now
++        GFX_RefreshUnitGfx(pUnit, 0);
+     if (pTxt->nColorShift)
+     {
+         PLRSKILLS_UpdateStateColor(pUnit);
+@@ -1441,6 +1444,8 @@
+     }
+ 
+     STATES_ToggleState(pUnit, nState, 0);
++    if (nState == IBLIS_ShieldAwayState())   // Iblis Engine (0613): and with it again
++        GFX_RefreshUnitGfx(pUnit, 0);
+     if (pTxt->nColorShift)
+     {
+         PLRSKILLS_UpdateStateColor(pUnit);
+diff -ruN a/Source/D2Game/SKILLS/SkilPal.cpp b/Source/D2Game/SKILLS/SkilPal.cpp
+--- a/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-24 23:22:15.058925600 -0800
++++ b/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-24 23:22:15.118671353 -0800
+@@ -427,6 +427,35 @@
+ }
+ 
+ 
++// Iblis Engine (engine/patches/0613): the blow of the player's shield, as Smite's (above), nPercent more than its own damage, from afar:
++// no range is asked, nothing is stunned, and Holy Shield's share is there when he has it. It can't miss, as Smite can't
++int __fastcall SKILLS_IblisShieldHit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nPercent)
++{
++    D2UnitStrc* pShield = 0;
++    if (!pUnit || !pTarget || pUnit->dwUnitType != UNIT_PLAYER || !INVENTORY_GetEquippedShield(pUnit->pInventory, &pShield) || !pShield)
++        return 0;
++    D2ItemsTxt* pItemsTxtRecord = DATATBLS_GetItemsTxtRecord(pShield->dwClassId);
++    if (!pItemsTxtRecord)
++        return 0;
++    int nMinDamage = pItemsTxtRecord->nMinDam << 8;
++    int nMaxDamage = pItemsTxtRecord->nMaxDam << 8;
++    D2StatListStrc* pStatList = STATES_CheckState(pUnit, STATE_HOLYSHIELD) ? STATLIST_GetStatListFromUnitAndState(pUnit, STATE_HOLYSHIELD) : 0;
++    if (pStatList)
++    {
++        nMinDamage += SKILLS_GetMinPhysDamage(pUnit, STATLIST_GetSkillId(pStatList), STATLIST_GetSkillLevel(pStatList), 1);
++        nMaxDamage += SKILLS_GetMaxPhysDamage(pUnit, STATLIST_GetSkillId(pStatList), STATLIST_GetSkillLevel(pStatList), 1);
++    }
++    D2DamageStrc damage;
++    memset(&damage, 0, sizeof(damage));
++    damage.dwPhysDamage = SUNITDMG_ApplyDamageBonuses(pUnit, 0, pShield, nMinDamage, nMaxDamage, nPercent, 0, SRCDAM_SMITE);
++    damage.dwHitFlags = HITFLAG_SMITE;
++    damage.wResultFlags = DAMAGERESULTFLAG_SUCCESSFULHIT;
++    damage.dwHitClass = HITCLASS_SMITE;
++    SUNITDMG_ExecuteEvents(pGame, pUnit, pTarget, 1, &damage);
++    SUNITDMG_ExecuteMissileDamage(pGame, pUnit, pTarget, &damage);
++    return damage.dwPhysDamage > 0 ? damage.dwPhysDamage >> 8 : 1;
++}
++
+ // 0x005CEC50
+ void __fastcall SKILLS_CurseStateCallback_BasicAura(D2UnitStrc* pUnit, int nState, D2StatListStrc* pStatList)
+ {
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 23:22:15.058951871 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 23:22:15.120634455 -0800
+@@ -3093,6 +3093,32 @@
+     return gpIblisSkillGame && gpIblisSkillUnit ? SKILLS_IblisTauntAround(gpIblisSkillGame, gpIblisSkillUnit, nRange, gnIblisSkillId, gnIblisSkillLevel) : 0;
+ }
+ 
++// Iblis Engine (engine/patches/0613): SkilPal.cpp
++int __fastcall SKILLS_IblisShieldHit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nPercent);
++extern "C" int IBLIS_SkillShieldHit(int nUnitType, unsigned int nUnitId, int nPercent)
++{
++    D2UnitStrc* pTarget = IBLIS_SkillUnit(nUnitType, nUnitId);
++    if (!pTarget || pTarget == gpIblisSkillUnit || !SUNIT_AreUnitsHostile(gpIblisSkillGame, gpIblisSkillUnit, pTarget))
++        return 0;
++    return SKILLS_IblisShieldHit(gpIblisSkillGame, gpIblisSkillUnit, pTarget, nPercent);
++}
++
++// the enemy Chain Lightning would go to next from (nX, nY), having struck nLastId (MISSILES/MissMode.cpp SrvHit12)
++D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount);
++extern "C" int IBLIS_SkillNextEnemy(int nX, int nY, int nRange, unsigned int nLastId, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY)
++{
++    if (!gpIblisSkillGame || !gpIblisSkillUnit)
++        return 0;
++    D2UnitStrc* pNext = SKILLS_FindNextAuraTarget(gpIblisSkillGame, gpIblisSkillUnit, nX, nY, nRange, 0x88583, (int)nLastId, 0);
++    if (!pNext || pNext->dwUnitId == nLastId)
++        return 0;
++    if (pnUnitType) *pnUnitType = pNext->dwUnitType;
++    if (pnUnitId) *pnUnitId = pNext->dwUnitId;
++    if (pnX) *pnX = CLIENTS_GetUnitX(pNext);
++    if (pnY) *pnY = CLIENTS_GetUnitY(pNext);
++    return 1;
++}
++
+ extern "C" int IBLIS_SkillMove(int nX, int nY)
+ {
+     if (!gpIblisSkillUnit)

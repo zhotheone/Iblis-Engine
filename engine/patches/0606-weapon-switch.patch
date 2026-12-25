@@ -1,0 +1,89 @@
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 14:52:55.486710898 -0800
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 14:52:55.568749865 -0800
+@@ -5120,6 +5120,7 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep);   // Iblis Engine: UNIT/SUnitDmg.cpp (0505)
+ // 0x005616A0
+ int __fastcall ITEMMODE_SwapWeaponSets(D2GameStrc* ptGame, D2UnitStrc* hUnit, int* status)
+ {
+@@ -5212,6 +5213,7 @@
+         else { id=0; owner=-1; }
+         SUNITMSG_QueueSkillSelection(hUnit, 0, id, owner);
+     }
++    IBLIS_WornEvent(ptGame, hUnit, 8, 0, 0, 0, 0, 0);   // Iblis Engine (0606): IBLIS_WORN_SWITCH
+     return 1;
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 14:52:55.487263243 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 14:52:55.569967419 -0800
+@@ -3909,6 +3909,66 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0606), for the player a worn behaviour is asked about: a states.txt state for nFrames, with
++// itemstatcost stats as SkillStates takes them (null for none), or its end with nFrames 0; the frames it has left (0 without it or
++// for one that doesn't end); its end put off by nAdd frames, to at most nMost from now (never sooner than it was), and what it has
++// left then; and an overlay.txt picture once on him or on the other unit
++extern "C" int IBLIS_WornState(const char* szState, int nFrames, const char* szStats)
++{
++    const int nState = IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
++    if (!gpIblisItemPlayer || nState < 0)
++        return 0;
++    if (nFrames <= 0)
++    {
++        D2StatListStrc* pOld = STATLIST_GetStatListFromUnitAndState(gpIblisItemPlayer, nState);
++        if (!pOld)
++            return 0;
++        STATLIST_ExpireUnitStatList(gpIblisItemPlayer, pOld);
++        STATLIST_FreeStatList(pOld);
++        return 1;
++    }
++    int anStats[8], anValues[8];
++    const int nStats = IBLIS_SkillParseStats(szStats, anStats, anValues);
++    return IBLIS_SkillStateList(gpIblisItemGame, gpIblisItemPlayer, gpIblisItemPlayer, nState, nFrames, 0, 1, nStats, anStats, anValues, 1) != 0;
++}
++
++extern "C" int IBLIS_WornStateLeft(const char* szState)
++{
++    const int nState = IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
++    if (!gpIblisItemPlayer || nState < 0 || !STATES_CheckState(gpIblisItemPlayer, nState))
++        return 0;
++    D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(gpIblisItemPlayer, nState);
++    const int nExpire = pList ? STATLIST_GetExpireFrame(pList) : 0;
++    const int nLeft = nExpire - (int)gpIblisItemGame->dwGameFrame;
++    return nExpire > 0 && nLeft > 0 ? nLeft : 0;
++}
++
++extern "C" int IBLIS_WornStateLonger(const char* szState, int nAdd, int nMost)
++{
++    const int nLeft = IBLIS_WornStateLeft(szState);
++    if (nLeft <= 0 || nAdd <= 0)
++        return nLeft;
++    int nNew = nLeft + nAdd;
++    if (nNew > nMost)
++        nNew = nMost;
++    if (nNew <= nLeft)
++        return nLeft;
++    const int nEnd = (int)gpIblisItemGame->dwGameFrame + nNew;
++    STATLIST_SetListExpireFrame(STATLIST_GetStatListFromUnitAndState(gpIblisItemPlayer, IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState)), nEnd);
++    EVENT_SetEvent(gpIblisItemGame, gpIblisItemPlayer, EVENTTYPE_REMOVESTATE, nEnd, 0, 0);
++    return nNew;
++}
++
++extern "C" int IBLIS_WornOverlay(const char* szOverlay, int bTarget)
++{
++    D2UnitStrc* pUnit = bTarget ? gpIblisItemTarget : gpIblisItemPlayer;
++    const int nOverlay = IBLIS_SkillLink(sgptDataTables->pOverlayLinker, szOverlay);
++    if (!pUnit || nOverlay <= 0)
++        return 0;
++    UNITS_SetOverlay(pUnit, nOverlay, 0);
++    return 1;
++}
++
+ extern "C" int IBLIS_WornSpendMana(int nMana)
+ {
+     const int nNow = gpIblisItemPlayer ? STATLIST_UnitGetStatValue(gpIblisItemPlayer, STAT_MANA, 0) : 0;

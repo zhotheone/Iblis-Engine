@@ -1,0 +1,60 @@
+diff -ruN a/Source/D2Client/UI/ui.cpp b/Source/D2Client/UI/ui.cpp
+--- a/Source/D2Client/UI/ui.cpp	2026-12-24 00:17:21.024383608 -0800
++++ b/Source/D2Client/UI/ui.cpp	2026-12-24 00:17:21.106136085 -0800
+@@ -1028,6 +1028,33 @@
+ 
+ extern int gnProgressiveStatesBottom; // 0x007111D4
+ 
++// Iblis Engine (engine/patches/0602): a mod's charges past three, which the lights round the player show as three, as a number
++// over the right skill's picture, one state's beside another's
++static void IBLIS_DrawChargeNumbers(D2UnitStrc* pUnit)
++{
++    int nX = gnScreenWidth / 2 + 260;
++    for (int i = 0; i < sgptDataTables->nProgressiveStates; ++i)
++    {
++        const int nState = sgptDataTables->pProgressiveStates[i];
++        if (!STATES_CheckState(pUnit, nState))
++            continue;
++        const D2StatesTxt* pStatesTxtRecord = GAME_GetStatesTxtRecord(nState);
++        if (!pStatesTxtRecord || (short)pStatesTxtRecord->wStat < 0 || (short)pStatesTxtRecord->wStat >= sgptDataTables->nItemStatCostTxtRecordCount)
++            continue;
++        const int nHeld = STATLIST_UnitGetStatValue(pUnit, pStatesTxtRecord->wStat, 0);
++        if (nHeld <= 3 || nHeld > 99)
++            continue;
++        Unicode wszHeld[3];
++        wszHeld[0].wChar = (unsigned short)('0' + (nHeld > 9 ? nHeld / 10 : nHeld));
++        wszHeld[1].wChar = nHeld > 9 ? (unsigned short)('0' + nHeld % 10) : 0;
++        wszHeld[2].wChar = 0;
++        const int nOldFont = D2Win_10127_SetFont(2);
++        D2Win_10117_DrawText(wszHeld, nX - (D2Win_10121_GetTextWidth(wszHeld) >> 1), gnScreenHeight - 50, 0, 0);
++        D2Win_10127_SetFont(nOldFont);
++        nX -= 24;
++    }
++}
++
+ // 0x00453470
+ void __cdecl UI_DrawProgressiveStates()
+ {
+@@ -1037,6 +1064,7 @@
+         return;
+     if (!UNITS_GetRoom(CUNIT_GetPlayerUnit2()))
+         return;
++    IBLIS_DrawChargeNumbers(CUNIT_GetPlayerUnit2());
+     if (!gbOverlaysEnabled)
+         return;
+     int nY = gnScreenHeight - gnProgressiveStatesBottom;
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 00:17:20.974934184 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 00:17:21.105510681 -0800
+@@ -850,7 +850,10 @@
+         return nCost;
+     const int nStat = IBLIS_StatIdByName(IBLIS_ModColumnText(nStatColumn, nSkillId));
+     const int nHeld = nStat < 0 ? 0 : STATLIST_UnitGetStatValue(pUnit, nStat, 0);
+-    return nHeld <= 0 ? nCost : nHeld * nCut >= 100 ? 0 : nCost - (int)((long long)nCost * nHeld * nCut / 100);
++    static const int nMostColumn = IBLIS_ModColumnId("skills", "manacutmost");   // Iblis Engine (0602): all of it together, in percent
++    const int nMost = nMostColumn < 0 ? 0 : IBLIS_ModColumnInt(nMostColumn, nSkillId, 0);
++    const int nOff = nHeld <= 0 ? 0 : nHeld >= 100 ? 100 : nHeld * nCut, nLess = nMost > 0 && nOff > nMost ? nMost : nOff > 100 ? 100 : nOff;
++    return nCost - (int)((long long)nCost * nLess / 100);
+ }
+ 
+ // Iblis Engine (engine/patches/0299): a skill of a mod's skills.txt SureStat (an itemstatcost.txt row's name) makes sure missiles

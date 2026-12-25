@@ -1,0 +1,306 @@
+diff -ruN a/Source/D2Client/UI/QuestLog.cpp b/Source/D2Client/UI/QuestLog.cpp
+--- a/Source/D2Client/UI/QuestLog.cpp	2026-12-24 12:40:51.077719154 -0800
++++ b/Source/D2Client/UI/QuestLog.cpp	2026-12-24 12:29:17.207752151 -0800
+@@ -121,6 +121,7 @@
+ static struct IblisPanelQuestStrc
+ {
+     int bMod, nAct, nSlot, nTitle, nState, nText, nLast, nLastSound, bChanged;
++    int nShipped;   // of a shipped quest, its picture (0521)
+     const char* szIcon;
+     void* pCel;
+ } gaIblisPanel[24];
+@@ -138,6 +139,7 @@
+         if (!IBLIS_ModPanelQuest(gnIblisPanel, &t.nAct, &t.nSlot, &szShipped, &t.szIcon, &t.nTitle))
+             break;
+         t.bMod = !szShipped;
++        t.nShipped = -1;
+         for (int i = 0; szShipped && i < 41; ++i)
+         {
+             const char* szName = gaQuestTable[i].bEnabled && gaQuestTable[i].nCelId < 27 ? gaszQuestCelNames[gaQuestTable[i].nCelId] : "";
+@@ -145,7 +147,10 @@
+             while (szName[k] && szName[k] == szShipped[k])
+                 ++k;
+             if (k && !szName[k] && !szShipped[k] && gaQuestTable[i].nPage == t.nAct)
++            {
+                 gaQuestTable[i].nCelId2 = (unsigned char)t.nSlot;
++                t.nShipped = gaQuestTable[i].nCelId;
++            }
+         }
+         ++gnIblisPanel;
+     }
+@@ -160,7 +165,7 @@
+ 
+ extern "C" void IBLIS_PanelQuestSet(int nEntry, int nState, int nText, int nLast, int nLastSound, int bTell)
+ {
+-    if (nEntry < 0 || nEntry >= IBLIS_PanelCount() || !gaIblisPanel[nEntry].bMod)
++    if (nEntry < 0 || nEntry >= IBLIS_PanelCount())
+         return;
+     IblisPanelQuestStrc& t = gaIblisPanel[nEntry];
+     t.nState = nState;
+@@ -322,8 +327,23 @@
+ }
+ 
+ // 0x004A1950
++static void IBLIS_BuildShippedText(D2QuestTextMsgStrc* pMsg);
+ static void TEXT_BuildQuestText(D2QuestTextMsgStrc* pMsg)
+ {
++    IBLIS_BuildShippedText(pMsg);
++    // Iblis Engine (0521): what a mod says of a shipped quest under way, in place of the game's line
++    for (int i = 0; pMsg->nState == 3 && pMsg->bValid && i < IBLIS_PanelCount(); ++i)
++    {
++        const IblisPanelQuestStrc& t = gaIblisPanel[i];
++        if (t.bMod || t.nShipped != pMsg->nCelId2 || t.nState != 1 || !t.nText)
++            continue;
++        Unicode::strncpy(pMsg->wszText, D2LANG_GetStringFromTblIndex((unsigned short)t.nText), 300);
++        pMsg->wszText[300 - 1] = 0;
++    }
++}
++
++static void IBLIS_BuildShippedText(D2QuestTextMsgStrc* pMsg)
++{
+     pMsg->wTitle = 0xE8C;
+     pMsg->wDesc = 0xE8C;
+     pMsg->wszText[0] = 0;
+diff -ruN a/Source/D2Game/Quests/a4q2.cpp b/Source/D2Game/Quests/a4q2.cpp
+--- a/Source/D2Game/Quests/a4q2.cpp	2026-12-24 12:40:51.109372722 -0800
++++ b/Source/D2Game/Quests/a4q2.cpp	2026-12-24 12:24:13.824119145 -0800
+@@ -20,6 +20,8 @@
+ 
+ // Iblis Engine (0520): the level a mod has Diablo wait in, in place of the Chaos Sanctuary, or 0 (engine/platform/Mods.cpp)
+ extern "C" int IBLIS_ModDiabloLevel(void);
++// Iblis Engine (0521): the item code of the soulstone a mod has him drop, to be destroyed on the Hellforge, or 0 (Mods.cpp)
++extern "C" unsigned int IBLIS_ModDiabloStone(void);
+ 
+ #define QUESTSTATEFLAG_A4Q2 26
+ 
+@@ -792,6 +794,90 @@
+     memset(pQuestDataEx, 0x00, sizeof(D2Act4Quest2Strc));
+ }
+ 
++// ---- Iblis Engine (0521): Diablo's soulstone ----
++// Where a mod names one ("diabloStone"), his death ends nothing: he drops a stone for each player it would have completed Terror's
++// End for (near him, or in Act IV and in the party of one who is) who hasn't one, and each completes the quest by destroying his
++// own on the Hellforge (a4q3.cpp)
++struct IblisStonesStrc
++{
++    D2UnitStrc* pDiablo;
++    D2ActiveRoomStrc* pRoom;
++    unsigned int dwCode;
++    unsigned short aParties[8];
++    int nParties, nStones;
++};
++
++static bool IBLIS_IsByRoom(D2UnitStrc* pPlayer, D2ActiveRoomStrc* pAt)
++{
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++    if (!pRoom || pRoom == pAt)
++        return pRoom != 0;
++    D2ActiveRoomStrc** ppRooms;
++    int nRooms;
++    DUNGEON_GetAdjacentRoomsListFromRoom(pRoom, &ppRooms, &nRooms);
++    for (int i = 0; i < nRooms; ++i)
++        if (ppRooms[i] == pAt)
++            return true;
++    return false;
++}
++
++static int __fastcall IBLIS_UnitIterate_StoneParties(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pData)
++{
++    IblisStonesStrc* pStones = (IblisStonesStrc*)pData;
++    const unsigned short nParty = SUNIT_GetPartyId(pUnit);
++    if (nParty != 0xFFFF && pStones->nParties < 8 && IBLIS_IsByRoom(pUnit, pStones->pRoom))
++        pStones->aParties[pStones->nParties++] = nParty;
++    return 0;
++}
++
++static int __fastcall IBLIS_UnitIterate_CountStones(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pData)
++{
++    IblisStonesStrc* pStones = (IblisStonesStrc*)pData;
++    if (QUESTRECORD_GetQuestState(GetQuestFlags(pGame, pUnit), QUESTSTATEFLAG_A4Q2, QFLAG_REWARDGRANTED)
++        || ITEMS_FindQuestItem(pGame, pUnit, pStones->dwCode))
++        return 0;
++    bool bHis = IBLIS_IsByRoom(pUnit, pStones->pRoom);
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    const unsigned short nParty = SUNIT_GetPartyId(pUnit);
++    if (!bHis && nParty != 0xFFFF && pRoom && DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom)) == 3)
++        for (int i = 0; i < pStones->nParties; ++i)
++            bHis |= pStones->aParties[i] == nParty;
++    if (bHis)
++        ++pStones->nStones;
++    return 0;
++}
++
++static void IBLIS_DropDiabloStones(D2GameStrc* pGame, D2UnitStrc* pDiablo, D2ActiveRoomStrc* pRoom, unsigned int dwCode)
++{
++    IblisStonesStrc tStones = {};
++    tStones.pDiablo = pDiablo;
++    tStones.pRoom = pRoom;
++    tStones.dwCode = dwCode;
++    SUNIT_IterateUnitsOfType(pGame, 0, &tStones, IBLIS_UnitIterate_StoneParties);
++    SUNIT_IterateUnitsOfType(pGame, 0, &tStones, IBLIS_UnitIterate_CountStones);
++    for (int i = 0; i < tStones.nStones; ++i)
++    {
++        int nItemLevel = 0;
++        pDiablo->dwDropItemCode = dwCode;
++        D2GAME_DropItemAtUnit(pGame, pDiablo, 2, &nItemLevel, 0, -1, 0);
++    }
++}
++
++// Terror's End for one player, as Diablo's death completes it: his stone is destroyed
++void __fastcall IBLIS_TerrorsEndDone(D2GameStrc* pGame, D2UnitStrc* pPlayer)
++{
++    D2QuestDataStrc* pQuestData = QUESTS_GetQuestData(pGame, QUEST_A4Q2_DIABLO);
++    D2BitBufferStrc* pQuestFlags = GetQuestFlags(pGame, pPlayer);
++    if (!pQuestData || QUESTRECORD_GetQuestState(pQuestFlags, QUESTSTATEFLAG_A4Q2, QFLAG_REWARDGRANTED))
++        return;
++    const int nLastState = pQuestData->fLastState;   // the game's, and others may have theirs to destroy yet
++    pQuestData->fLastState = 13;
++    ACT4Q2_UnitIterate_StatusCyclerEx(pGame, pPlayer, 0);
++    pQuestData->fLastState = nLastState;
++    ACT4Q2_SetQuestCompleted(pGame, pQuestFlags, pPlayer);
++    ACT4Q2_UnitIterate_AttachCompletionSound(pGame, pPlayer, 0);
++}
++
+ // 0x005B52E0
+ void __fastcall ACT4Q2_Callback08_MonsterKilled(D2QuestDataStrc* pQuestData, D2QuestArgStrc* pQuestArg)
+ {
+@@ -839,6 +925,11 @@
+     }
+ 
+     pQuestDataEx->pRoom = pRoom;
++    if (IBLIS_ModDiabloStone() && pQuestData->pGame->bExpansion)   // Iblis Engine (0521)
++    {
++        IBLIS_DropDiabloStones(pQuestArg->pGame, pQuestArg->pTarget, pRoom, IBLIS_ModDiabloStone());
++        return;
++    }
+     if (pQuestArg->pPlayer)
+     {
+         if (!((D2Act4Quest2Strc*)pQuestData->pQuestDataEx)->bTimerCreated)
+diff -ruN a/Source/D2Game/Quests/a4q3.cpp b/Source/D2Game/Quests/a4q3.cpp
+--- a/Source/D2Game/Quests/a4q3.cpp	2026-12-24 12:40:48.887313447 -0800
++++ b/Source/D2Game/Quests/a4q3.cpp	2026-12-24 12:24:13.825501170 -0800
+@@ -193,6 +193,75 @@
+ 
+ 
+ // 0x005B59C0
++// ---- Iblis Engine (0521): Diablo's soulstone on the forge ----
++extern "C" unsigned int IBLIS_ModDiabloStone(void);   // engine/platform/Mods.cpp: its item code, or 0
++void __fastcall IBLIS_TerrorsEndDone(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // a4q2.cpp
++#define IBLIS_FORGE_DIABLO pad0x05   // D2Act4Quest3Strc's: the stone on the forge is his
++
++static unsigned int IBLIS_ForgeStone(D2GameStrc* pGame)
++{
++    return pGame->bExpansion ? IBLIS_ModDiabloStone() : 0;
++}
++
++// The hammer is needed for both stones: who still has one to destroy keeps his
++static bool IBLIS_KeepsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer)
++{
++    return IBLIS_ForgeStone(pGame) && !QUESTRECORD_GetQuestState(UNITS_GetPlayerData(pPlayer)->pQuestData[pGame->nDifficulty], 26, QFLAG_REWARDGRANTED);
++}
++
++// Whether the click was about Diablo's stone. He who has it lays it on the forge (once Mephisto's, if he has that one to
++// destroy as well, is done with) and strikes it three times, as Mephisto's; the stone leaves his pack only with the last
++// blow, so leaving the game before that loses nothing, and any other who has his own may strike.
++static bool IBLIS_ForgeOperate(D2ObjOperateFnStrc* pOp, D2QuestDataStrc* pQuest)
++{
++    D2GameStrc* pGame = pOp->pGame;
++    D2UnitStrc* pPlayer = pOp->hPlayer;
++    const unsigned int dwStone = IBLIS_ForgeStone(pGame);
++    if (!dwStone)
++        return false;
++    D2Act4Quest3Strc* pEx = (D2Act4Quest3Strc*)pQuest->pQuestDataEx;
++    D2BitBufferStrc* pFlags = UNITS_GetPlayerData(pPlayer)->pQuestData[pGame->nDifficulty];
++    const bool bHas = !QUESTRECORD_GetQuestState(pFlags, 26, QFLAG_REWARDGRANTED) && ITEMS_FindQuestItem(pGame, pPlayer, dwStone);
++    const bool bForgeDone = QUESTRECORD_GetQuestState(pFlags, QUESTSTATEFLAG_A4Q3, QFLAG_REWARDGRANTED)
++                         || QUESTRECORD_GetQuestState(pFlags, QUESTSTATEFLAG_A4Q3, QFLAG_REWARDPENDING);
++    const int nMode = UNITS_GetAnimModeInline(pOp->hObject);
++    D2ObjectsTxt* pRecord = DATATBLS_GetObjectsTxtRecord(UNITS_GetClassIdInline(pOp->hObject));
++    if (!pEx->IBLIS_FORGE_DIABLO)
++    {
++        if (!bHas || nMode != 0 || (!bForgeDone && ITEMS_FindQuestItem(pGame, pPlayer, ' ssm')))
++            return false;
++        UNITS_ChangeAnimMode(pOp->hObject, 1);
++        EVENT_SetEvent(pGame, pOp->hObject, 1, pGame->dwGameFrame + (pRecord->dwFrameCnt[1] >> 8), 0, 0);
++        pEx->nHellforgeMode = 2;
++        pEx->nHammerHits = 0;
++        pEx->IBLIS_FORGE_DIABLO = 1;
++        return true;
++    }
++    if (nMode != 2)
++        return true;
++    D2UnitStrc* pHammer = pPlayer->pInventory ? INVENTORY_GetLeftHandWeapon(pPlayer->pInventory) : 0;
++    if (!bHas || !pHammer || DATATBLS_GetItemsTxtRecord(UNITS_GetClassIdInline(pHammer))->dwCode != ' hfh')
++    {
++        SUNIT_AttachSound(pPlayer, 19, pPlayer);
++        return true;
++    }
++    if (++pEx->nHammerHits <= 2)
++        return true;
++    UNITS_ChangeAnimMode(pOp->hObject, 3);
++    pEx->nHellforgeMode = 3;
++    QUESTS_DeleteItem(pGame, pPlayer, dwStone);
++    if (bForgeDone)
++        QUESTS_DeleteItem(pGame, pPlayer, ' hfh');
++    pEx->bRewardPending = 1;
++    pEx->bRewardDropsPending = 1;
++    pEx->nRewardState = 4;
++    pEx->nPlayersInAct = 1;
++    IBLIS_TerrorsEndDone(pGame, pPlayer);
++    EVENT_SetEvent(pGame, pOp->hObject, 7, pGame->dwGameFrame + (pRecord->dwFrameCnt[3] >> 8), 0, 0);
++    QUESTS_TriggerFX(pGame, 14);
++    return true;
++}
++
+ int __fastcall ACT4Q3_UnitIterate_StatusCyclerEx(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pData)
+ {
+     D2BitBufferStrc* pQuestFlags = UNITS_GetPlayerData(pUnit)->pQuestData[pGame->nDifficulty];
+@@ -225,7 +294,7 @@
+ void __fastcall OBJECTS_InitFunction48_HellForge(D2ObjInitFnStrc* pOp)
+ {
+     D2QuestDataStrc* pQuest = QUESTS_GetQuestData(pOp->pGame, QUEST_ID);
+-    if (pQuest && pQuest->bNotIntro)
++    if (pQuest && (pQuest->bNotIntro || IBLIS_ForgeStone(pOp->pGame)))   // Iblis Engine (0521): or there may be Diablo's stone to destroy
+     {
+         D2Act4Quest3Strc* pEx = (D2Act4Quest3Strc*)pQuest->pQuestDataEx;
+         UNITS_ChangeAnimMode(pOp->pObject, pEx->nHellforgeMode);
+@@ -283,7 +352,8 @@
+         return;
+     }
+ 
+-    QUESTS_DeleteItem(pGame, pUnit, ' hfh');
++    if (!IBLIS_KeepsHammer(pGame, pUnit))   // Iblis Engine (0521)
++        QUESTS_DeleteItem(pGame, pUnit, ' hfh');
+     QUESTS_DeleteItem(pGame, pUnit, ' ssm');
+     QUESTRECORD_SetQuestState(pQuestFlags, QUESTSTATEFLAG_A4Q3, QFLAG_PRIMARYGOALDONE);
+     QUESTRECORD_SetQuestState(pQuestFlags, QUESTSTATEFLAG_A4Q3, QFLAG_REWARDPENDING);
+@@ -316,6 +386,7 @@
+ {
+  D2QuestDataStrc* quest=QUESTS_GetQuestData(operation->pGame,24);
+  if(!quest)return 0;
++ if(IBLIS_ForgeOperate(operation,quest))return 0;   // Iblis Engine (0521)
+  D2GameStrc* game=operation->pGame;
+  D2BitBufferStrc* flags=UNITS_GetPlayerData(operation->hPlayer)->pQuestData[game->nDifficulty];
+  if(QUESTRECORD_GetQuestState(flags,27,0)==1 || QUESTRECORD_GetQuestState(flags,27,1)==1)goto playSound;
+@@ -346,6 +417,7 @@
+     if(++data->nHammerHits>2){
+     UNITS_ChangeAnimMode(operation->hObject,3);
+     data->nHellforgeMode=3;
++    if(!IBLIS_KeepsHammer(operation->pGame,operation->hPlayer))   // Iblis Engine (0521)
+     QUESTS_DeleteItem(operation->pGame,operation->hPlayer,0x20686668);
+     flags=QUESTS_GetPlayerQuestRecord(operation->pGame,operation->hPlayer);
+     QUESTRECORD_SetQuestState(flags,27,13);
+@@ -522,6 +594,13 @@
+                 pUnit->dwDropItemCode = pCodes[SEED_RollLimitedRandomNumber(QUESTS_GetGlobalSeed(pQuestData->pGame), 11)];
+                 D2GAME_DropItemAtUnit(pQuestData->pGame, pUnit, 2, &nItemLevel, 0, -1, 0);
+             }
++            if (IBLIS_ForgeStone(pQuestData->pGame))   // Iblis Engine (0521): the forge is ready for the next stone
++            {
++                UNITS_ChangeAnimMode(pUnit, 0);
++                pQuestDataEx->nHellforgeMode = 0;
++                pQuestDataEx->nHammerHits = 0;
++                pQuestDataEx->IBLIS_FORGE_DIABLO = 0;
++            }
+         }
+         else
+             EVENT_SetEvent(pQuestData->pGame, pUnit, 7, pQuestData->pGame->dwGameFrame + 20, 0, 0);

@@ -1,0 +1,166 @@
+diff -ruN a/Source/D2Game/PLAYER/PlrModes.cpp b/Source/D2Game/PLAYER/PlrModes.cpp
+--- a/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-24 22:10:07.682402856 -0800
++++ b/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-24 22:10:07.683635481 -0800
+@@ -1774,6 +1774,8 @@
+     STATLIST_UpdateStatListsExpiration(pUnit, pGame->dwGameFrame);
+ }
+ 
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep);   // UNIT/SUnitDmg.cpp
++
+ // 0x00580810
+ void __fastcall D2GAME_EVENTS_StatRegen(D2GameStrc* pGame, D2UnitStrc* pUnit, int nEventCustomId, int nEventCustomParam)
+ {
+@@ -1781,6 +1783,9 @@
+     if (SUNIT_IsDead(pUnit))
+         return;
+ 
++    if ((pGame->dwGameFrame + pUnit->dwUnitId) % 25 == 0)   // Iblis Engine (0527): IBLIS_WORN_SECOND
++        IBLIS_WornEvent(pGame, pUnit, 10, 0, 0, 0, 0, 0);
++
+     if (EVENTS_HpRegen(pUnit))
+     {
+         EVENTS_StaminaRegen(pUnit);
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 22:10:07.690315217 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 22:10:07.691700136 -0800
+@@ -3679,6 +3679,17 @@
+     return 1;
+ }
+ 
++// Iblis Engine (0527): a monster won over to a player's side for nFrames as Mind Blast does it, by its rules, without its roll
++extern "C" int IBLIS_CharmMonster(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pUnit, int nFrames)
++{
++    D2SrvDo51Strc tArgs;
++    memset(&tArgs, 0, sizeof(tArgs));
++    tArgs.nMonCurseResSubstraction = 100;
++    tArgs.nParam1 = nFrames;
++    tArgs.nParam2 = 1;
++    return SKILLS_ApplyMindBlastConversion(pGame, pOwner, pUnit, &tArgs);
++}
++
+ // 0x005D7680
+ int __fastcall SKILLS_AuraCallback_MindBlast(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pUnit)
+ {
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-24 22:10:07.675063444 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-24 22:10:07.676405630 -0800
+@@ -2016,7 +2016,7 @@
+ }
+ extern "C" int IBLIS_PotionKept(void)
+ {
+-    const int bKept = gbIblisPotionKept;
++    const int bKept = gbIblisPotionKept & 1;
+     gbIblisPotionKept = 0;
+     return bKept;
+ }
+@@ -2084,6 +2084,15 @@
+                 nValue = SKILLS_SharePotionLifeWithBloodGolem(pGame, pUnit, nValue);
+             break;
+         }
++        if (nStat == 74 && nLength > 0 && gbIblisPotionKept & 2)   // Iblis Engine (0527): a worn.effect behaviour has it heal at once
++        {
++            const int nNow = STATLIST_UnitGetStatValue(pUnit, 6, 0), nMost = STATLIST_GetMaxLifeFromUnit(pUnit);
++            if (nNow < nMost)
++                STATLIST_SetUnitStat(pUnit, 6, nNow + nValue > nMost ? nMost : nNow + nValue, 0);
++            bUpdateLife = 1;
++            nResult = 1;
++            continue;
++        }
+         if (nLength <= 0)
+         {
+             const int nCurrent = STATLIST_UnitGetStatValue(pUnit, nStat, 0);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 22:10:07.700067074 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 22:10:07.701677678 -0800
+@@ -1126,6 +1126,7 @@
+ }
+ 
+ extern "C" int IBLIS_SkillManaCost(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nCost);   // Iblis Engine: D2Common/SKILLS/Skills.cpp (0312)
++extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep);   // UNIT/SUnitDmg.cpp
+ 
+ // 0x0056BFE0
+ int __fastcall SKILLS_ConsumeSkillMana(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nSkillId, int nSkillLevel)
+@@ -1160,6 +1161,14 @@
+         nManaCost = nMinManaCost;
+     }
+     nManaCost = IBLIS_SkillManaCost(pPlayer, nSkillId, nSkillLevel, nManaCost);   // Iblis Engine (0312): a mod's mana rule
++    if (nManaCost > 0 && STATLIST_UnitGetStatValue(pPlayer, STATES_CheckState(pPlayer, STATE_BLOOD_MANA) ? STAT_HITPOINTS : STAT_MANA, 0) >= nManaCost)
++    {
++        int nPercent = 100;   // Iblis Engine (0527): IBLIS_WORN_CAST, what he wears making a skill cheaper or dearer
++        IBLIS_WornEvent(pGame, pPlayer, 9, SUNIT_GetTargetUnit(pGame, pPlayer), 0, nManaCost, &nPercent, 0);
++        nManaCost = DATATBLS_ApplyRatio(nManaCost, nPercent, 100);
++        if (nPercent > 100 && !STATES_CheckState(pPlayer, STATE_BLOOD_MANA) && nManaCost > STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0))
++            nManaCost = STATLIST_UnitGetStatValue(pPlayer, STAT_MANA, 0);   // his client let him start it: he pays what he has
++    }
+     if (STATES_CheckState(pPlayer, STATE_BLOOD_MANA))
+     {
+         return D2GAME_SKILLS_BloodMana(pPlayer, nManaCost);
+@@ -3993,6 +4002,37 @@
+     return 1;
+ }
+ 
++// Iblis Engine (0527): the other unit, a monster, won over to him for nFrames as Mind Blast does it (not a boss, a champion's or one
++// that can't be); and a state with stats, as WornState's, on each enemy of his within nRange sub-tiles: how many
++extern "C" int IBLIS_CharmMonster(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pUnit, int nFrames);   // SkillAss.cpp
++extern "C" int IBLIS_WornCharm(int nFrames)
++{
++    if (!gpIblisItemPlayer || !gpIblisItemTarget || gpIblisItemTarget->dwUnitType != UNIT_MONSTER || nFrames <= 0 || SUNIT_IsDead(gpIblisItemTarget)
++        || MONSTERUNIQUE_CheckMonTypeFlag(gpIblisItemTarget, 0xE))
++        return 0;
++    return IBLIS_CharmMonster(gpIblisItemGame, gpIblisItemPlayer, gpIblisItemTarget, nFrames);
++}
++
++extern "C" int IBLIS_WornNear(int nRange, const char* szState, int nFrames, const char* szStats)
++{
++    const int nState = IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
++    if (!gpIblisItemPlayer || nState < 0 || nRange <= 0 || nFrames <= 0)
++        return 0;
++    int anStats[8], anValues[8], nDone = 0, nPrev = -1;
++    const int nStats = IBLIS_SkillParseStats(szStats, anStats, anValues);
++    for (int i = 0; i < 128; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(gpIblisItemGame, gpIblisItemPlayer, CLIENTS_GetUnitX(gpIblisItemPlayer),
++            CLIENTS_GetUnitY(gpIblisItemPlayer), nRange, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (!SUNIT_IsDead(pTarget))
++            nDone += IBLIS_SkillStateList(gpIblisItemGame, gpIblisItemPlayer, pTarget, nState, nFrames, 0, 1, nStats, anStats, anValues, 1) != 0;
++    }
++    return nDone;
++}
++
+ extern "C" int IBLIS_WornSpendMana(int nMana)
+ {
+     const int nNow = gpIblisItemPlayer ? STATLIST_UnitGetStatValue(gpIblisItemPlayer, STAT_MANA, 0) : 0;
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 22:10:07.667506603 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 22:10:07.668869673 -0800
+@@ -2341,6 +2341,7 @@
+ extern "C" void IBLIS_ModWornEffect(const void* pGame, int nGameId, int nWhich, IblisWornEffect* pEffect);
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
+ int __stdcall STATLIST_GetMaxManaFromUnit(D2UnitStrc* pUnit);
++int __stdcall ENVIRONMENT_GetPeriodOfDayFromAct(D2DrlgActStrc* pAct, int* pBaseTime); // 0x0061C100
+ #define WORN_MAX(a, b) ((a) > (b) ? (a) : (b))
+ #define WORN_MIN(a, b) ((a) < (b) ? (a) : (b))
+ static D2GameStrc* gpIblisWornGame;   // while a behaviour runs: its game, player, other unit and stat
+@@ -2402,6 +2403,8 @@
+         }
+         tEffect.bMissile = bMissile;
+         tEffect.nDamage = nDamage;
++        D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pPlayer);
++        tEffect.bNight = pRoom && pRoom->pAct && ENVIRONMENT_GetPeriodOfDayFromAct(pRoom->pAct, 0) == 2;   // 0527: ENVPERIOD_NIGHT
+         tEffect.nPercent = nEvent == IBLIS_WORN_BLOCKCHANCE ? *pnPercent : 100;
+         gpIblisWornGame = pGame;
+         gpIblisWornPlayer = pPlayer;
+@@ -2417,7 +2420,9 @@
+         else if (pnPercent && tEffect.nPercent != 100)
+             *pnPercent = *pnPercent * WORN_MAX(tEffect.nPercent, 0) / 100;
+         if (pbKeep && tEffect.bKeep)
+-            *pbKeep = 1;
++            *pbKeep |= 1;
++        if (pbKeep && tEffect.bAtOnce)   // 0527
++            *pbKeep |= 2;
+     }
+     return bAsked;
+ }

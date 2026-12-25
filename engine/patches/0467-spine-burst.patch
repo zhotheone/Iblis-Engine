@@ -1,0 +1,196 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 15:15:06.904428008 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 15:15:06.935952255 -0800
+@@ -1045,7 +1045,7 @@
+ }
+ 
+ int __fastcall UNITS_GetWeaponClass(D2UnitStrc* pUnit);
+-// Iblis Engine (engine/patches/0466): the client's missile of a shot (client do 120, or 6 with sequence 27): cltmissileb from a crossbow
++// Iblis Engine (engine/patches/0466): the client's missile of a shot (client do 18 and 120, or 6 with sequence 27): cltmissileb from a crossbow
+ static int SKILLDESC_IblisShotMissile(D2UnitStrc* pUnit, int nSkillId, int bShot)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -1074,7 +1074,7 @@
+         return 0;
+     }
+ 
+-    const int nMissile = SKILLDESC_IblisShotMissile(pUnit, nSkillId, bStraight);
++    const int nMissile = SKILLDESC_IblisShotMissile(pUnit, nSkillId, 1);
+     if (nMissile < 0 || nMissile >= sgptDataTables->nMissilesTxtRecordCount)
+     {
+         return 0;
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 15:15:06.895543834 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 15:15:06.941299886 -0800
+@@ -202,6 +202,7 @@
+ 
+ 
+ void __fastcall MISSMODE_FillDamageParams(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pMissile, D2UnitStrc* pUnit, D2DamageStrc* pDamage); // 0x005A89A0
++extern "C" int IBLIS_SharpCritical(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bCritical);   // SKILLS/SkillNec.cpp (0467)
+ 
+ void __stdcall STATLIST_SetState(D2StatListStrc* pStatList, int nState); // 0x006252D0
+ 
+@@ -896,7 +897,9 @@
+         pDamage->dwPhysDamage += nDamagePercent * pDamage->dwPhysDamage / 100;
+     }
+ 
+-    if (STATLIST_UnitGetStatValue(pMissile, STAT_ITEM_DEADLYSTRIKE, 0))
++    // Iblis Engine (0467): or the one his own waiting has built up to
++    const int bCritical = STATLIST_UnitGetStatValue(pMissile, STAT_ITEM_DEADLYSTRIKE, 0) != 0;
++    if ((pDamage->dwPhysDamage > 0 && IBLIS_SharpCritical(pGame, pOwner, pTarget, bCritical)) || bCritical)
+     {
+         pDamage->dwPhysDamage *= 2;
+         pDamage->wResultFlags |= DAMAGERESULTFLAG_CRITICALSTRIKE;
+@@ -7474,3 +7477,68 @@
+     return 3;   // its damage, and its end
+ }
+ static const int gbIblisSrvHit62 = ((gpfMissileSrvHitFn[62] = &MISSMODE_IblisSrvHit62_Bola), 1);
++
++// Iblis Engine: an arrow that bursts, missile server hit 63 (engine/patches/0467; Iblis: Scions' Spine Burst): where it ends, on a
++// monster, a wall or the ground (with AlwaysExplode), HitSubMissile1 flies out all round, the skill's calc2 of them, or
++// HitSubMissile2, calc3 of them, when it struck a monster marked by him (0464). Each has the skill's calc1 percent more damage.
++// None hits the one it struck for the first's NextDelay frames, if the first has NextHit.
++// The skill's srvmissilec is its picture (one of client do 80 sent nowhere).
++void __fastcall SKILLS_AddDamagePercentBonus(D2UnitStrc* pUnit, D2_INTPTR nBonus);
++extern "C" int IBLIS_MarkPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);
++static int __fastcall MISSMODE_IblisSrvHit63_Ring(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    static const signed char anRing[32][2] = {
++        {24,0},{24,5},{22,9},{20,13},{17,17},{13,20},{9,22},{5,24},{0,24},{-5,24},{-9,22},{-13,20},{-17,17},{-20,13},{-22,9},{-24,5},
++        {-24,0},{-24,-5},{-22,-9},{-20,-13},{-17,-17},{-13,-20},{-9,-22},{-5,-24},{0,-24},{5,-24},{9,-22},{13,-20},{17,-17},{20,-13},{22,-9},{24,-5} };
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    D2MissilesTxt* pTxt = SKILLS_GetMissilesTxtRecord(pMissile->dwClassId);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkillTxt = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pOwner || !pTxt || !pSkillTxt)
++        return pUnit ? 3 : 1;
++    const int bMarked = pUnit && pTxt->wHitSubMissile[1] >= 0 && IBLIS_MarkPercent(pGame, pOwner, pUnit) > 0;
++    const int nQuill = pTxt->wHitSubMissile[bMarked];
++    int nCount = SKILLS_EvaluateSkillFormula(pOwner, pSkillTxt->dwCalc[bMarked ? 2 : 1], nSkill, nLevel);
++    nCount = nCount < 1 ? 1 : nCount > 32 ? 32 : nCount;
++    const int nBonus = SKILLS_EvaluateSkillFormula(pOwner, pSkillTxt->dwCalc[0], nSkill, nLevel);
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    for (int i = 0; i < nCount && nQuill >= 0; ++i)
++    {
++        D2MissileStrc tParams = {};
++        tParams.dwFlags = 0x21;
++        tParams.pOwner = pOwner;
++        tParams.pOrigin = pOwner;
++        tParams.nX = nX;
++        tParams.nY = nY;
++        tParams.nTargetX = nX + anRing[i * 32 / nCount][0];
++        tParams.nTargetY = nY + anRing[i * 32 / nCount][1];
++        tParams.nMissile = nQuill;
++        tParams.nSkill = nSkill;
++        tParams.nSkillLevel = nLevel;
++        tParams.nInitArg = nBonus;
++        if (nBonus)
++            tParams.pInitFunc = SKILLS_AddDamagePercentBonus;
++        D2UnitStrc* pQuill = MISSILES_CreateMissileFromParams(pGame, &tParams);
++        if (!pQuill)
++            continue;
++        if (!i)
++            MISSMODE_SetJustHitState(pQuill, pUnit);
++        IBLIS_MissileSendToClients(pGame, pQuill);
++    }
++    if (pSkillTxt->wSrvMissileC >= 0)
++    {
++        D2MissileStrc tParams = {};
++        tParams.dwFlags = 0x21;
++        tParams.pOwner = pOwner;
++        tParams.pOrigin = pOwner;
++        tParams.nX = tParams.nTargetX = nX;
++        tParams.nY = tParams.nTargetY = nY;
++        tParams.nMissile = pSkillTxt->wSrvMissileC;
++        tParams.nSkill = nSkill;
++        tParams.nSkillLevel = nLevel;
++        if (D2UnitStrc* pPicture = MISSILES_CreateMissileFromParams(pGame, &tParams))
++            IBLIS_MissileSendToClients(pGame, pPicture);
++    }
++    return pUnit ? 3 : 1;
++}
++static const int gbIblisSrvHit63 = ((gpfMissileSrvHitFn[63] = &MISSMODE_IblisSrvHit63_Ring), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 15:15:06.875744746 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 15:15:06.943602016 -0800
+@@ -5798,6 +5798,52 @@
+     return nPercent;
+ }
+ 
++// Iblis Engine (engine/patches/0467): a critical strike that builds: a player with the itemstatcost.txt stats `skill_sharp` and
++// `skill_sharp_most` (Iblis: Scions' Sharpshooter) has a chance of one, beside his others, that grows by the first's percent for each
++// second since his last, up to the second's. Any critical strike of his, bCritical one had by another way, starts it again.
++extern "C" int IBLIS_SharpCritical(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bCritical)
++{
++    static int nStat = -2, nMostStat = -2;
++    if (nStat == -2)
++    {
++        nStat = IBLIS_StatIdByName("skill_sharp");
++        nMostStat = IBLIS_StatIdByName("skill_sharp_most");
++    }
++    if (nStat < 0 || nMostStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
++        return 0;
++    const int nEach = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nEach <= 0)
++        return 0;
++    struct IblisSharp { D2GameStrc* pGame; unsigned int nGUID, nFrame, nUsed; };
++    static IblisSharp aSharp[64];
++    IblisSharp* p = 0;
++    for (int i = 0; i < 64 && !p; ++i)
++        if (aSharp[i].pGame == pGame && aSharp[i].nGUID == pAttacker->dwUnitId && aSharp[i].nUsed <= pGame->dwGameFrame)
++            p = &aSharp[i];
++    if (!p)
++    {
++        p = &aSharp[0];
++        for (int i = 1; i < 64 && p->pGame; ++i)
++            if (!aSharp[i].pGame || aSharp[i].nUsed < p->nUsed)
++                p = &aSharp[i];
++        p->pGame = pGame;
++        p->nGUID = pAttacker->dwUnitId;
++        p->nFrame = pGame->dwGameFrame;
++    }
++    p->nUsed = pGame->dwGameFrame;
++    const int nMost = STATLIST_UnitGetStatValue(pAttacker, nMostStat, 0);
++    unsigned int nWaited = pGame->dwGameFrame - p->nFrame;
++    if (nWaited > 25 * 100)
++        nWaited = 25 * 100;
++    int nChance = nEach * (int)nWaited / 25;
++    if (nChance > nMost)
++        nChance = nMost;
++    const int bNow = !bCritical && nChance > 0 && SEED_RollInRange(&pAttacker->pSeed, 0, 100) < nChance;
++    if (bNow || bCritical)
++        p->nFrame = pGame->dwGameFrame;
++    return bNow;
++}
++
+ // Iblis Engine (engine/patches/0466): the percent more damage a player with the itemstatcost.txt stat `skill_cull` (Iblis:
+ // Scions' Cull the Weak) does himself to a monster that is slowed, held (stunned or frozen) or marked by him
+ extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 15:15:06.884640481 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 15:15:06.945203965 -0800
+@@ -1337,6 +1337,7 @@
+     }
+ }
+ 
++extern "C" int IBLIS_SharpCritical(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bCritical);   // SKILLS/SkillNec.cpp (0467)
+ // Iblis Engine (engine/patches/0293): two of a mod's itemstatcost.txt stats, by name, which a passive skill gives:
+ // `passive_still_critical`, a chance of a critical strike added to passive_critical_strike's for a player who has stood where
+ // he is for a second (25 frames); `passive_close_damage`, the percent more physical damage his missiles do to a target within
+@@ -1523,9 +1524,15 @@
+             int nChance=STATLIST_UnitGetStatValue(pAttacker,STAT_PASSIVE_CRITICAL_STRIKE,0)+IBLIS_StillCritical(pAttacker);   // Iblis Engine (0293)
+             if(nChance>0 && SEED_RollInRange(&pAttacker->pSeed,0,100)<nChance) goto critical;
+             nChance=STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker,STAT_ITEM_DEADLYSTRIKE,0);
+-            if(nChance<=0 || SEED_RollInRange(&pAttacker->pSeed,0,100)>=nChance) goto elemental;
++            if(nChance<=0 || SEED_RollInRange(&pAttacker->pSeed,0,100)>=nChance)
++            {
++                if(IBLIS_SharpCritical(pGame,pAttacker,pDefender,0)) goto critical_dealt;   // Iblis Engine (0467)
++                goto elemental;
++            }
+         }
+ critical:
++        IBLIS_SharpCritical(pGame,pAttacker,pDefender,1);
++critical_dealt:
+         pDamage->dwPhysDamage*=2;
+         pDamage->wResultFlags|=0x2000;
+     }

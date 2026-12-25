@@ -18,21 +18,6 @@
  
          int nDeltaX;
          int nDeltaY;
---- a/Source/D2CMP/SRC/CelCmp.cpp
-+++ b/Source/D2CMP/SRC/CelCmp.cpp
-@@ -1619,8 +1619,10 @@
-         gpfnTileFreeCallback(pTile);
-     }
- 
--    pTile->nCount = 0;
--    pTile->pNext = 0;
-+    // The compiler tile's fields only coincide with the library entry's on x86.
-+    D2TileLibraryEntryStrc* pEntry = (D2TileLibraryEntryStrc*)pNode->pOwner;
-+    pEntry->pBlocks = 0;
-+    pEntry->pNode = 0;
- }
- 
- // 0x00601650
 --- a/Source/D2Client/GAME/SCmd.cpp
 +++ b/Source/D2Client/GAME/SCmd.cpp
 @@ -1267,10 +1267,12 @@
@@ -432,21 +417,6 @@
              }
              else
              {
---- a/Source/D2Game/UNIT/SUnitInactive.cpp
-+++ b/Source/D2Game/UNIT/SUnitInactive.cpp
-@@ -317,7 +317,11 @@
-     tNode.nBitstreamSize = ITEMS_SerializeItemToBitstream(pItem, tNode.pBitstream, sizeof(tNode.pBitstream), 1, 1, 0);
-     tNode.nFrame = ITEMS_GetGroundRemovalTime(pGame, pItem);
- 
--    const int nNodeSize = tNode.nBitstreamSize + 15;
-+    // Iblis Engine (0642): on 64-bit, pNext is 8 bytes so pBitstream starts at offset 18 (not 14 as on x86).
-+    // Hardcoding + 15 truncated the last 3 bytes of every compressed ground item's bitstream (such as death gold
-+    // piles when respawning in town), causing restored gold to vanish or decode heap garbage as a huge value.
-+    const int nHeaderSize = (int)((const unsigned char*)tNode.pBitstream - (const unsigned char*)&tNode);
-+    const int nNodeSize = nHeaderSize + tNode.nBitstreamSize + 1;
-     D2InactiveItemNodeStrc* pItemNode = (D2InactiveItemNodeStrc*)FOG_AllocPool(pGame->pMemoryPool, nNodeSize, ".\\UNIT\\SUnitInactive.cpp", 0x1E2, 0);
-     memcpy(pItemNode, &tNode, nNodeSize);
- 
 --- a/Source/D2Lang/StrTable/strtable.cpp
 +++ b/Source/D2Lang/StrTable/strtable.cpp
 @@ -494,11 +494,17 @@

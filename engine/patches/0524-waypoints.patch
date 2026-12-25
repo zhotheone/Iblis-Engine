@@ -1,0 +1,151 @@
+diff -ruN a/Source/D2Client/Unknown_0049BB40.cpp b/Source/D2Client/Unknown_0049BB40.cpp
+--- a/Source/D2Client/Unknown_0049BB40.cpp	2026-12-24 17:03:17.375650230 -0800
++++ b/Source/D2Client/Unknown_0049BB40.cpp	2026-12-24 16:40:41.105547732 -0800
+@@ -326,6 +326,8 @@
+ 
+ 
+ 
++extern "C" int IBLIS_ModWaypoint(int nAct, int nRow);   // Iblis Engine: engine/platform/Mods.cpp (0524)
++
+ // 0x0049C7F0
+ void __cdecl WARDENCLIENT_BuildWaypointList()
+ {
+@@ -345,6 +347,19 @@
+         return;
+     }
+ 
++    if (IBLIS_ModWaypoint(gnWaypointAct, 0) > 0)   // Iblis Engine (0524): a mod's own page for the act, its new levels in their places
++    {
++        for (int nLevelId; gnWaypointCount < 9 && (nLevelId = IBLIS_ModWaypoint(gnWaypointAct, gnWaypointCount)) > 0; ++gnWaypointCount)
++        {
++            unsigned short wWaypoint;
++            gaWaypointEntries[gnWaypointCount].nLevelId = nLevelId;
++            gaWaypointEntries[gnWaypointCount].bEnabled = nLevelId != nCurrentLevelId && WAYPOINTS_GetWaypointNoFromLevelId(nLevelId, &wWaypoint)
++                && wWaypoint < 112 && WAYPOINTS_IsActivated(gpWaypointData, wWaypoint);
++            gnWaypointEnabledCount += gaWaypointEntries[gnWaypointCount].bEnabled ? 1 : 0;
++        }
++        return;
++    }
++
+     if (!gaWaypointActRanges[gnWaypointAct].bInit)
+     {
+         gaWaypointActRanges[gnWaypointAct].bInit = 1;
+diff -ruN a/Source/D2Common/DRLG/Maze.cpp b/Source/D2Common/DRLG/Maze.cpp
+--- a/Source/D2Common/DRLG/Maze.cpp	2026-12-24 17:03:20.290238787 -0800
++++ b/Source/D2Common/DRLG/Maze.cpp	2026-12-24 16:40:41.104143764 -0800
+@@ -1575,6 +1575,7 @@
+     int nPiece;
+     int nSide;
+     int bFar;
++    int nOut = 0;   // 0524: the way out's piece, once it is laid
+     for (int nIndex = 0; IBLIS_ModMazePiece(pLevel->eLevelId, nIndex, &nPiece, &nSide, &bFar); ++nIndex)
+     {
+         if (IBLIS_ModMazePieceThen(pLevel->eLevelId, nIndex, 0))
+@@ -1599,7 +1600,9 @@
+                 continue;
+             int nGap = 0;
+             for (D2DrlgRoomStrc* pOther = pLevel->ptRoomFirst; bFar && pOther; pOther = pOther->pDrlgRoomNext)
+-                if (IBLIS_RoomGap(pRoom, pOther) > nGap)
++                if (bFar == 2 && nOut && (pOther->nType != 2 || pOther->pMaze->nLevelPrest != nOut))   // a way in: far from the way out (0524)
++                    continue;
++                else if (IBLIS_RoomGap(pRoom, pOther) > nGap)
+                     nGap = IBLIS_RoomGap(pRoom, pOther);
+             int nAt = nRooms++;
+             for (; nAt > 0 && anGap[nAt - 1] < nGap; --nAt)
+@@ -1613,6 +1616,7 @@
+         for (int i = 0; i < nRooms; ++i)
+             if (DRLGMAZE_InitRoomFixedPreset(apRooms[i], nSide, nPiece, -1, 1))
+                 break;
++        nOut = bFar == 1 ? nPiece : nOut;
+     }
+     if (const int nFill = IBLIS_ModMazeFill(pLevel->eLevelId))
+         DRLGMAZE_FillBlankMazeSpaces(pLevel, nFill, 0);
+@@ -1626,7 +1630,7 @@
+     int bFar;
+     for (int nIndex = 0; IBLIS_ModMazePiece(pLevel->eLevelId, nIndex, &nPiece, &nSide, &bFar); ++nIndex)
+     {
+-        if (!bFar)
++        if (bFar != 1)
+             continue;
+         D2DrlgRoomStrc* pOut = pLevel->ptRoomFirst;
+         while (pOut && (pOut->nType != 2 || pOut->pMaze->nLevelPrest != nPiece))
+diff -ruN a/Source/D2Common/DRLG/OutSiege.cpp b/Source/D2Common/DRLG/OutSiege.cpp
+--- a/Source/D2Common/DRLG/OutSiege.cpp	2026-12-24 17:03:20.273081149 -0800
++++ b/Source/D2Common/DRLG/OutSiege.cpp	2026-12-24 16:51:03.453868806 -0800
+@@ -8,6 +8,8 @@
+ #include "D2LevelTxt.h"
+ #include "D2Path.h"
+ #include "D2Drlg.h"
++struct D2LevelsTxt;
++D2LevelsTxt* __stdcall DATATBLS_GetLevelsTxtRecord(int nLevelId); // 0x0061DB70
+ #include "D2DrlgMaps.h"
+ #include "FogApi.h"
+ #include "D2ClientApi.h"
+@@ -789,13 +791,36 @@
+         }
+ }
+ 
++// Iblis Engine (0524): in Plains of Despair that a mod has given a waypoint, Izual's piece goes as far from it as there is room, so that
++// nobody arrives beside him. 1 when it is laid
++int __fastcall DRLGOUTDOORS_SpawnPresetFarAway(D2DrlgLevelStrc* pLevel, D2DrlgCoordStrc* pCoords, int nLevelPrestId, int nPickedFile, int nOffset, int nFlags); // 0x006744F0
++static int IBLIS_IzualFarFromWaypoint(D2DrlgLevelStrc* pLevel)
++{
++    if (pLevel->eLevelId != LEVEL_PLAINSOFDESPAIR || DATATBLS_GetLevelsTxtRecord(pLevel->eLevelId)->nWaypoint == 0xFF)
++        return 0;
++    for (int nY = 0; nY < pLevel->pOutdoors->nGridHeight; ++nY)
++        for (int nX = 0; nX < pLevel->pOutdoors->nGridWidth; ++nX)
++            if (DRLGGRID_GetGridEntry(&pLevel->pOutdoors->pGrid[0], nX, nY) == 0x32B)
++            {
++                D2DrlgCoordStrc tWaypoint = {};
++                tWaypoint.nPosX = pLevel->nPosX + 8 * nX;
++                tWaypoint.nPosY = pLevel->nPosY + 8 * nY;
++                tWaypoint.nWidth = 8;
++                tWaypoint.nHeight = 8;
++                return DRLGOUTDOORS_SpawnPresetFarAway(pLevel, &tWaypoint, 0x336, -1, 0, 15);
++            }
++    return 0;
++}
++
+ // 0x0067E6A0
+ static void DRLGOUTSIEGE_SpawnAct4Presets(D2DrlgLevelStrc* pLevel)
+ {
+-    if (pLevel->eLevelId == LEVEL_CITYOFTHEDAMNED)
++    if (pLevel->eLevelId == LEVEL_CITYOFTHEDAMNED
++        || DATATBLS_GetLevelsTxtRecord(pLevel->eLevelId)->nWaypoint != 0xFF)   // Iblis Engine: a mod's waypoint in the others (0524)
+     {
+         DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, 0x32B, -1, 0, 15);
+     }
++    const int bIzualFar = IBLIS_IzualFarFromWaypoint(pLevel);
+ 
+     int nFirst = gAct4FirstPresetBase[pLevel->eLevelId - 104];
+     int nSecond = gAct4SecondPresetBase[pLevel->eLevelId - 104];
+@@ -811,7 +836,7 @@
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nFirst + 3, -1, 0, 15);
+     DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, nFirst + 3, -1, 0, 15);
+ 
+-    if (pLevel->eLevelId == LEVEL_PLAINSOFDESPAIR)
++    if (pLevel->eLevelId == LEVEL_PLAINSOFDESPAIR && !bIzualFar)
+     {
+         DRLGOUTDOORS_SpawnOutdoorLevelPreset(pLevel, 0x336, -1, 0, 15);
+     }
+diff -ruN a/Source/D2Common/DUNGEON/Dungeon.cpp b/Source/D2Common/DUNGEON/Dungeon.cpp
+--- a/Source/D2Common/DUNGEON/Dungeon.cpp	2026-12-24 17:03:20.252947428 -0800
++++ b/Source/D2Common/DUNGEON/Dungeon.cpp	2026-12-24 16:58:01.296372467 -0800
+@@ -644,6 +644,17 @@
+             tCoord.nX = 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosX + 2 * nSquareX + 1;
+             tCoord.nY = 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosY + 2 * nSquareY + 1;
+         }
++        // Iblis Engine (0524): a way into a mod's level that comes out by its waypoint stands behind it, not on it
++        else if (nTileIndex == 11 && nLevelId > 136 && pRoom->pDrlgRoom && DRLGROOM_HasWaypoint(pRoom->pDrlgRoom))
++        {
++            D2CoordStrc tBehind = { tCoord.nX - 12, tCoord.nY - 12 };
++            D2ActiveRoomStrc* pBehind = COLLISION_GetRoomBySubTileCoordinates(pRoom, tBehind.nX, tBehind.nY);
++            if (pBehind && COLLISION_GetFreeCoordinates(pBehind, &tBehind, nUnitSize, 0x1C09, 0))
++            {
++                pRoom = pBehind;
++                tCoord = tBehind;
++            }
++        }
+         // Iblis Engine (0507): a mod's level may have no entrance of its own, and the middle of it no ground to stand on (a
+         // maze of the River of Flame's pieces): the nearest room that has some then
+         if (nLevelId > 136 && !COLLISION_GetFreeCoordinates(pRoom, &tCoord, nUnitSize, 0x1C09, 0))

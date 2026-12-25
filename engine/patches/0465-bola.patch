@@ -1,0 +1,294 @@
+diff -ruN a/Source/D2Client/SKILLS/Skills.cpp b/Source/D2Client/SKILLS/Skills.cpp
+--- a/Source/D2Client/SKILLS/Skills.cpp	2026-12-24 13:04:50.327639189 -0800
++++ b/Source/D2Client/SKILLS/Skills.cpp	2026-12-24 13:13:36.693945986 -0800
+@@ -2969,6 +2969,8 @@
+     return nResult;
+ }
+ 
++int __fastcall SKILLDESC_IblisCltDo120_Shot(D2UnitStrc*, int, int);   // UI/SkillDesc_004E1FF0.cpp (0465)
++static const int gbIblisCltDo120 = (SKILLS_RegisterCltDoFunction(120, &SKILLDESC_IblisCltDo120_Shot), 1);
+ static const int gbIblisCltDo109 = (SKILLS_RegisterCltDoFunction(109, &SKILLS_CltDo109_EldritchBlast), 1);
+ 
+ // Iblis Engine (engine/patches/0281): D2R's client do 98 (Sigil Death Explosion; 3.4 build 95032 0x1401FDBA0, verified
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 13:04:50.304033783 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 13:13:36.685945986 -0800
+@@ -1045,7 +1045,7 @@
+ }
+ 
+ // 0x004F47B0
+-int __fastcall SKILLDESC_CltDoTargetedMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++static int SKILLDESC_TargetedMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int bStraight)
+ {
+     if (!SKILLS_GetSkillsTxtRecord(nSkillId))
+     {
+@@ -1082,6 +1082,12 @@
+     tMissileParams.nSkill = nSkillId;
+     tMissileParams.nSkillLevel = nSkillLevel;
+     tMissileParams.nMissile = nMissile;
++    if (bStraight)   // Iblis Engine (0465): on past the spot he clicked
++    {
++        tMissileParams.pTarget = 0;
++        MISSILE_CreateClientMissile(&tMissileParams);
++        return 1;
++    }
+     if (!pTarget)
+     {
+         tMissileParams.dwFlags = 0x420;
+@@ -1107,6 +1113,18 @@
+     return 1;
+ }
+ 
++// 0x004F47B0
++int __fastcall SKILLDESC_CltDoTargetedMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    return SKILLDESC_TargetedMissile(pUnit, nSkillId, nSkillLevel, 0);
++}
++
++// Iblis Engine: client do 120, skill server do 187's half (engine/patches/0465)
++int __fastcall SKILLDESC_IblisCltDo120_Shot(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    return SKILLDESC_TargetedMissile(pUnit, nSkillId, nSkillLevel, 1);
++}
++
+ // 0x004F48F0
+ int __fastcall SKILLDESC_CltDoMirrorMissiles(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 12:06:29.267426886 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 13:13:36.677945986 -0800
+@@ -7507,3 +7507,16 @@
+     return MISSMODE_SrvDo01_BasicMissile(pGame, pMissile);
+ }
+ static const int gbIblisSrvDo52 = ((gpfnMissileSrvDoFunctions[52] = &MISSMODE_IblisSrvDo52_Storm), 1);
++
++// Iblis Engine: a bola's missile, missile server hit 62 (engine/patches/0465; Iblis: Scions' Bola Shot; SKILLS/SkillNec.cpp):
++// it wraps the monster it hits, and its own damage applies as any missile's.
++void __fastcall IBLIS_BolaWrap(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel);
++static int __fastcall MISSMODE_IblisSrvHit62_Bola(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    if (!pUnit || !pOwner)
++        return 1;   // a wall, or its time is up
++    IBLIS_BolaWrap(pGame, pOwner, pUnit, MISSILE_GetSkill(pMissile), MISSILE_GetLevel(pMissile));
++    return 3;   // its damage, and its end
++}
++static const int gbIblisSrvHit62 = ((gpfMissileSrvHitFn[62] = &MISSMODE_IblisSrvHit62_Bola), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 12:06:29.253434215 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 13:13:36.657945985 -0800
+@@ -5471,12 +5471,14 @@
+     int nX, nY, nDamage;   // a burst
+     int nEnemyGUID;        // or, 0 and up, who he springs back from (server do 186)
+     int nFar;
++    int nBolaGUID;         // or, 0 and up, whom a bola is wrapped round (0465); its place is kept in nX, nY
+ };
+-static IblisHunt gIblisHunts[64];
++static const int gnIblisHunts = 128;
++static IblisHunt gIblisHunts[gnIblisHunts];
+ 
+ static IblisHunt* IBLIS_HuntNew(D2GameStrc* pGame, D2UnitStrc* pOwner, int nWait, int nSkillId, int nSkillLevel)
+ {
+-    for (int i = 0; i < 64; ++i)
++    for (int i = 0; i < gnIblisHunts; ++i)
+     {
+         IblisHunt& t = gIblisHunts[i];
+         if (t.pGame)
+@@ -5488,6 +5490,7 @@
+         t.nSkill = nSkillId;
+         t.nSkillLevel = nSkillLevel;
+         t.nEnemyGUID = -1;
++        t.nBolaGUID = -1;
+         return &t;
+     }
+     return 0;
+@@ -5654,11 +5657,40 @@
+ // Iblis Engine (engine/patches/0464): server do 186, a shot that springs back (Iblis: Scions' Evasive Shot): do 10's shot
+ // (srvmissilea from a bow, srvmissileb from a crossbow, calc1 percent more damage); and with an enemy within aurarangecalc
+ // sub-tiles of him, he springs back from the nearest, calc2 sub-tiles or as far as there is room, still facing it.
+-int __fastcall SKILLS_SrvDo010_GuidedArrow_BoneSpirit(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
++int __fastcall D2GAME_GetXAndYFromTargetUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, int* pX, int* pY);
++void __fastcall SKILLS_AddDamagePercentBonus(D2UnitStrc* pUnit, D2_INTPTR nBonus);
++// Iblis Engine (engine/patches/0465): skill server do 187, a shot that flies straight on: srvmissilea from a bow, srvmissileb from
++// a crossbow, calc1 percent more damage, as do 10, whose arrow ends at the spot he clicked to look for a target there. Its
++// client's half is client do 120.
++int __fastcall SKILLS_IblisSrvDo187_Shot(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit)
++        return 0;
++    pUnit->dwFlags |= 0x40;
++    D2MissileStrc tParams = {};
++    if (!D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &tParams.nTargetX, &tParams.nTargetY))
++        return 0;
++    tParams.nMissile = UNITS_GetWeaponClass(pUnit) != 1 && pTxt->wSrvMissileB >= 0 ? pTxt->wSrvMissileB : pTxt->wSrvMissileA;
++    if (tParams.nMissile < 0 || tParams.nMissile >= sgptDataTables->nMissilesTxtRecordCount)
++        return 0;
++    tParams.dwFlags = 0x20;
++    tParams.pOwner = pUnit;
++    tParams.pOrigin = pUnit;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    tParams.nInitArg = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    if (tParams.nInitArg)
++        tParams.pInitFunc = SKILLS_AddDamagePercentBonus;
++    MISSILES_CreateMissileFromParams(pGame, &tParams);
++    return 1;
++}
++static const int gbIblisSrvDo187 = (SKILLS_RegisterSrvDoFunction(187, &SKILLS_IblisSrvDo187_Shot), 1);
++
+ int __fastcall SKILLS_IblisSrvDo186_ShotAndBack(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+-    if (!pTxt || !pUnit || !SKILLS_SrvDo010_GuidedArrow_BoneSpirit(pGame, pUnit, nSkillId, nSkillLevel))
++    if (!pTxt || !pUnit || !SKILLS_IblisSrvDo187_Shot(pGame, pUnit, nSkillId, nSkillLevel))
+         return 0;
+     if (pUnit->dwUnitType != UNIT_PLAYER)
+         return 1;
+@@ -5677,13 +5709,108 @@
+ 
+ extern "C" int gnIblisSpringBack;   // PLAYER/PlrModes.cpp
+ void __fastcall StartModeID(D2GameStrc* ptGame, D2UnitStrc* pPlayer, D2SkillStrc* pSkill, int nMode, int nUnitType, int nTargetGUID, int bAllowReEnter); // 0x00580A70
++
++// Iblis Engine (engine/patches/0465): a bola (missile server hit 62; Iblis: Scions' Bola Shot) wraps the monster it hits: the
++// skill's auratargetstate for auralencalc frames, and then, where the monster is or fell, the skill's elemental damage to
++// each enemy within aurarangecalc, never missing. The skill's srvmissilec is its picture (one of client do 80 sent nowhere),
++// a and b being the arrow and the bolt. Each bola goes off for itself.
++void __fastcall IBLIS_BolaWrap(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pOwner || pOwner->dwUnitType != UNIT_PLAYER || !pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget))
++        return;
++    const int nWait = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    IblisHunt* p = IBLIS_HuntNew(pGame, pOwner, nWait > 0 ? nWait < 99 ? nWait : 99 : 25, nSkillId, nSkillLevel);
++    if (!p)
++        return;
++    p->nBolaGUID = pTarget->dwUnitId;
++    p->nX = CLIENTS_GetUnitX(pTarget);
++    p->nY = CLIENTS_GetUnitY(pTarget);
++    if (pTxt->wAuraTargetState <= 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pOwner;
++    tCurse.pTarget = pTarget;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = nWait > 0 ? nWait : 25;
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->wAuraTargetState;
++    SKILLS_ApplyStateEffect(&tCurse);
++}
++
++static void IBLIS_BolaBurst(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(t.nSkill);
++    if (!pTxt)
++        return;
++    const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, t.nSkill, t.nSkillLevel);
++    int anHit[64];
++    int nHit = 0, nPrev = -1;
++    for (int i = 0; i < 128 && nHit < 64; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, t.nX, t.nY, nRange > 0 ? nRange : 5, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget->dwUnitType == UNIT_MONSTER)
++            anHit[nHit++] = nPrev;
++    }
++    for (int i = 0; i < nHit; ++i)
++    {
++        D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, anHit[i]);
++        if (!pTarget || SUNIT_IsDead(pTarget))
++            continue;
++        D2DamageStrc tDamage = {};
++        D2GAME_RollElementalDamage(pOwner, &tDamage, t.nSkill, t.nSkillLevel);
++        tDamage.wResultFlags = 1 | 4 | pTxt->wResultFlags;
++        tDamage.dwHitFlags = pTxt->dwHitFlags;
++        SUNITDMG_ExecuteEvents(pGame, pOwner, pTarget, 1, &tDamage);
++        SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
++    }
++    if (pTxt->wSrvMissileC < 0)
++        return;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pOwner;
++    tParams.nX = tParams.nTargetX = t.nX;
++    tParams.nY = tParams.nTargetY = t.nY;
++    tParams.nMissile = pTxt->wSrvMissileC;
++    tParams.nSkill = t.nSkill;
++    tParams.nSkillLevel = t.nSkillLevel;
++    if (D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams))
++        IBLIS_MissileSendToClients(pGame, pMissile);
++}
++
++// Iblis Engine (engine/patches/0465): the percent more damage a player with the itemstatcost.txt stat `skill_steadyaim`
++// (Iblis: Scions' Steady Aim) does himself to monsters while no enemy is within 8 sub-tiles of him
++extern "C" int IBLIS_SteadyPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_steadyaim");
++    if (nStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
++        return 0;
++    const int nPercent = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nPercent <= 0 || IBLIS_HuntNearest(pGame, pAttacker, 0, CLIENTS_GetUnitX(pAttacker), CLIENTS_GetUnitY(pAttacker), 8))
++        return 0;
++    return nPercent;
++}
++
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+-    for (int i = 0; i < 64; ++i)
++    for (int i = 0; i < gnIblisHunts; ++i)
+     {
+         IblisHunt& t = gIblisHunts[i];
+         if (t.pGame != pGame)
+             continue;
++        if (t.nBolaGUID >= 0)
++            if (D2UnitStrc* pWrapped = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nBolaGUID))
++            {
++                t.nX = CLIENTS_GetUnitX(pWrapped);
++                t.nY = CLIENTS_GetUnitY(pWrapped);
++            }
+         const int nWait = (int)(t.nFrame - pGame->dwGameFrame);
+         if (nWait > 0 && nWait < 100)
+             continue;
+@@ -5692,7 +5819,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nEnemyGUID < 0)
++        if (tNow.nBolaGUID >= 0)
++            IBLIS_BolaBurst(pGame, pOwner, tNow);
++        else if (tNow.nEnemyGUID < 0)
+             IBLIS_MarkBurst(pGame, pOwner, tNow);
+         else if (!SUNIT_IsDead(pOwner) && SUNIT_GetServerUnit(pGame, UNIT_MONSTER, tNow.nEnemyGUID))
+         {
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 12:06:29.261121340 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 13:13:36.665945986 -0800
+@@ -2058,6 +2058,7 @@
+ 
+ // 0x0057C1E0
+ extern "C" int IBLIS_MarkPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0464)
++extern "C" int IBLIS_SteadyPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0465)
+ void __fastcall SUNITDMG_CalculateTotalDamage(D2GameStrc* game,D2UnitStrc* attacker,D2UnitStrc* defender,D2DamageStrc* damage)
+ {
+     Context c;
+@@ -2091,10 +2092,12 @@
+         } while(--remaining);
+     }
+     // Iblis Engine (engine/patches/0464): what its hunter and hers do to a marked enemy
+-    if(const int nMark=IBLIS_MarkPercent(game,attacker,defender))
++    // and (0465) what a player does who takes his time, one after the other
++    const int anMore[2]={IBLIS_MarkPercent(game,attacker,defender),IBLIS_SteadyPercent(game,attacker,defender)};
++    for(int nMore=0;nMore<2;++nMore) if(anMore[nMore]>0)
+     {
+         int* const apDamage[6]={(int*)&damage->dwPhysDamage,(int*)&damage->dwFireDamage,(int*)&damage->dwLtngDamage,(int*)&damage->dwColdDamage,(int*)&damage->dwMagDamage,(int*)&damage->dwPoisDamage};
+-        for(int i=0;i<6;++i) if(*apDamage[i]>0) *apDamage[i]=DATATBLS_ApplyRatio(*apDamage[i],100+nMark,100);
++        for(int i=0;i<6;++i) if(*apDamage[i]>0) *apDamage[i]=DATATBLS_ApplyRatio(*apDamage[i],100+anMore[nMore],100);
+     }
+     SUNITEVENT_Trigger(game,11,defender,attacker,damage);
+     SUNITDMG_ApplyFreezeDurationModifiers(&c);

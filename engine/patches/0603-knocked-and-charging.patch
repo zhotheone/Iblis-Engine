@@ -1,0 +1,147 @@
+diff -ruN a/Source/D2Client/ENGINE/GfxUtil.cpp b/Source/D2Client/ENGINE/GfxUtil.cpp
+--- a/Source/D2Client/ENGINE/GfxUtil.cpp	2026-12-24 00:52:26.295344570 -0800
++++ b/Source/D2Client/ENGINE/GfxUtil.cpp	2026-12-24 00:52:26.371233979 -0800
+@@ -187,6 +187,7 @@
+ 
+ unsigned int gaObjModeTokens[8];                                                            // 0x007C8960
+ 
++extern "C" int IBLIS_MonsterKnockDist(int nClass);   // Iblis Engine: D2Common/COMPOSIT/Composit.cpp (0603)
+ unsigned int gaMonModeTokens[16];                                                             // 0x007C8980
+ 
+ unsigned int gaClassTokens[3];                                                              // 0x007C89C0
+@@ -1809,7 +1810,7 @@
+ 
+ found:
+ 
+-    pToken->dwModeToken = gaMonModeTokens[nMode];
++    pToken->dwModeToken = gaMonModeTokens[nMode == 13 && IBLIS_MonsterKnockDist(pToken->nUnitIndex) ? 3 : nMode];   // Iblis Engine (0603)
+     const int nClass = pToken->nUnitIndex;
+     const unsigned int nComponentId = pToken->nComponent;
+     const unsigned char nIndex = pClassInfo->aComp[nRow][nComponentId];
+@@ -2284,7 +2285,7 @@
+         case 1:
+         {
+             const int nMonMode = pToken->nMode;
+-            pToken->dwModeToken = gaMonModeTokens[nMonMode];
++            pToken->dwModeToken = gaMonModeTokens[nMonMode == 13 && IBLIS_MonsterKnockDist(pToken->nUnitIndex) ? 3 : nMonMode];   // Iblis Engine (0603)
+             const unsigned char nComp = pComp->nComponent;
+             const unsigned char nIndex = GFXUTIL_GetMonComponentIndex(pUnit, nComp);
+             if (nMonMode != 0 && nMonMode != 0xC)
+diff -ruN a/Source/D2Common/COMPOSIT/Composit.cpp b/Source/D2Common/COMPOSIT/Composit.cpp
+--- a/Source/D2Common/COMPOSIT/Composit.cpp	2026-12-24 00:52:26.282505136 -0800
++++ b/Source/D2Common/COMPOSIT/Composit.cpp	2026-12-24 00:52:26.369696818 -0800
+@@ -431,6 +431,19 @@
+     return SFileFileExists(szPath);
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++// Iblis Engine (engine/patches/0603): how far a blow throws a monster of a mod's monstats2.txt "knockdist" back, in
++// sub-tiles; 0 for one without. Such a monster has no knockback art and is drawn with its get-hit animation
++extern "C" int IBLIS_MonsterKnockDist(int nClass)
++{
++    static const int nColumn = IBLIS_ModColumnId("monstats2", "knockdist");
++    if (nColumn < 0 || nClass < 0 || nClass >= sgptDataTables->nMonStatsTxtRecordCount)
++        return 0;
++    const int nDist = IBLIS_ModColumnInt(nColumn, (short)sgptDataTables->pMonStatsTxt[nClass].wMonStatsEx, 0);
++    return nDist > 0 && nDist < 64 ? nDist : 0;
++}
++
+ // 0x0064F5B0
+ void __stdcall D2Common_10884_COMPOSIT_unk(D2UnitStrc* unit,int cls,int mode,int type,D2InventoryStrc* inv,char* path,int* weapon,int full,int determine) {
+  unsigned int clsCode;
+@@ -461,7 +474,7 @@
+   char w[4],c[4],m[4];
+   D2MonStatsTxt* record=DATATBLS_GetMonStatsTxtRecord(cls);if(!record)return;
+   clsCode=record->dwCode;
+-  modeCode=DATATBLS_GetMonModeTxtRecord(mode,1)->dwToken;
++  modeCode=DATATBLS_GetMonModeTxtRecord(mode==13 && IBLIS_MonsterKnockDist(cls) ? 3 : mode,1)->dwToken;   // Iblis Engine (0603)
+   if(mode && mode!=12){int weaponId;*weapon=COMPOSIT_GetWeaponClassCode(unit,1,cls,mode,inv,&weaponId);}
+   else{if(MONSTERREGION_CheckMonStats2Flag(cls,16)){int weaponId;*weapon=COMPOSIT_GetWeaponClassCode(unit,1,cls,mode,inv,&weaponId);}else *weapon=0x20687468;}
+   for(unsigned int i=0;i<gnCompositMonsterModeCount;++i)if(mode==gaCompositMonsterModes[i].nWeaponClassId)modeCode=gaCompositMonsterModes[i].code;
+diff -ruN a/Source/D2Common/DATATBLS/Sequence.cpp b/Source/D2Common/DATATBLS/Sequence.cpp
+--- a/Source/D2Common/DATATBLS/Sequence.cpp	2026-12-24 00:52:26.283484143 -0800
++++ b/Source/D2Common/DATATBLS/Sequence.cpp	2026-12-24 00:52:26.372184632 -0800
+@@ -1441,6 +1441,52 @@
+     return -1;
+ }
+ 
++// Iblis Engine (engine/patches/0603): Charge's sequence for a whole-sprite class (docs/MODDING.md, "Whole-sprite classes"). 1.14d's
++// ends with seven frames of the Paladin's swing, struck at his seventh; such a class's swing has its own length and its own frame of
++// the blow (its AnimData record), so the seven are taken about that one
++D2AnimDataRecordStrc* __fastcall DATATBLS_GetAnimDataRecord(D2UnitStrc* pUnit, int nClassId, int nMode, int nUnitType, D2InventoryStrc* pInventory);
++extern "C" int IBLIS_ModClassWholeSprite(int nClass);
++static D2AnimSeqRecordStrc* DATATBLS_IblisChargeRecord(D2UnitStrc* pUnit, D2AnimSeqRecordStrc* pRecord)
++{
++    static D2AnimSeqTxt aFrames[8][15];
++    static D2AnimSeqRecordStrc aRecords[8];
++    static unsigned int nNext;
++    if (!pRecord->pAnimSeqTxtRecord)
++        return pRecord;
++    const D2AnimDataRecordStrc* pAnim = DATATBLS_GetAnimDataRecord(pUnit, pUnit->dwClassId, PLRMODE_ATTACK1, 0, pUnit->pInventory);
++    const int nFrames = pAnim ? (int)pAnim->dwFrames : 0;
++    int nHit = 0;
++    while (nHit < nFrames && nHit < 144 && !pAnim->pFrameFlags[nHit])
++        ++nHit;
++    if (nFrames < 8 || nFrames > 144 || nHit >= nFrames)
++        return pRecord;
++    D2AnimSeqTxt aNew[15];
++    for (int i = 0; i < 15; ++i)
++    {
++        aNew[i] = gaPlayerSequenceCharge[i];
++        static const int aBack[4] = { 4, 2, 1, 0 };
++        if (i >= 8)
++        {
++            const int nFrame = i <= 11 ? nHit - aBack[i - 8] : nHit + (nFrames - 1 - nHit) * (i - 11) / 3;
++            aNew[i].nFrame = (unsigned char)(nFrame < 0 ? 0 : nFrame);
++        }
++    }
++    for (int n = 0; n < 8; ++n)   // one for each swing in use, never changed while it is
++    {
++        int bSame = aRecords[n].pAnimSeqTxtRecord != 0;
++        for (int i = 8; bSame && i < 15; ++i)
++            bSame = aFrames[n][i].nFrame == aNew[i].nFrame;
++        if (bSame)
++            return &aRecords[n];
++    }
++    const unsigned int nSlot = nNext++ % 8;
++    for (int i = 0; i < 15; ++i)
++        aFrames[nSlot][i] = aNew[i];
++    aRecords[nSlot] = *pRecord;
++    aRecords[nSlot].pAnimSeqTxtRecord = aFrames[nSlot];
++    return &aRecords[nSlot];
++}
++
+ // 0x00663310
+ static D2AnimSeqRecordStrc* DATATBLS_GetSeqRecordFromUnit(D2UnitStrc* pUnit)
+ {
+@@ -1470,6 +1516,8 @@
+         int nWClassIndex = DATATBLS_GetWeaponClassIndexFromUnit(pUnit);
+         SEQ_ASSERT(nWClassIndex != -1, 1331);
+         pSeqRecord = &pWeaponSequences->weaponRecords[nWClassIndex];
++        if (nSequenceNum == 4 && pUnit && IBLIS_ModClassWholeSprite(pUnit->dwClassId))
++            pSeqRecord = DATATBLS_IblisChargeRecord(pUnit, pSeqRecord);   // Iblis Engine (0603)
+     }
+     else if (nUnitType == 1 && DATATBLS_GetMonStatsTxtRecord(pUnit == 0 ? -1 : pUnit->dwClassId))
+     {
+diff -ruN a/Source/D2Game/MONSTER/MonsterMode.cpp b/Source/D2Game/MONSTER/MonsterMode.cpp
+--- a/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-24 00:52:26.291695966 -0800
++++ b/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-24 00:52:26.371899228 -0800
+@@ -1780,6 +1780,8 @@
+ {
+ }
+ 
++extern "C" int IBLIS_MonsterKnockDist(int nClass);   // Iblis Engine: D2Common/COMPOSIT/Composit.cpp (0603)
++
+ // 0x005A77D0
+ int __fastcall MONSTERMODE_StartKnockback(D2GameStrc* pGame, D2ModeChangeStrc* pModeChange)
+ {
+@@ -1812,6 +1814,8 @@
+         {
+             PATH_SetDist(pPath, 10);
+         }
++        if (const int nIblisDist = IBLIS_MonsterKnockDist(pUnit->dwClassId))
++            PATH_SetDist(pPath, (unsigned char)nIblisDist);   // Iblis Engine (0603)
+         PATH_CalculatePath(pPath, pUnit, 0);
+         SUNIT_SetCombatMode(pGame, pUnit, 13);
+     }

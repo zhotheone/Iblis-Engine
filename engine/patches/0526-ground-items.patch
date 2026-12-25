@@ -1,0 +1,13 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitInactive.cpp b/Source/D2Game/UNIT/SUnitInactive.cpp
+--- a/Source/D2Game/UNIT/SUnitInactive.cpp	2026-12-24 19:33:33.675339926 -0800
++++ b/Source/D2Game/UNIT/SUnitInactive.cpp	2026-12-24 19:33:33.675464843 -0800
+@@ -317,7 +317,8 @@
+     tNode.nBitstreamSize = ITEMS_SerializeItemToBitstream(pItem, tNode.pBitstream, sizeof(tNode.pBitstream), 1, 1, 0);
+     tNode.nFrame = ITEMS_GetGroundRemovalTime(pGame, pItem);
+ 
+-    const int nNodeSize = tNode.nBitstreamSize + 15;
++    // Iblis Engine (0526): 1.14d adds 15, its header's 14 bytes and one; on x64 the header is 18, and the item lost its last 3 bytes
++    const int nNodeSize = tNode.nBitstreamSize + (int)(tNode.pBitstream - (unsigned char*)&tNode) + 1;
+     D2InactiveItemNodeStrc* pItemNode = (D2InactiveItemNodeStrc*)FOG_AllocPool(pGame->pMemoryPool, nNodeSize, ".\\UNIT\\SUnitInactive.cpp", 0x1E2, 0);
+     memcpy(pItemNode, &tNode, nNodeSize);
+ 

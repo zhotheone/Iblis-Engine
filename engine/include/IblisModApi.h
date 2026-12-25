@@ -394,6 +394,21 @@ typedef struct IblisMissileHit
 } IblisMissileHit;
 typedef void (*IblisMissileHitFn)(const IblisMissileHit* pHit);
 
+/* An arrow.land behaviour (engine/patches/0600), registered under a states.txt state's name, runs on the server where a player in that
+ * state lands a shot: a missile of his that carries his weapon's damage (missiles.txt SrcDamage), on each unit it hits, and where it
+ * ends when that hit nothing (a wall, its range, a missile.move behaviour's end). The Skill commands act for the player; SkillAs
+ * names the skill they use. */
+typedef struct IblisArrowLand
+{
+    int nSize;                  /* sizeof(IblisArrowLand) as the engine fills it */
+    const char* szMissile;
+    int nX, nY;                 /* in sub-tiles: what it hit, or where it ended */
+    unsigned int nOwnerId;      /* the player */
+    int nTargetType;            /* what it hit (IBLIS_UNIT_...), -1 for nothing */
+    unsigned int nTargetId;
+} IblisArrowLand;
+typedef void (*IblisArrowLandFn)(const IblisArrowLand* pLand);
+
 /* An item.use behaviour, registered under an item's code (items.txt's code, case-blind), runs on the server when a
  * player uses such an item (a right click in the inventory), before the game's own use. It returns 0 to leave the
  * use to the game, 1 when the item is used up (it goes), 2 when it is not used (it stays, and the user says he
@@ -670,6 +685,8 @@ typedef struct IblisTemper
     /* properties.txt codes with the values they take: "addxp=10;mag%=-10;gethit-skill:Poison Nova=25,20" (after a colon
      * the property's parameter, a skill's name or a number; after "=" its min, and its max after a comma) */
     const char* szProperties;
+    /* since engine/patches/0529 */
+    int bJewelSocket;           /* 1 gives an item whose base can't hold sockets (a ring, an amulet, a belt) one, for a jewel only */
 } IblisTemper;
 
 /* "worn.effect" (engine/patches/0505): registered as "worn:<an itemstatcost.txt Stat>", it is asked on the server when
@@ -683,6 +700,11 @@ typedef struct IblisTemper
 #define IBLIS_WORN_DEATH 6      /* he dies, his items still on him */
 #define IBLIS_WORN_BLOCKCHANCE 7    /* his chance to block a blow or missile is about to be rolled: nPercent is the chance
                                      * itself, in and out (Diablo II's items can't keep a negative block bonus) */
+#define IBLIS_WORN_SWITCH 8     /* he has changed to his other set of weapons (engine/patches/0606) */
+#define IBLIS_WORN_CAST 9       /* he is about to pay for a skill that costs mana, his target the other unit if he has one: nDamage is the
+                                 * cost in 256ths, and nPercent scales it (engine/patches/0527) */
+#define IBLIS_WORN_SECOND 10    /* a second has passed, the wearer alive (0527) */
+
 typedef struct IblisWornEffect
 {
     int nSize;                  /* sizeof(IblisWornEffect) as the engine fills it */
@@ -705,6 +727,9 @@ typedef struct IblisWornEffect
     int* pMemory;               /* eight ints kept for this player and stat while the game runs, 0 at first */
     /* since engine/patches/0292 (check nSize covers them) */
     int bTargetUndead, bTargetDemon;        /* what kind of monster the other unit is */
+    /* since engine/patches/0527 (check nSize covers them) */
+    int bNight;                 /* it is night in his act, as Diablo II's clock has it */
+    int bAtOnce;                /* POTION: out, 1 has a potion that heals over time give all its life now */
 } IblisWornEffect;
 typedef void (*IblisWornEffectFn)(IblisWornEffect* pEffect);
 /* "worn.item" (engine/patches/0292): as worn.effect, and named alike, but asked once for each different value of the stat
@@ -1142,7 +1167,10 @@ typedef struct IblisEngine
      * (szTextKey, a string key, at most 299 characters; null for nothing, or when done for the game's own line), what the page's last message button shows
      * again and the speech it plays (szLastKey a string key, szLastSound a sounds.txt row; null for none), and, with
      * bTell, the quest log button by the player's portrait, as when one of the game's own quests moves on. Send every
-     * quest at IBLIS_QUEST_JOIN; the client keeps them for the game. Returns 1 when sent. */
+     * quest at IBLIS_QUEST_JOIN; the client keeps them for the game. Returns 1 when sent. Since engine/patches/0521 szQuest
+     * may be a shipped quest of the manifest's "questLog" too, by its picture ("a4q3", Terror's End): with IBLIS_PANEL_ACTIVE szTextKey
+     * takes the place of the page's text while that quest is under way, with any other state the game's own is back; its
+     * state and its message button stay the game's. */
     int (*QuestPanelSet)(const char* szQuest, int nState, const char* szTextKey, const char* szLastKey, const char* szLastSound, int bTell);
     /* engine/patches/0290, from a quest.event behaviour: a mod's townsperson sells in Diablo II's own trade window. The
      * stock is the event's player's own and is there while the window is: TradeBegin empties it for the person nNpcId (a
@@ -1190,6 +1218,51 @@ typedef struct IblisEngine
      * event's player in the game's difficulty. nQuest is the quest's number in his save (27 Hell's Forge), nState 0 to 15
      * (0 the reward taken, 1 the reward waiting, 13 its goal reached: IBLIS_QUESTSTATE_...). */
     int (*QuestStateRead)(int nQuest, int nState);
+    /* engine/patches/0600: the skill (skills.txt name) and level the Skill commands use from here to the end of the behaviour that asks;
+     * level 0 for the acting unit's own. Returns the level, 0 when there is no such skill or he hasn't it. */
+    int (*SkillAs)(const char* szSkill, int nLevel);
+    /* engine/patches/0604, from a worn.item or worn.effect behaviour: 1 while the wearer uses the skill szSkill (skills.txt name) */
+    int (*WornSkill)(const char* szSkill);
+    /* engine/patches/0522, from a quest.event behaviour: in level nLevelId of the event's game, every living monster of monstats Id
+     * szMonster gets the state szState (states.txt) for good, or with bSet 0 loses it: the tint of a character made with
+     * QuestSpawnMonster, as a fixture's "state" is of one made with the level. Returns how many. */
+    int (*QuestMonsterState)(int nLevelId, const char* szMonster, const char* szState, int bSet);
+    /* engine/patches/0606, from a worn.effect or worn.item behaviour, for the player: a states.txt state for nFrames (0 ends it) with
+     * stats as SkillStates takes them (null for none); the frames it has left; its end put off by nAdd frames, to at most nMost
+     * from now, and what it has left then; an overlay.txt picture once on him, or on the other unit */
+    int (*WornState)(const char* szState, int nFrames, const char* szStats);
+    int (*WornStateLeft)(const char* szState);
+    int (*WornStateLonger)(const char* szState, int nAdd, int nMost);
+    int (*WornOverlay)(const char* szOverlay, int bTarget);
+    /* engine/patches/0523, from a quest.event behaviour. QuestRise: every object of objects.txt Name szObject whose InitFn is
+     * 200 rises, for the event's game, as a player comes near it (docs/MODDING.md); asked again for each new game.
+     * QuestTreasure: the event's monster (KILL) drops a treasure class (treasureclassex.txt) as well, with no pick of it
+     * nothing. QuestPanelTitle: the title of the mod's quest szQuest on the event's player's quest log from now on, for the
+     * game. Each returns 1 when done. Since the same patch QuestSpawnMonster also takes a superuniques.txt name, made with
+     * its minions, once a game as Diablo II has it. */
+    int (*QuestRise)(const char* szObject);
+    int (*QuestTreasure)(const char* szTreasureClass);
+    int (*QuestPanelTitle)(const char* szQuest, const char* szTitleKey);
+    /* engine/patches/0608, from a skill.cast behaviour: the caster's enemies within nRange sub-tiles of him that stand in nParts of the 64
+     * parts of a circle, its middle towards nX, nY, with no wall between, are blinded for nFrames as Dim Vision blinds, by its
+     * rules (bosses aren't, the difficulty shortens it). Returns how many. */
+    int (*SkillBlindFront)(int nX, int nY, int nRange, int nParts, int nFrames);
+    /* engine/patches/0610, from a skill.cast behaviour: the unit's state szState ends nFrames sooner, at the soonest next frame (a state
+     * that follows it, as SkillStates' second, keeps its own time). Returns the frames left of it, 0 when it hasn't the state. */
+    int (*SkillStateSooner)(int nUnitType, unsigned int nUnitId, const char* szState, int nFrames);
+    /* engine/patches/0527, from a worn.effect or worn.item behaviour. WornCharm: the other unit, a monster, fights for the wearer for
+     * nFrames, as Mind Blast wins one over (by its rules: not a boss, a champion or a unique). WornNear: a states.txt state for nFrames, with
+     * stats as SkillStates takes them, on every enemy of the wearer's within nRange sub-tiles. Returns how many. */
+    int (*WornCharm)(int nFrames);
+    int (*WornNear)(int nRange, const char* szState, int nFrames, const char* szStats);
+    /* engine/patches/0612, from a skill.cast behaviour: Diablo II's Taunt on every enemy within nRange sub-tiles of the caster that he sees,
+     * by the skill's own row (aurafilter, auratargetstate, aurastat1 to 6). Returns how many are taunted. */
+    int (*SkillTauntAround)(int nRange);
+    /* engine/patches/0613, from a skill.cast or a missile.hit behaviour. SkillShieldHit: the blow of the shield the caster holds, as Smite's,
+     * nPercent more than its own, wherever the unit is: the damage in whole points, 0 without a shield. SkillNextEnemy: the enemy Chain
+     * Lightning would go to next from (nX, nY), within nRange sub-tiles, having struck nLastId: 1 and which and where, or 0. */
+    int (*SkillShieldHit)(int nUnitType, unsigned int nUnitId, int nPercent);
+    int (*SkillNextEnemy)(int nX, int nY, int nRange, unsigned int nLastId, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
 } IblisEngine;
 #define IBLIS_QUESTSTATE_DONE 0
 #define IBLIS_QUESTSTATE_REWARD 1

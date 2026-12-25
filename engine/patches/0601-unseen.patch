@@ -1,0 +1,236 @@
+diff -ruN a/Source/D2Client/Unknown_004DC7B0.cpp b/Source/D2Client/Unknown_004DC7B0.cpp
+--- a/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 22:59:54.760897609 -0800
++++ b/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 22:59:54.855438999 -0800
+@@ -110,6 +110,25 @@
+     PATH_SetDirection(pOwner->pDynamicPath, nDirection);
+     *pOwner = tSaved;
+ }
++// Iblis Engine (engine/patches/0601): a player in a state of states.txt `Unseen` 1 is drawn see-through (GFX_DrawUnit's 1)
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++static int IBLIS_UnseenDrawn(D2UnitStrc* pUnit)
++{
++    static int nState = -2;
++    if (nState == -2)
++    {
++        nState = -1;
++        const int nColumn = IBLIS_ModTextColumnId("states", "unseen");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nState < 0; ++i)
++        {
++            const char* szUnseen = IBLIS_ModColumnText(nColumn, i);
++            if (szUnseen && szUnseen[0] == '1')
++                nState = i;
++        }
++    }
++    return nState >= 0 && pUnit && STATES_CheckState(pUnit, nState) ? 1 : 0;
++}
+ // Iblis Engine (engine/patches/0600): the missiles.txt row whose picture a player's shot (a missile that carries his weapon's damage)
+ // is drawn with while he is in a state whose states.txt ArrowMissile names it; -1 for its own
+ extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
+@@ -209,7 +228,7 @@
+     {
+     case 0:
+         PLRSKILLS_SkillSeqDoForward(pUnit, nColor);
+-        if (GFX_DrawUnit(pUnit, nColor, nX, nTempY, 0, 1) && pUnit)
++        if (GFX_DrawUnit(pUnit, nColor, nX, nTempY, IBLIS_UnseenDrawn(pUnit), 1) && pUnit)   // Iblis Engine (0601)
+             pUnit->dwFlags |= 0x10000000;
+         PLRSKILLS_SkillSeqDoBackward(pUnit, nColor);
+         break;
+diff -ruN a/Source/D2Game/Ai/AiThink.cpp b/Source/D2Game/Ai/AiThink.cpp
+--- a/Source/D2Game/Ai/AiThink.cpp	2026-12-23 22:59:54.743892872 -0800
++++ b/Source/D2Game/Ai/AiThink.cpp	2026-12-23 22:59:54.855290554 -0800
+@@ -619,6 +619,7 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_Unseen(D2UnitStrc* pUnit);   // Iblis Engine (0601): UNIT/SUnitDmg.cpp
+ // Iblis Engine: a monai.txt row a mod adds (148 on) names a native monster.ai behaviour (IblisModAi.h)
+ void __fastcall IBLIS_ModAiThink(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam);
+ static D2AiTableStrc gtIblisModAi = { 1, 0, (AiFn)&IBLIS_ModAiThink };
+@@ -1239,7 +1240,7 @@
+             for (D2ClientStrc* pClient = pGame->pClientList; pClient; pClient = pClient->pNext)
+             {
+                 D2UnitStrc* pPlayer = CLIENTS_GetPlayerFromClient(pClient, 0);
+-                if (!pPlayer || SUNIT_IsDead(pPlayer) || !UNITS_GetRoom(pPlayer)
++                if (!pPlayer || SUNIT_IsDead(pPlayer) || !UNITS_GetRoom(pPlayer) || IBLIS_Unseen(pPlayer)   // Iblis Engine (0601)
+                     || DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pPlayer)) != tState.nLevelId)
+                     continue;
+                 const int nDx = CLIENTS_GetUnitX(pPlayer) - nUnitX, nDy = CLIENTS_GetUnitY(pPlayer) - nUnitY;
+diff -ruN a/Source/D2Game/Ai/AiUtil.cpp b/Source/D2Game/Ai/AiUtil.cpp
+--- a/Source/D2Game/Ai/AiUtil.cpp	2026-12-23 22:59:54.744753940 -0800
++++ b/Source/D2Game/Ai/AiUtil.cpp	2026-12-23 22:59:54.854930727 -0800
+@@ -652,6 +652,7 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_Unseen(D2UnitStrc* pUnit);   // Iblis Engine (0601): UNIT/SUnitDmg.cpp
+ // 0x005DC970
+ static int __stdcall AIUTIL_CanSelectHostileTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget)
+ {
+@@ -665,6 +666,11 @@
+         return 0;
+     }
+ 
++    if (IBLIS_Unseen(pTarget))   // Iblis Engine (0601)
++    {
++        return 0;
++    }
++
+     if (STATES_CheckState(pTarget, STATE_INVIS))
+     {
+         switch (pTarget->dwUnitType)
+@@ -1655,6 +1661,11 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0601): how far a player is for a monster that looks for one: past everything while he is unseen
++static unsigned int IBLIS_SeenDistance(D2UnitStrc* pPlayer, int nX, int nY)
++{
++    return IBLIS_Unseen(pPlayer) ? 0x7FFFFFFFu : (unsigned int)AIUTIL_GetDistanceToCoordinates_NoUnitSize(pPlayer, nX, nY);
++}
+ // 0x005DD7F0
+ D2UnitStrc* __fastcall AIUTIL_FindAiTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiControlStrc* pAiControl, int* pDistance, int* pCombat)
+ {
+@@ -1691,7 +1702,7 @@
+     D2UnitStrc* pTarget = 0;
+     int nDistance;
+     unsigned int nMinDistance = 0x7FFFFFFF;
+-    if (!AIUTIL_ResolveTargetOverride(bCheckCollision, 0, &pTarget, &nDistance, pGame, pUnit))
++    if (!AIUTIL_ResolveTargetOverride(bCheckCollision, 0, &pTarget, &nDistance, pGame, pUnit) || IBLIS_Unseen(pTarget))   // Iblis Engine (0601)
+     {
+         if (STATLIST_GetUnitAlignment(pUnit) == 0)
+         {
+@@ -1719,7 +1730,7 @@
+                     D2_ASSERT(pCurrent && pCurrent->dwUnitType == 0, 0x5F6);
+                     if (nAct == pCurrent->nAct && UNITS_GetRoom(pCurrent) && !DUNGEON_IsRoomInTown(UNITS_GetRoom(pCurrent)))
+                     {
+-                        unsigned int nCurrentDistance = (unsigned int)AIUTIL_GetDistanceToCoordinates_NoUnitSize(pCurrent, nX, nY);
++                        unsigned int nCurrentDistance = IBLIS_SeenDistance(pCurrent, nX, nY);   // Iblis Engine (0601)
+                         if (nCurrentDistance < nMinDistance)
+                             nMinDistance = nCurrentDistance;
+                         if (nCurrentDistance < 55)
+@@ -1737,7 +1748,7 @@
+                                 if (!pNode)
+                                     break;
+                                 pCurrent = pNode->hUnit;
+-                                nCurrentDistance = (unsigned int)AIUTIL_GetDistanceToCoordinates_NoUnitSize(pCurrent, nX, nY);
++                                nCurrentDistance = IBLIS_SeenDistance(pCurrent, nX, nY);   // Iblis Engine (0601)
+                             }
+                         }
+                     }
+@@ -1749,7 +1760,7 @@
+                 D2UnitStrc* pCurrent = pNode->hUnit;
+                 if (nAct == pCurrent->nAct)
+                 {
+-                    const unsigned int nCurrentDistance = (unsigned int)AIUTIL_GetDistanceToCoordinates_NoUnitSize(pCurrent, nX, nY);
++                    const unsigned int nCurrentDistance = IBLIS_SeenDistance(pCurrent, nX, nY);   // Iblis Engine (0601)
+                     if (nCurrentDistance < (unsigned int)nDistance && (!bCheckCollision || !UNITS_TestCollisionWithUnit(pUnit, pCurrent, 4)))
+                     {
+                         nDistance = nCurrentDistance;
+@@ -1766,7 +1777,7 @@
+                 D2UnitStrc* pCurrent = pNode->hUnit;
+                 if (nAct == pCurrent->nAct)
+                 {
+-                    const unsigned int nCurrentDistance = (unsigned int)AIUTIL_GetDistanceToCoordinates_NoUnitSize(pCurrent, nX, nY);
++                    const unsigned int nCurrentDistance = IBLIS_SeenDistance(pCurrent, nX, nY);   // Iblis Engine (0601)
+                     if (nCurrentDistance < nAlternativeDistance && (!bCheckCollision || !UNITS_TestCollisionWithUnit(pUnit, pCurrent, 4)))
+                     {
+                         nAlternativeDistance = nCurrentDistance;
+@@ -1828,7 +1839,7 @@
+     D2UnitStrc* pTarget;
+     int nDistance;
+ 
+-    if (!AIUTIL_ResolveTargetOverride(0, 1, &pTarget, &nDistance, pGame, pUnit))
++    if (!AIUTIL_ResolveTargetOverride(0, 1, &pTarget, &nDistance, pGame, pUnit) || IBLIS_Unseen(pTarget))   // Iblis Engine (0601)
+     {
+         D2AiTargetArgsStrc arg;
+         arg.pTarget = 0;
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-23 22:59:54.755928690 -0800
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-23 22:59:54.853657140 -0800
+@@ -2506,9 +2506,11 @@
+ extern "C" void IBLIS_BladesUpdate(D2GameStrc* pGame);   // Iblis Engine (0459)
+ extern "C" void IBLIS_TimedPetsUpdate(D2GameStrc* pGame);   // Iblis Engine (0190)
+ extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit);   // Iblis Engine (0293): UNIT/SUnitDmg.cpp
++extern "C" void IBLIS_UnseenUpdate(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0601): UNIT/SUnitDmg.cpp
+ static void __fastcall IBLIS_ThrowRefillClient(D2ClientStrc* pClient, void* pContext)
+ {
+     IBLIS_StillUpdatePlayer(CLIENTS_GetPlayerFromClient(pClient, 0));   // Iblis Engine (0293)
++    IBLIS_UnseenUpdate((D2GameStrc*)pContext, CLIENTS_GetPlayerFromClient(pClient, 0));   // Iblis Engine (0601)
+     IBLIS_ThrowRefillPlayer((D2GameStrc*)pContext, CLIENTS_GetPlayerFromClient(pClient, 0));
+     IBLIS_LowLifePassives((D2GameStrc*)pContext, CLIENTS_GetPlayerFromClient(pClient, 0));   // Iblis Engine (0197), SkillAma.cpp
+ }
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 22:59:54.750450097 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-23 22:59:54.854441873 -0800
+@@ -1351,6 +1351,70 @@
+         nStat = IBLIS_StatIdByName("passive_still_critical");
+     return nStat;
+ }
++// Iblis Engine (engine/patches/0601): a player unseen. In a state of a mod's states.txt `Unseen` 1, that gives the itemstatcost.txt stat
++// `state_unseen` (how near, in sub-tiles, an enemy sees him), no monster finds him; the state ends when an enemy that near has nothing
++// in the way, or when he strikes, shoots or casts (a skill of skills.txt `KeepsUnseen` 1 aside, and the one that gave the state)
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++extern "C" int IBLIS_Unseen(D2UnitStrc* pUnit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_unseen");
++    return nStat >= 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER ? STATLIST_UnitGetStatValue(pUnit, nStat, 0) : 0;
++}
++int __stdcall STATLIST_GetSkillId(D2StatListStrc* pStatList);
++int __stdcall SKILLS_GetSkillIdFromSkill(D2SkillStrc* pSkill, const char* szFile, int nLine);
++D2StatListStrc* __stdcall STATLIST_GetStatListFromUnitAndState(D2UnitStrc* pUnit, int nState);
++void __stdcall STATLIST_ExpireUnitStatList(D2UnitStrc* pUnit, D2StatListStrc* pStatList);
++void __stdcall STATLIST_FreeStatList(D2StatListStrc* pStatList);
++D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount);
++int __fastcall UNITS_TestCollisionWithUnit(D2UnitStrc* pUnit1, D2UnitStrc* pUnit2, int nCollisionMask);
++extern "C" void IBLIS_UnseenUpdate(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    const int nRange = IBLIS_Unseen(pUnit);
++    if (nRange <= 0)
++        return;
++    static int nState = -2, nSkills = -2;
++    if (nState == -2)
++    {
++        nState = -1;
++        const int nColumn = IBLIS_ModTextColumnId("states", "unseen");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nState < 0; ++i)
++        {
++            const char* szUnseen = IBLIS_ModColumnText(nColumn, i);
++            if (szUnseen && szUnseen[0] == '1')
++                nState = i;
++        }
++        nSkills = IBLIS_ModColumnId("skills", "keepsunseen");
++    }
++    D2StatListStrc* pStatList = nState < 0 ? 0 : STATLIST_GetStatListFromUnitAndState(pUnit, nState);
++    if (!pStatList)
++        return;
++    int bEnds = 0;
++    const int nMode = pUnit->dwAnimMode;
++    if (nMode == 7 || nMode == 8 || (nMode >= 10 && nMode <= 16) || nMode == 18)   // a blow, a cast, a throw, a kick, a skill's own, a sequence
++    {
++        D2SkillStrc* pSkill = UNITS_GetUsedSkill(pUnit);
++        const int nSkill = pSkill ? SKILLS_GetSkillIdFromSkill(pSkill, __FILE__, __LINE__) : 0;
++        bEnds = nSkill != STATLIST_GetSkillId(pStatList) && !(nSkills >= 0 && IBLIS_ModColumnInt(nSkills, nSkill, 0));
++    }
++    int nCount = 0, nId = -1;
++    D2UnitStrc* pEnemy = bEnds ? 0 : SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nRange, 3, -1, &nCount);
++    for (int i = 0; pEnemy && i < nCount && !bEnds; ++i)
++    {
++        bEnds = !UNITS_TestCollisionWithUnit(pEnemy, pUnit, 4);
++        nId = pEnemy->dwUnitId;
++        pEnemy = SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, nRange, 3, nId, 0);
++    }
++    if (bEnds)
++    {
++        STATLIST_ExpireUnitStatList(pUnit, pStatList);
++        STATLIST_FreeStatList(pStatList);
++    }
++}
+ // each frame, for each player (GAME/Game.cpp): how many frames he has stood still
+ extern "C" void IBLIS_StillUpdatePlayer(D2UnitStrc* pUnit)
+ {

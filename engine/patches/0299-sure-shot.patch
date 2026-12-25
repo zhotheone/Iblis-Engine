@@ -1,0 +1,139 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 21:09:56.348191722 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 21:09:56.390910049 -0800
+@@ -6369,7 +6369,8 @@
+ 
+         if (pOwner && pTarget && (pMissilesTxtRecord->nMissileFlags[0] & gdwBitMasks[2]) && (unsigned int)pOwner->dwUnitType <= 1)
+         {
+-            if (STATES_CheckState(pOwner, STATE_PIERCE) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0))
++            if (STATLIST_UnitGetStatValue(pMissile, STAT_PIERCE_IDX, 0) > 5000   // Iblis Engine (0299): a sure missile
++                || STATES_CheckState(pOwner, STATE_PIERCE) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0))
+                 nResult = MISSILE_UseCharge(pMissile);
+         }
+ 
+@@ -6509,6 +6510,7 @@
+     return (unsigned int)lSeed;
+ }
+ 
++extern "C" int IBLIS_SkillSure(D2UnitStrc* pUnit, int nSkillId);   // Iblis Engine (0299): D2Common DATATBLS/DataTbls.cpp
+ // 0x004CD420
+ static void __stdcall MISSILE_RollPierce(D2UnitStrc* pOwner, D2UnitStrc* pMissile)
+ {
+@@ -6524,6 +6526,12 @@
+         return;
+     }
+ 
++    if (IBLIS_SkillSure(pOwner, MISSILE_GetSkill(pMissile)))   // Iblis Engine (0299): through all it hits
++    {
++        STATLIST_SetUnitStat(pMissile, STAT_PIERCE_IDX, 10000, 0);
++        return;
++    }
++
+     int nChance = IBLIS_SkillPierceValue(pOwner) + STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0);
+     if (!nChance)
+     {
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 21:09:56.339625461 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-23 21:09:56.387788885 -0800
+@@ -853,6 +853,19 @@
+     return nHeld <= 0 ? nCost : nHeld * nCut >= 100 ? 0 : nCost - (int)((long long)nCost * nHeld * nCut / 100);
+ }
+ 
++// Iblis Engine (engine/patches/0299): a skill of a mod's skills.txt SureStat (an itemstatcost.txt row's name) makes sure missiles
++// while its user has any of that stat (charges he holds, for one): critical, hitting without a roll, and going through all they
++// hit. A sure missile's stat 328 (what it may still pierce) is past IBLIS_SURE_PIERCE, which nothing of Diablo II's reaches
++extern "C" int IBLIS_SkillSure(D2UnitStrc* pUnit, int nSkillId)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("skills", "surestat");
++    if (nColumn < 0 || !pUnit || nSkillId < 0)
++        return 0;
++    const char* szStat = IBLIS_ModColumnText(nColumn, nSkillId);
++    const int nStat = szStat && *szStat ? IBLIS_StatIdByName(szStat) : -1;
++    return nStat >= 0 && STATLIST_UnitGetStatValue(pUnit, nStat, 0) > 0;
++}
++
+ extern "C" int IBLIS_SkillExtraCalc(int nSkillId, int nCalc)
+ {
+     if (nSkillId < 0 || nSkillId >= gnIblisSkillExtraCalc || nCalc < 5 || nCalc > 10)
+diff -ruN a/Source/D2Common/UNITS/Missile.cpp b/Source/D2Common/UNITS/Missile.cpp
+--- a/Source/D2Common/UNITS/Missile.cpp	2026-12-23 21:09:56.338932547 -0800
++++ b/Source/D2Common/UNITS/Missile.cpp	2026-12-23 21:09:56.388092883 -0800
+@@ -532,6 +532,7 @@
+     return SEED_RollRandomNumber(pSeed) & (nMax - 1);
+ }
+ 
++extern "C" int IBLIS_SkillSure(D2UnitStrc* pUnit, int nSkillId);   // Iblis Engine (0299): D2Common DATATBLS/DataTbls.cpp
+ extern "C" int IBLIS_StillCritical(D2UnitStrc* pUnit);   // Iblis Engine (0293): D2Game UNIT/SUnitDmg.cpp
+ 
+ // 0x0064A850
+@@ -1279,7 +1280,8 @@
+             if (gnIblisPendingMissileCrit) pMissileDamageData->nFlags |= 2;
+             gnIblisPendingMissileCrit = -1;
+         }
+-        else if (MISSILE_CheckCritical(pOwner, item)) pMissileDamageData->nFlags |= 2;
++        else if (IBLIS_SkillSure(pOwner, MISSILE_GetSkill(pMissile))   // Iblis Engine (0299)
++            || MISSILE_CheckCritical(pOwner, item)) pMissileDamageData->nFlags |= 2;
+         int bonus = 0;
+         if (item && item->dwUnitType == 4)
+         {
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 21:09:56.343492538 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 21:09:56.389259954 -0800
+@@ -4189,6 +4189,15 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0299): a sure missile (IBLIS_SkillSure as it was made)
++static int IBLIS_MissileSure(D2UnitStrc* pMissile)
++{
++    return pMissile && STATLIST_UnitGetStatValue(pMissile, 328, 0) > 5000 /* IBLIS_SURE_PIERCE */;
++}
++// it lands without the to-hit roll: every roll below here is a missile's, pMissile's (a macro, so that 0378's lines stay as they are)
++#define SUNITDMG_IsHitSuccessful(pAttacker, pDefender, nToHit, bMissile) \
++    (IBLIS_MissileSure(pMissile) || SUNITDMG_IsHitSuccessful(pAttacker, pDefender, nToHit, bMissile))
++
+ // 0x005ADA80
+ static int MISSMODE_GetPierceFlags(D2UnitStrc* pMissile)
+ {
+@@ -4557,7 +4566,7 @@
+     }
+ 
+     if (pOwner && pUnit && (pTxt->nMissileFlags[0] & gdwBitMasks[2])
+-        && (IBLIS_SkillPierceValue(pOwner) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0)))
++        && (IBLIS_MissileSure(pMissile) || IBLIS_SkillPierceValue(pOwner) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0)))
+     {
+         nPierceFlags = MISSMODE_GetPierceFlags(pMissile);
+     }
+@@ -4684,7 +4693,7 @@
+     }
+ 
+     if (pOwner && pUnit && (pTxt->nMissileFlags[0] & gdwBitMasks[2])
+-        && (IBLIS_SkillPierceValue(pOwner) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0)))
++        && (IBLIS_MissileSure(pMissile) || IBLIS_SkillPierceValue(pOwner) || STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0)))
+     {
+         nPierceFlags = MISSMODE_GetPierceFlags(pMissile);
+     }
+diff -ruN a/Source/D2Game/MISSILES/Missiles.cpp b/Source/D2Game/MISSILES/Missiles.cpp
+--- a/Source/D2Game/MISSILES/Missiles.cpp	2026-12-23 21:09:56.343470707 -0800
++++ b/Source/D2Game/MISSILES/Missiles.cpp	2026-12-23 21:09:56.389485849 -0800
+@@ -135,6 +135,7 @@
+     PLAYER_RestoreWeaponStats(pOwner, 0);
+ }
+ 
++extern "C" int IBLIS_SkillSure(D2UnitStrc* pUnit, int nSkillId);   // Iblis Engine (0299): D2Common DATATBLS/DataTbls.cpp
+ // 0x0059F940
+ static void __stdcall MISSILES_RollMissilePierce(D2UnitStrc* pMissile, D2UnitStrc* pOwner)
+ {
+@@ -154,6 +155,12 @@
+         return;
+     }
+ 
++    if (IBLIS_SkillSure(pOwner, MISSILE_GetSkill(pMissile)))   // Iblis Engine (0299): through all it hits
++    {
++        STATLIST_SetUnitStat(pMissile, STAT_PIERCE_IDX, 10000, 0);
++        return;
++    }
++
+     const int nPierceValue = IBLIS_SkillPierceValue(pOwner) + STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_PIERCE, 0);
+     if (!nPierceValue)
+     {

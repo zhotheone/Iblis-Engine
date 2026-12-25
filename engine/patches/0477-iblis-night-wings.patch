@@ -1,0 +1,207 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillBar.cpp b/Source/D2Game/SKILLS/SkillBar.cpp
+--- a/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-25 00:23:00.652561511 -0800
++++ b/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-25 00:23:00.818922381 -0800
+@@ -1960,7 +1960,7 @@
+     {
+         const unsigned int dwFlags = pUnit->dwFlags;
+         SKILLS_SrvDo015_Dopplezon(pGame, pUnit, nSkillId, SKILLS_GetSkillLevel(pUnit, pSkill, 1));
+-        pUnit->dwFlags = dwFlags;
++        pUnit->dwFlags = pUnit->dwFlags & ~0x40u | dwFlags & 0x40u;   // the do's own flag alone (0477): the room's list of changed units goes by another
+     }
+     return 1;
+ }
+@@ -2033,6 +2033,7 @@
+ }
+ 
+ // 0x005DA120
++extern "C" void IBLIS_AfterLeap(D2GameStrc* pGame, D2UnitStrc* pUnit);   // SkillNec.cpp (0477)
+ static int __stdcall SKILLS_Leap(D2GameStrc* pGame, D2SkillStrc* pSkill, D2UnitStrc* pUnit)
+ {
+     D2DynamicPathStrc* pPath = pUnit->pDynamicPath;
+@@ -2089,6 +2090,7 @@
+             SKILLS_SetFlags(pSkill, 0x200);
+             D2GAME_EVENTS_Delete(pGame, pUnit, 1, 0);
+             EVENT_SetEvent(pGame, pUnit, 1, pGame->dwGameFrame + 1, 0, 0);
++            IBLIS_AfterLeap(pGame, pUnit);   // Iblis Engine (0477)
+         }
+ 
+         SUNIT_SetUninterruptable(pUnit, 0);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 00:23:00.650011392 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 00:23:00.824809694 -0800
+@@ -5494,6 +5494,7 @@
+     int nBolaGUID;         // or, 0 and up, whom a bola is wrapped round (0465); its place is kept in nX, nY
+     int nVolleys;          // or, above 0, how often more all his traps go off (0473)
+     int nDiveGUID;         // or, 0 and up, whom a hawk strikes (0476)
++    int nSwarmGUID;        // or, 0 and up, whom bats bite, nDamage times more (0477)
+ };
+ static const int gnIblisHunts = 128;
+ static IblisHunt gIblisHunts[gnIblisHunts];
+@@ -5515,6 +5516,7 @@
+         t.nBolaGUID = -1;
+         t.nPreyGUID = -1;
+         t.nDiveGUID = -1;
++        t.nSwarmGUID = -1;
+         return &t;
+     }
+     return 0;
+@@ -6011,6 +6013,60 @@
+ 
+ static void IBLIS_FieldFire(D2GameStrc* pGame, D2UnitStrc* pOwner, int nSkillId, int nSkillLevel, int nVolleys);   // 0473
+ 
++// Iblis Engine (engine/patches/0477): a bat of a swarm flies through (nX, nY), from nOff sub-tiles away on one of eight sides; a picture only
++static void IBLIS_SwarmBat(D2GameStrc* pGame, D2UnitStrc* pOwner, int nMissile, int nSkillId, int nSkillLevel, int nX, int nY, int nOff, int nSide)
++{
++    static const signed char anSide[8][2] = { { 1, 0 }, { -1, 1 }, { 0, -1 }, { 1, 1 }, { -1, 0 }, { 1, -1 }, { 0, 1 }, { -1, -1 } };
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pOwner;
++    tParams.nMissile = nMissile;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    tParams.nX = nX + anSide[nSide & 7][0] * nOff;
++    tParams.nY = nY + anSide[nSide & 7][1] * nOff;
++    tParams.nTargetX = nX;
++    tParams.nTargetY = nY;
++    if (D2UnitStrc* pBat = MISSILES_CreateMissileFromParams(pGame, &tParams))
++        IBLIS_MissileSendToClients(pGame, pBat);
++}
++
++// one bite: the skill's own physical damage, calc1 percent of the life it takes given to the player, and the next in calc2 frames
++static void IBLIS_SwarmBite(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(t.nSkill);
++    D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nSwarmGUID);
++    if (!pTxt || !pTarget || SUNIT_IsDead(pTarget) || SUNIT_IsDead(pOwner) || !UNITS_GetRoom(pTarget) || !SUNIT_AreUnitsHostile(pGame, pOwner, pTarget))
++        return;
++    const int nX = CLIENTS_GetUnitX(pTarget), nY = CLIENTS_GetUnitY(pTarget);
++    const int nBefore = STATLIST_UnitGetStatValue(pTarget, STAT_HITPOINTS, 0);
++    D2DamageStrc tDamage = {};
++    D2GAME_RollPhysicalDamage(pOwner, &tDamage, t.nSkill, t.nSkillLevel);
++    tDamage.wResultFlags = 1 | pTxt->wResultFlags;
++    tDamage.dwHitFlags = pTxt->dwHitFlags;
++    tDamage.dwHitClass = pTxt->dwHitClass;
++    SUNITDMG_ExecuteEvents(pGame, pOwner, pTarget, 1, &tDamage);
++    SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
++    const int nAfter = STATLIST_UnitGetStatValue(pTarget, STAT_HITPOINTS, 0), nTaken = nBefore - (nAfter > 0 ? nAfter : 0);
++    const int nMost = STATLIST_GetMaxLifeFromUnit(pOwner), nLife = STATLIST_UnitGetStatValue(pOwner, STAT_HITPOINTS, 0);
++    if (nTaken > 0 && nLife > 0 && nLife < nMost)
++    {
++        const int nNew = nLife + (int)((__int64)nTaken * SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[0], t.nSkill, t.nSkillLevel) / 100);
++        STATLIST_SetUnitStat(pOwner, STAT_HITPOINTS, nNew > nMost ? nMost : nNew, 0);
++    }
++    if (pTxt->wSrvMissileA >= 0)
++        IBLIS_SwarmBat(pGame, pOwner, pTxt->wSrvMissileA, t.nSkill, t.nSkillLevel, nX, nY, 5, t.nDamage + t.nSwarmGUID);
++    if (t.nDamage <= 0 || SUNIT_IsDead(pTarget))
++        return;
++    const int nEvery = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[1], t.nSkill, t.nSkillLevel);
++    if (IblisHunt* p = IBLIS_HuntNew(pGame, pOwner, nEvery < 1 ? 10 : nEvery > 90 ? 90 : nEvery, t.nSkill, t.nSkillLevel))
++    {
++        p->nSwarmGUID = t.nSwarmGUID;
++        p->nDamage = t.nDamage - 1;
++    }
++}
++
+ // Iblis Engine (engine/patches/0476): the hawk's strike: the skill's own physical damage, and a stun for auralencalc frames
+ static void IBLIS_DiveStrike(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
+ {
+@@ -6050,7 +6106,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nDiveGUID >= 0)
++        if (tNow.nSwarmGUID >= 0)
++            IBLIS_SwarmBite(pGame, pOwner, tNow);
++        else if (tNow.nDiveGUID >= 0)
+             IBLIS_DiveStrike(pGame, pOwner, tNow);
+         else if (tNow.nVolleys > 0)
+             IBLIS_FieldFire(pGame, pOwner, tNow.nSkill, tNow.nSkillLevel, tNow.nVolleys);
+@@ -6305,3 +6363,87 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo193 = (SKILLS_RegisterSrvDoFunction(193, &SKILLS_IblisSrvDo193_Hawk), 1);
++
++// Iblis Engine: a swarm of bats, skill server do 194 (engine/patches/0477; Iblis: Scions' Night Wings): on every enemy the player has marked (0464)
++// within aurarangecalc sub-tiles of him, 24 at most, or, with none, on the one he points at or the nearest within 5 sub-tiles of the place. For
++// auralencalc frames each bears the skill's auratargetstate and is bitten every calc2 frames (IBLIS_SwarmBite, above).
++static int __fastcall SKILLS_IblisSrvDo194_Swarm(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    nRange = nRange < 1 ? 20 : nRange;
++    int nLength = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    int nEvery = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    nEvery = nEvery < 1 ? 10 : nEvery > 90 ? 90 : nEvery;
++    nLength = nLength < nEvery ? nEvery : nLength;
++    D2UnitStrc* apTarget[24];
++    int nTargets = 0, nPrev = -1;
++    for (int i = 0; i < 256 && nTargets < 24; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nRange, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget->dwUnitType == UNIT_MONSTER && !SUNIT_IsDead(pTarget) && IBLIS_MarkPercent(pGame, pUnit, pTarget) > 0)
++            apTarget[nTargets++] = pTarget;
++    }
++    if (!nTargets)
++    {
++        int nX = 0, nY = 0;
++        if (D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY) && nX && nY)
++            if (D2UnitStrc* pTarget = IBLIS_HuntNearest(pGame, pUnit, SUNIT_GetTargetUnit(pGame, pUnit), nX, nY, 5))
++                apTarget[nTargets++] = pTarget;
++    }
++    for (int i = 0; i < nTargets; ++i)
++    {
++        IblisHunt* p = IBLIS_HuntNew(pGame, pUnit, 1 + i % 4, nSkillId, nSkillLevel);   // not all in one frame
++        if (!p)
++            break;
++        p->nSwarmGUID = apTarget[i]->dwUnitId;
++        p->nDamage = nLength / nEvery - 1;
++        if (pTxt->wAuraTargetState <= 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++            continue;
++        if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(apTarget[i], pTxt->wAuraTargetState))
++        {
++            STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + nLength);
++            EVENT_SetEvent(pGame, apTarget[i], EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + nLength, 0, 0);
++            continue;
++        }
++        D2CurseStrc tCurse = {};
++        tCurse.pUnit = pUnit;
++        tCurse.pTarget = apTarget[i];
++        tCurse.nSkill = nSkillId;
++        tCurse.nSkillLevel = nSkillLevel;
++        tCurse.nDuration = nLength;
++        tCurse.nStat = -1;
++        tCurse.nState = pTxt->wAuraTargetState;
++        SKILLS_ApplyStateEffect(&tCurse);
++    }
++    return nTargets > 0;
++}
++static const int gbIblisSrvDo194 = (SKILLS_RegisterSrvDoFunction(194, &SKILLS_IblisSrvDo194_Swarm), 1);
++
++// Iblis Engine (engine/patches/0477): as a player lands from a leap (server do 77), if he has the itemstatcost.txt stat `skill_afterleap` (Iblis:
++// Scions' Tactical Advantage): the first sumskill of the passive skill that gives it is put on him, at that stat's level, as a buff (server do 18)
++int __fastcall SKILLS_SrvDo018_DefensiveBuff(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
++extern "C" void IBLIS_AfterLeap(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    static int nStat = -2, nBuff = -1;
++    if (nStat == -2)
++    {
++        nStat = IBLIS_StatIdByName("skill_afterleap");
++        for (int i = 0; nStat >= 0 && nBuff < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->nPassiveStat[0] == nStat)
++                    nBuff = pTxt->wSumSkill[0];
++    }
++    const int nLevel = nStat >= 0 && nBuff > 0 && pUnit ? STATLIST_UnitGetStatValue(pUnit, nStat, 0) : 0;
++    if (nLevel <= 0)
++        return;
++    const unsigned int dwFlags = pUnit->dwFlags;
++    SKILLS_SrvDo018_DefensiveBuff(pGame, pUnit, nBuff, nLevel);
++    pUnit->dwFlags = pUnit->dwFlags & ~UNITFLAG_SKSRVDOFUNC | dwFlags & UNITFLAG_SKSRVDOFUNC;   // the leap's own; the others may have changed
++}

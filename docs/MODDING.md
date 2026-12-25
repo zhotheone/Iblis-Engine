@@ -379,6 +379,221 @@ For the swords of do 179 above (engine/patches/0461-runebound-spark.patch; Iblis
   once it lays `CltSubMissile1` all the way between them, one every `CltParam1` pixels of screen (16 without one), and
   `CltSubMissile2` at each end. Up and down the screen, where the pieces overlap, they lie further apart.
 
+### Every flying sword at one enemy, and one that bursts
+
+For the swords of do 179 above (engine/patches/0462-converge-shatter.patch; Iblis: Scions' Converge and Shattering Edge):
+
+- **All at once.** Server do function 182: each sword the caster has flying is at one enemy in the same frame, 10 frames on,
+  strikes it once, never missing, at `calc1` percent over the damage it flies with, and is back where it was in 10 more. The
+  enemy is the one he points at, or the nearest within 6 sub-tiles of the place. With none flying, the row's own `summon` is called as do
+  179 calls it, for one blow from where he stands, and then goes.
+- **A worn-out sword bursts.** With the itemstatcost.txt stat `item_blade_burst` on its owner, a flying sword that wears its sword out
+  first does that percent of the sword's greatest damage, physical, to each enemy within the `aurarangecalc` of
+  the skill whose `passivestat1` the stat is (64 at most), never missing. That skill's `srvmissilea` is the picture. The
+  sword is broken as before, not lost.
+- **A burst's picture.** A missile the server sends starts at any of its frames on the client. One of client do 80 (above) sent nowhere
+  lays one `CltSubMissile1` and one `CltSubMissile2` where it is, each from its first frame.
+
+### Flying swords that fall and burst, and all of them for a while
+
+For the swords of do 179 above (engine/patches/0463-volley-arsenal.patch; Iblis: Scions' Shattering Volley and Tempest Arsenal):
+
+- **They fall.** Server do function 183: each sword the caster has flying (32 at most) goes up and drops on the place he points to, one after
+  another, round its middle (one alone on it), and bursts there as a worn-out sword does (above): `calc1` percent of the
+  sword's damage as it is rolled, within `aurarangecalc`, with `srvmissilea` as the picture. Then it fights on. It isn't worn by it. With
+  none flying, the row's own `summon` is called as do 179 calls it, for one drop.
+- **All of them.** Server do function 184, as the `srvactivefunc` of a skill whose do function gives its caster an `aurastate` (do 124): every
+  `Param4` frames one more sword flies as do 179 sends it, by the skill's own `summon`, `pettype`, `petmax`, `calc2` and passive stats,
+  until all he could send do, and they come home when the state ends. Give it a pettype of its own: they count apart
+  from the ones do 179 sent.
+- Of more than five ends, do 181's lightning (above) strikes from each to the next two alone, not between every two.
+
+### A hunter's mark, and a shot that springs back
+
+engine/patches/0464-hunters-mark.patch; Iblis: Scions' Hunter's Mark and Evasive Shot:
+
+- **The mark.** Server do function 185 puts the skill's `auratargetstate` on one enemy for `auralencalc` frames: the one the player
+  points at, or the nearest within 5 sub-tiles of the place. Its `aurastat`s apply as a curse's do (resistances by Lower Resist's
+  rule for the immune). The first of them must be the itemstatcost.txt stat `skill_markdamage`: the percent more damage of every kind the enemy
+  takes from the player who marked it and from what is his, and from nobody else.
+- **It bursts.** With `auraevent1` `killed` and `auraeventfunc1` 50, an enemy that dies marked bursts 4 frames later: `calc1` percent of its
+  most life, physical, to each enemy within `aurarangecalc` (64 at most), and marks each of them, so that one the burst kills bursts too.
+  `srvmissilea` is its picture (one of client do 80 sent nowhere, as above). The state's states.txt row needs `monstaydeath`
+  and `bossstaydeath` 1.
+- **A shot that springs back.** Server do function 186 shoots as do 187 does (below; client do 120 since engine/patches/0465, 18 before), and with an enemy within `aurarangecalc` sub-tiles of him the player springs back from the nearest, `calc2`
+  sub-tiles or as far as there is room, facing it, as a knockback moves him.
+- The engine's own event functions may now be numbered up to 63.
+
+### A bola, and a steady aim
+
+engine/patches/0465-bola.patch; Iblis: Scions' Bola Shot and Steady Aim:
+
+- **A bola.** A missile with server hit function 62 wraps the monster it hits, beside its own damage: the skill's `auratargetstate`
+  for `auralencalc` frames (25 if empty, 99 at most), and then the skill's elemental damage to each enemy within `aurarangecalc`
+  sub-tiles (64 at most), never missing. It goes off where the monster is by then, or where it fell. `srvmissilec` is its picture (one of client
+  do 80 sent nowhere, as above). Each bola goes off for itself, so several may be wrapped round one monster. A player's only.
+- **A shot of its own missile.** Server do function 187, with client do 120, shoots `srvmissilea` from a bow or `srvmissileb` from a
+  crossbow (`cltmissilea`, `cltmissileb`) for `calc1` percent more damage. It flies on for its whole `Range`. Do 10's, Guided Arrow's, ends at the spot
+  he clicked when he aims at no enemy, so it suits only a missile that then looks for a target.
+- **A steady aim.** The itemstatcost.txt stat `skill_steadyaim` (add it with that name) is the percent more damage of every kind a player
+  does himself to monsters, not what is his, while no living enemy is within 8 sub-tiles of him. It is read as the damage lands,
+  not as he shoots. With a mark's (above) the two multiply.
+
+### A held stream of arrows, and a blow at the weak
+
+engine/patches/0466-rapid-fire.patch; Iblis: Scions' Rapid Fire and Cull the Weak:
+
+- **A held stream.** Give the row Blade Fury's functions (server start 26 and do 48, client start 8 and do 6), `anim` `SQ`, `seqnum` 27,
+  `seqinput` 8, `repeat` and `usemanaondo` 1. While the button is held it shoots `srvmissilea` from a bow or `srvmissileb` from a crossbow
+  (`cltmissilea`, `cltmissileb`) every `prgcalc1` frames, for `calc1` percent more damage and the mana cost each; with `decquant` 1 each uses up an arrow.
+  He stands still, and it follows the cursor, or the monster it began on.
+- Sequence 27 is made from the class's own first attack with his weapon, by its AnimData record, so any player class may use
+  it. While the stream is held a client draws the frames about the shot over and over.
+- **At the weak.** The itemstatcost.txt stat `skill_cull` (add it with that name) is the percent more damage of every kind a player does himself, not
+  what is his, to a monster that is chilled, frozen, stunned, moving slower than its own speed or marked by him (above).
+- A shot by client do 120 (above) shows `cltmissileb` from a crossbow since this patch.
+
+### An arrow that bursts, and a critical strike that builds
+
+engine/patches/0467-spine-burst.patch; Iblis: Scions' Spine Burst and Sharpshooter:
+
+- **A ring.** A missile with server hit function 63 sends `HitSubMissile1` out all round from where it ends, the skill's `calc2` of them (32 at
+  most), or `HitSubMissile2`, `calc3` of them, when it struck a monster marked by its shooter (above). Each does `calc1` percent
+  more damage, as do 10 and 187 give the arrow itself. With `AlwaysExplode` 1 it bursts on a wall, at the end of its way and when it misses too; shot
+  by do 10 with client do 18 it ends at the spot he clicked. The skill's `srvmissilec` is its picture (one of client do 80 sent nowhere, as above).
+- Give what flies out `NextHit` 1 and a `NextDelay`: the one struck is then left alone for that many frames, and nobody is hit by two at once.
+- **A chance that builds.** The itemstatcost.txt stat `skill_sharp` is the percent a player's chance of a critical strike on a monster grows each second since
+  his last, `skill_sharp_most` the most it comes to (add both with those names). It is rolled as the damage lands, after his other chances, for
+  blows and missiles that do physical damage. A critical strike by any of them starts it again.
+- Client do 18 shows `cltmissileb` from a crossbow, if the row has one, since this patch.
+
+### A rain of arrows, and an execution
+
+engine/patches/0468-execution.patch; Iblis: Scions' Rain of Vengeance and Execution Shot:
+
+- **A rain with a weapon's damage.** Blizzard's functions (skill do 28, its centre's server do 10 and client do 13) scatter any missile in the
+  skill's `calc1` sub-tiles, one every `calc2` frames. A falling row with `SrcDamage` does the weapon's damage; with server hit
+  function 64 the skill's `calc3` percent more.
+- **An execution.** A missile with server hit function 65 does the skill's `calc2` percent more, of all its damage, to a monster its
+  shooter marked (above): 100 is double. If the monster is dead a frame later, whoever killed it, the shooter marks the nearest
+  enemy within `aurarangecalc` sub-tiles of where it was hit, by the skill whose first `aurastat` is `skill_markdamage`, at his level in it, 1 at
+  least. For a missile that does not pierce.
+
+### Grenades that bounce, and spikes on the ground
+
+engine/patches/0469-iblis-grenades-caltrops.patch; Iblis: Scions' Grenades and Caltrops:
+
+- **A bounce.** A missile thrown to a spot (skill server do 43 with client do 5) whose row has server hit function 66 and client hit
+  function 15 goes on from where it comes down, as its `HitSubMissile1` and `CltHitSubMissile1`, `sHitPar1` (and the same in `cHitPar1`)
+  sub-tiles away from its owner, but no more than a third of the way it has come; `cHitPar2` is how high. The next row may
+  bounce again, up to 8 times. The skill's throw is drawn in so that the last one ends at the target. The last row does the damage (as Fire Blast's
+  "bomb on ground").
+- **Spikes.** Missile server do 51 (the quicksand, above) with a `Param1` over 0 drags nobody, and every `Param1` frames does the missile's damage
+  to each enemy in the skill's `aurarangecalc`. Leave its `LastCollide` empty, or each is hurt once. Client do 81 strews `CltParam2` (32 at
+  most) of its `CltSubMissile1` within `CltParam1` sub-tiles, to last as long as it does.
+- **Critical strikes that build** (0467) are now only for missiles with `SrcDamage`: spikes and the like neither get one nor use it up.
+
+### Missiles that slow
+
+engine/patches/0470-iblis-fan-of-knives.patch; Iblis: Scions' Fan of Knives: a missile with server hit function 67 slows each enemy
+it hits by its skill's `calc1` percent (less on a boss or a player) for `auralencalc` frames, in the skill's `auratargetstate`; a hit on one slowed already
+starts the time again. `CollideKill` says whether it ends there or flies on. Fan of Knives throws a ring of them with skill
+server do 154 and client do 99, `calc2` the count (a power of two).
+
+### A snare, and a blast's own size
+
+engine/patches/0471-iblis-root-snare.patch; Iblis: Scions' Root Snare and Grenadier:
+
+- **A snare.** Skill server do 188, for a player or (as Root Snare) a trap's own skill: the target, or the enemy nearest within
+  `aurarangecalc` sub-tiles, is slowed by `calc1` percent in `auratargetstate` and stunned where it stands, both for `auralencalc` frames (250 at
+  most). A boss is only slowed. The player, or the owner of the pet, marks it by his skill whose first `aurastat` is `skill_markdamage`, at his level in it, 1 at least.
+- **Bouncing throws.** Skill server do 43 and client do 5 spread missiles with server hit 66 (above) by the skill's `calc1` instead
+  of its `aurarangecalc`, so a last row with no `sHitPar1` can take its blast's size from `aurarangecalc`.
+- **Marks and pets.** `skill_markdamage` counts for the hunter's pets and traps as well.
+
+### A blade that comes back, and a trap that draws enemies in
+
+engine/patches/0472-iblis-chakram-bell.patch; Iblis: Scions' Chakram and Bell Trap:
+
+- **A loop.** Skill server do 190 with client do 121 throws `srvmissilea` (`cltmissilea`) out to the target, 6 to 18 sub-tiles away, and back to
+  where it was thrown from, out on the right and back on the left. Give the row a `Range` long enough for the way there and back,
+  and no `CollideKill` for one that cuts through.
+- **A trap's missile.** Skill server do 189 leaves `srvmissilea` where its user stands. From a pet it is the owner's, so it outlasts the pet.
+- **Drawing in.** Missile server do 51 (the quicksand, above) with a `Param2` works every so many frames instead of every 10, draws in
+  monsters in the middle of a blow too, the nearest first, and takes them round what is in the way. Bosses stay where they are.
+- **Numbers.** `SKILLS_RegisterSrvDoFunction` takes skill server do functions up to 255 now (191 before).
+
+### Every trap at once, and a crush
+
+engine/patches/0473-iblis-killing-field.patch; Iblis: Scions' Killing Field and Deadfall:
+
+- **Every trap at once.** Skill server do 191: each pet of the player's with the Assassin's sentries' AI (`AssassinSentry`) uses its monstats
+  `Skill1` at once, at the enemy nearest it within 4 sub-tiles or where it stands, and keeps the shots it has left. `calc1` is how
+  many times, 20 frames apart (10 at most). With none down, `calc2` (8 at most) of the skill's `srvmissilea` go off in a ring `aurarangecalc` sub-tiles
+  round the player each time.
+- **A crush.** Missile server hit function 68, for a row with `AlwaysExplode` that stays where it is (as skill server do 189 leaves it): its
+  damage to each enemy within the skill's `aurarangecalc` sub-tiles, `calc2` percent more physical damage to one that is frozen, chilled,
+  stunned or slowed.
+
+### Companions, and a leap that leaves a decoy
+
+engine/patches/0474-iblis-companions.patch; Iblis: Scions' Vault and Companion:
+
+- **A decoy left behind.** A skill with Leap's functions (`srvstfunc` 40, `srvdofunc` 77) and a `summon` leaves it where the player leapt
+  from, by the Amazon's Decoy's rules: `calc2` is how long it lasts in frames, `calc3` its life in percent of the player's. Its
+  `aurastate` draws it as the player: a copy of the state `dopplezon` with the class's number in `gfxclass`.
+- **A cooldown that shortens.** `skills.txt` `localdelaylevel`: the frames taken off `localdelay` for each level after the first.
+- **Companions.** Skill server do 192: the skill's `summon` as Raven's (its damage from the skill in `monstats.txt` `SkillDamage`), and then that of
+  each `sumskill` whose `sumsk1calc` comes to more than 0, which is its level.
+- **What the Raven AI does.** It goes for the nearest enemy its owner has marked ("Hunter's Mark" above) within 25 sub-tiles before any other. If `Param5` and `Param6` of
+  its monster's `Skill1` give no count of blows, it stays for good.
+- **Fetching gold.** `monstats.txt` `fetchgold`: a pet with the AI `Totem` runs to gold on the ground within so many sub-tiles of its owner and
+  picks it up for him, but not gold that a player dropped.
+
+### The first hit on a new mark, and criticals in the dark
+
+engine/patches/0475-iblis-thrill-and-night.patch; Iblis: Scions' Thrill of the Hunt and Night Stalker. Both are stats that a mod adds to
+`itemstatcost.txt` by name and a passive skill gives, and both need a mark ("Hunter's Mark", engine/patches/0464):
+
+- `skill_thrill`: a player's first hit on an enemy he has newly marked stuns it for so many frames, by the game's own rules for stuns (never a
+  boss, 10 s at most). Renewing a mark doesn't bring it back. The burst of a marked enemy's death is a hit on those that it marks.
+- `skill_nightcritical`: so many percent more chance of a critical strike with his weapon on an enemy he has marked, rolled beside his others. It
+  counts where `levels.txt` has `IsInside`, from sunset to sunrise elsewhere (while the camps' lamps burn), and in Act II's eclipse. A game starts at noon, and the
+  sun sets about 14 minutes later.
+
+### A hawk that dives
+
+engine/patches/0476-iblis-hawk.patch; skill server do 193, Iblis: Scions' Carrion Hawk:
+
+- It picks the nearest enemy that the player has marked ("Hunter's Mark", engine/patches/0464) within `aurarangecalc` sub-tiles of him (25 without one). With none
+  marked, it takes the one he points at, or the nearest within 5 sub-tiles of the place.
+- `srvmissilea` is the bird, only a picture: give it no collision (`CollideType` 0). It sets out `calc1` sub-tiles from the enemy, on the player's side,
+  and flies through it. `calc2` frames after the cast the blow lands, wherever the enemy is by then: the skill's own physical damage, and a stun of
+  `auralencalc` frames by the game's rules for stuns. With `Vel` 22, a missile covers 10 sub-tiles in 11 frames.
+
+### A swarm of bats, and a buff on landing
+
+engine/patches/0477-iblis-night-wings.patch; Iblis: Scions' Night Wings and Tactical Advantage:
+
+- **A swarm.** Skill server do 194 takes every enemy that the player has marked ("Hunter's Mark", engine/patches/0464) within `aurarangecalc` sub-tiles of him
+  (20 without one), 24 at most. With none marked, it takes the one he points at, or the nearest within 5 sub-tiles of the place. For `auralencalc` frames each has the skill's
+  `auratargetstate`, for its look, and every `calc2` frames (10 without one) it takes the skill's own physical damage, of which the player gets
+  `calc1` percent as life. `srvmissilea` is a bat, only a picture (`CollideType` 0), that flies through it at each bite from another side.
+- **A buff on landing.** `skill_afterleap`, a stat that a mod adds to `itemstatcost.txt` by name. A passive skill gives it as its `passivestat1`; its value is the
+  level at which that skill's `sumskill1` is put on the player each time he lands from a leap (skill server do 77), as a buff of server do 18.
+
+### Homing arrows with each shot, and a mark on every enemy hit
+
+engine/patches/0478-iblis-homing-shots.patch; Iblis: Scions' Vengeance and The Great Hunt. Both are stats that a mod adds to `itemstatcost.txt` by name
+and a buff (skill server do 18) gives while it lasts:
+
+- `skill_homingshots`, as the buff's `aurastat1`, its value the buff's level. Each time the player attacks with a bow or a crossbow in hand, uses a skill with `decquant`, or
+  looses an arrow of a stream (sequence 27), `calc1` (8 at most) of the buff's `srvmissilea` fly as well, each at another enemy within `aurarangecalc` sub-tiles (20
+  without one), the nearest first and never the one aimed at. They use up no arrows. `calc2` is their enhanced damage, and the part of the weapon's damage they do is the
+  buff's `SrcDam`. The missile homes with `pSrvDoFunc` 7 and `pCltDoFunc` 74.
+- `skill_greathunt`, above 0: every monster that the player hits is marked ("Hunter's Mark", engine/patches/0464) if it isn't yet, by his skill that gives
+  `skill_markdamage`, at its level or at 1. The mark comes before the hit's stun of `skill_thrill` (0475), but after its own bonus to that hit.
+
 ### A blow that rallies his pets
 
 A skills.txt row with server do function 175 (engine/patches/0302-rally-pets.patch; Iblis: Scions' Taskmaster's
@@ -960,6 +1175,8 @@ rows and a manifest entry (engine/patches/0015-places.patch; framework step D3 i
 - **A levels.txt row** (`patches/base/levels.patch.txt`, keyed by `Name`), with `Id` left blank: the engine numbers
   each added row after 1.14d's 136 (the "Expansion" line is not counted). `Act` names the act the level is loaded
   with (0 to 4); its other columns are levels.txt's own (tiles, size, monsters, `LevelName`, `EntryFile`).
+  `EntryFile` names the picture shown on entering ("Entering ..."); `@` and a string's key instead shows that string,
+  written in the game's large font (0519), and an empty one shows nothing.
 - **What its map is made of**, as for any level: a preset level (`DrlgType` 2) has a `lvlprest.txt` row whose
   `LevelId` may be the level's `Name` (the engine puts the number in) and whose `Def` is left blank (numbered the
   same way); a maze or an outdoor level uses those tables. A maze's `lvlmaze.txt` row may name the level in its `Level`
@@ -1557,7 +1774,7 @@ quest log, and may move the shipped ones on their page:
 
 ```json
 "questLog": [
-  { "quest": "a4q3", "act": 4, "slot": 4 },
+  { "quest": "a4q2", "act": 4, "slot": 4 },
   { "id": "pens", "act": 4, "slot": 2, "icon": "a4uqpens", "title": "MyQuestTitle" }
 ]
 ```
@@ -1566,7 +1783,9 @@ quest log, and may move the shipped ones on their page:
   there, 1 to 6: three across, two down), an `icon` (a DC6 in `data/global/ui/menu`, by its name) and a `title` (a string
   key). The icon is as the shipped ones, 72 by 86 with the arch, 27 frames: 0 begun, 1 to 24 burning to stone, 25
   pressed, 26 not begun; a 28th is the stone one pressed.
-- **A shipped quest** is named by its icon, `a1q1` to `a5q6`, and stays on its own act's page. A page holds six.
+- **A shipped quest** is named by its icon, `a1q1` to `a5q6`, and stays on its own act's page. A page holds six. The icons aren't
+  always numbered as the quests are: in Act IV `a4q2` is Hell's Forge's and `a4q3` Terror's End's. `QuestPanelSet` with such a name
+  (engine/patches/0521-diablo-stone.patch) puts the mod's text in place of the game's while that quest is under way.
 - **What each says** comes from the mod's code, a `quest.event` behaviour's `QuestPanelSet(id, state, text, last, speech,
   tell)`: not begun, begun, finishing (it burns when the player next opens the page) or done; the page's text; what the
   page's speech button shows and plays again; and whether the quest log button comes up. Send every quest at the join.
@@ -1592,7 +1811,8 @@ A mod puts an object, a townsperson or guards in any level, Diablo II's own incl
   (engine/patches/0509-quest-places.patch), `"near": 811` the one nearest the level's first piece of that `Def`
   (engine/patches/0513-pieces-near.patch). A level with none of them goes without the fixture. `at` is a spot in sub-tiles from the
   piece's corner (without it, the piece's middle), or with no `pieces` from the level's corner, for a level that is
-  always the same map.
+  always the same map. `"exact": true` puts an `object` with an `at` on that spot itself, clear or not, as a piece of a bridge needs
+  (engine/patches/0523-rising-road.patch).
 - **What:** `object` (an objects.txt `Name`) goes on the nearest spot in the room that is clear all round and joined to
   open ground, so never on a ledge; `monster` (a monstats.txt `Id`) stands on the spot itself, as a townsperson does
   (with `pieces`, on the open ground nearest it), and `state` gives it a states.txt state for good, such as one with only a
@@ -1607,6 +1827,48 @@ A mod puts an object, a townsperson or guards in any level, Diablo II's own incl
 A mod's own object needs two things of its tables: rows 573 to 582 of objects.txt are 1.14d's numbers for its random
 shrine and chest spawners, so a mod's objects come after ten empty rows (`Name` dummy, `Token` NU0); and objtype.txt gives
 an object its art token by the same row number, so it gets the same rows.
+
+### An object that rises
+
+An object whose objects.txt `InitFn` is 200 (engine/patches/0523-rising-road.patch) lies in its neutral mode until a mod's
+`quest.event` behaviour calls `QuestRise("<its Name>")` for the game. From then each one plays its operating mode as a player comes
+within `Parm0` sub-tiles of it (18 when it is 0) and stays in its opened mode, for that game, whoever leaves and comes back. With
+`HasCollision0` and `HasCollision1` set and `HasCollision2` not, it keeps everyone off the ground under it until it has risen: a road
+over lava is walkable lava in the map with such objects laid along it. Its row needs `Mode0`, `Mode1` and `Mode2`, and `FrameCnt1`, its
+operating mode's length. Quest state isn't kept by the engine, so the mod calls it again in each new game.
+
+## Waypoints
+
+A level has a waypoint when its levels.txt `Waypoint` is a number of its own. 1.14d uses 0 to 38; a character's save has room for 112,
+so a mod's are 39 to 111 (engine/patches/0524-waypoints.patch).
+
+- **A map of the mod's** holds the waypoint itself, an object of one of the waypoint rows, and its lvlprest.txt row has `Scan` 1. A
+  player who travels there, or enters without a square of his own, arrives beside it. A portal into a mod's level that would open on
+  the waypoint stands behind it.
+- **The Outer Steppes and the Plains of Despair** (`Act 4 - Mesa 1` and `2`) get the City of the Damned's piece, `Act 4 - Mesa Warp`, when
+  the mod's `levels` patch gives them a number. In the Plains, Izual's piece then goes as far from it as the level allows.
+- **The panel's page** for an act is the mod's to order, up to nine levels. Without this a page shows only Diablo II's own levels:
+
+```json
+"waypoints": { "act": 4, "levels": ["Act 4 - Town", "Act 4 - Mesa 1", "Act 4 - Mesa 3", "My Caves"] }
+```
+
+## Diablo in a level of a mod's own
+
+`"diabloIn": "<level>"` (engine/patches/0520-diablo-elsewhere.patch), by its levels.txt `Name`, has Diablo wait in that level, of Act IV,
+in place of the Chaos Sanctuary. Its map needs his start point, object 255 of objects.txt (46 in Act IV's list of objects for maps): he
+comes there, with his voice and the quake, about ten seconds after a player has come near enough for its room to be in play, once a game,
+and whatever the Sanctuary's seals. The last seal still kills what is left in the Sanctuary, and nothing more. His death does all it does in
+Diablo II: Terror's End is completed for those near him and their party, and Tyrael opens the way to Act V.
+
+`"diabloStone": "<item code>"` (engine/patches/0521-diablo-stone.patch) has him drop his soulstone instead, an item of the mod's
+(misc.txt; copy `mss`, with `quest` 24, Terror's End's number and one, and `questdiffcheck` 1). One falls for each player his death would
+have completed the quest for who hasn't one. Each destroys his own on the Hellforge, laid on the anvil and struck three times with the
+Hellforge Hammer, which completes Terror's End for him and gives gems and a rune as Mephisto's stone does. The stone leaves his pack only
+with the last blow. A player keeps the hammer until he has destroyed both, and the forge is ready again after each stone. If he
+loses it, Hephasto has another for him in a later game (engine/patches/0530-hammer-again.patch).
+The Lord of Destruction only: in a classic game his death does what it always did.
+
 
 ## Maze pieces: stairs and other rooms added to a maze
 
@@ -1624,6 +1886,7 @@ Diablo II joins the River of Flame's stairs to it. The maze may be a mod's own o
 - `wayOut` puts it as far from another end of the maze as there is room, and the maze is then entered in the middle of the
   piece farthest from it. Without it, the first room with that side free gets it.
 - `fill` is the `Def` of a blank piece laid round the maze's rooms (836 is the River's lava).
+- `"wayIn": true` (engine/patches/0524-waypoints.patch) puts it as far from the `wayOut` piece, listed before it, as there is room.
 - `then` (engine/patches/0516-maze-rows.patch) is a list of up to 8 more pieces, each laid past the one before on the same side, as
   the River's bridge to the Chaos Sanctuary is. The row starts from the room farthest out on that side, so nothing stands in its way:
   `"piece": "Act 4 - Bridge 1", "side": "north", "then": ["Act 4 - Bridge 2", "My Island"]`.
@@ -1715,6 +1978,12 @@ Three things that work together (engine/patches/0504 to 0506); Iblis: Unearthed 
   and class skills; up to a number of its affixes, picked at random, are rolled again with their lowest values raised;
   properties are added. 1.14d's save has no room for a tempered item's affixes, only for what they give, so the level they
   need is put on the item as `item_levelreq`.
+  With `bJewelSocket` (engine/patches/0529) an item whose base can hold no socket, such as a ring, an amulet or a belt, gets
+  one that takes a jewel only; a mod's string `ItemJewelSocket` ("Socketed for a Jewel") says so in its text. The level a
+  tempered item asks for is the higher of its own and its fillers'.
+- **Recipes that count.** In cubemain.txt an `op` on a stat of the first item (15 to 26; 16 is "no more than `value`") takes the
+  stat's name in `param` (engine/patches/0529), so a mod's own stat can stop a recipe: Iblis: Unearthed's upgrades of a
+  tempered item each add 1 to such a stat, and ask that it be 4 or less.
 - **`worn.effect`**, registered as `worn:<Stat>`, is asked when a player whose worn items give him that stat hits, is hit,
   is about to block, blocks, kills, drinks a potion or dies. It can scale the damage or the potion, change the chance to
   block, keep the potion, heal, stun or destroy the item (`IblisWornEffect`, `WornHeal`, `WornStun`, `WornDestroy`).
@@ -1729,6 +1998,11 @@ Three things that work together (engine/patches/0504 to 0506); Iblis: Unearthed 
   while another is worn, on either weapon set: the first has to come off. `temperedColor` is the colour of a tempered item's
   name (11 purple; Diablo II's own is 10, dark green). The first mod in the load order with `"itemEffects"` has it.
 
+- **As he casts, and each second** (engine/patches/0527): `IBLIS_WORN_CAST` comes as he is about to pay for a skill that costs mana, his target the
+  other unit if he has one; `nDamage` is the cost and `nPercent` scales it (0: free, though he must have the mana to begin it).
+  `IBLIS_WORN_SECOND` comes once a second while he lives. Every event says whether it is night in his act (`bNight`); for a potion,
+  `bAtOnce` has one that heals over time give all its life now. `WornCharm(frames)` wins the other unit, a monster, over for a time as Mind
+  Blast does (not a boss, a champion or a unique), and `WornNear(range, state, frames, stats)` puts a state with stats on every enemy near him.
 - **`worn.item`** (engine/patches/0292), named alike, is asked once for each different value of the stat among the items he
   wears, with that value, so one stat can hold a different effect in each item (a mod's uniques, each with its own number), and
   their texts come from `"itemEffects"` without `once`. Both kinds can also draw a number (`WornRandom`), read a stat of his or
@@ -1751,7 +2025,8 @@ the point that one flies toward: a laid trap that its owner's arrow sets off.
 **Charges** (engine/patches/0294): `SkillCharges(state, skill, add, most, frames)`, from a `skill.cast` behaviour or a `missile.move` one on
 the server, gives the caster or the missile's owner charges kept and drawn as the Assassin's are: a states.txt row with `pgsv`,
 `pgsvoverlay` (the overlay for one, the next two for two and three) and `setfunc` and `remfunc` 1, whose `stat` counts them. They all end
-that many frames after the last one gained. A negative `add` spends them, 0 asks how many there are. More than three are drawn as three.
+that many frames after the last one gained. A negative `add` spends them, 0 asks how many there are. More than three are drawn as three,
+and their number over the right skill's picture (engine/patches/0602).
 
 **A missile that landed** (engine/patches/0296): a `missile.hit` behaviour, registered under the missiles.txt row's name, runs on the server
 once such a missile has hit a unit and its damage is done, with the unit, the damage and whether it died; the `Skill` commands act for the
@@ -1760,6 +2035,16 @@ missile's owner. Diablo II keeps 31 letters of a row's name: a longer one is cut
 **A missile that ended** (engine/patches/0298): a `missile.stop` behaviour, called as a `missile.move` one is, runs once on the server when the
 missile ends by itself: on what it hit, at a wall, or at the end of its range. A row may have one behaviour of each of the three kinds;
 `IblisMissileHit`'s `pMemory` is what its `missile.move` behaviour keeps.
+
+**A state that changes a player's shots** (engine/patches/0600): an `arrow.land` behaviour, registered under a states.txt state's name, runs
+on the server where a player in that state lands a shot, a missile that carries his weapon's damage (`SrcDamage`): on each unit it
+hits, and where it ends when that hit nothing. `SkillAs(skill, level)` names the skill its commands use. And with the states.txt column
+**`ArrowMissile`** (a missiles.txt row) such shots are drawn with that row's picture while the state lasts; only the picture changes.
+
+**A player unseen** (engine/patches/0601): while a player is in a state with the states.txt column **`Unseen`** 1 that gives him the
+itemstatcost.txt stat **`state_unseen`** (how near, in sub-tiles, an enemy sees him), no monster finds him, those that hunted him lose him,
+and he is drawn see-through. The state ends when an enemy that near has nothing in the way, or when he strikes, shoots, throws or
+uses a skill; a skill with the skills.txt column **`KeepsUnseen`** 1 leaves it. One such state is looked for.
 
 **A monster held in place** (engine/patches/0296): while a state gives a monster the itemstatcost.txt stat **`state_rooted`**, it starts no
 walk or run, as when it has no way there, and stops the one it is on; it still turns, strikes and casts.
@@ -1771,9 +2056,56 @@ range as Strafe does. Used at a place, it shoots at that place, where Strafe loo
 **A line of missiles further apart** (engine/patches/0298): the skills.txt column **`MissileSpread`** N lays the missiles of a skill on
 Multiple Shot's functions (`srvdofunc` 8, `cltdofunc` 17) N times as far apart as they are, one of them always where the skill is aimed.
 
+**A sure shot** (engine/patches/0299): with the skills.txt column **`SureStat`** (an itemstatcost.txt name), the missiles a skill makes while
+its user has any of that stat (charges held, for one) are critical hits, land without a to-hit roll or a block, and go through every
+unit they hit; a wall still stops them. Their rows need `Pierce` 1 and a `SrcDamage`.
+
 **A skill cheaper by a stat** (engine/patches/0297): the skills.txt columns **`ManaCut`** (percent) and **`ManaCutStat`** (an itemstatcost.txt
 name) take that percent off the skill's mana for each point of the stat its user has: charges held, for one. The skill's text shows the
-cost as it stands.
+cost as it stands. **`ManaCutMost`** (engine/patches/0602) is the most it takes off in all, in percent.
+
+**Gear that wears less often** (engine/patches/0607): an itemstatcost.txt row **`skill_slowerwear_percent`**, from a passive skill, a state or an item, is the chance
+that an item of the player's keeps the point of durability it would have lost.
+
+**Blinding the enemies before a unit** (engine/patches/0608): `SkillBlindFront(nX, nY, nRadius, nParts, nFrames)`, from a `skill.cast` behaviour,
+blinds the hostile monsters within `nRadius` sub-tiles in `nParts` sixty-fourths of a circle towards (nX, nY) that the caster sees, with Dim Vision's
+state and rules (a monster whose monstats `switchai` is 0 can't be), and returns how many.
+
+**A burst from its first frame** (engine/patches/0609): a missile made with `SkillMissile` whose row has `LoopAnim` 0 starts at its first frame on
+the clients. Its pace there is `AnimSpeed`, in sixteenths of a frame each of the game's 25 a second.
+
+**A player turned to a statue** (engine/patches/0610): while a player is in a state with the states.txt column **`Statue`** 1 he can't walk, strike,
+cast, block or be thrown back, and is drawn standing still; the state's `colorpri` and `colorshift` give him a colour (73 is grey). It is meant for a state
+his own skill gives him; blows still hurt him, unless a `worn.effect` of a stat of the state takes them. One such state is looked for.
+`SkillStateSooner(nUnitType, nUnitId, szState, nFrames)`, from a `skill.cast` behaviour, ends a unit's state so many frames sooner.
+
+**A unit no blow touches** (engine/patches/0611): while the itemstatcost.txt stat **`state_untouched`** is above 0 on a unit (a state gives it), every melee
+blow at it misses, and every arrow (a missile with `ToHit` and no `EType`) and every other missile that carries no elemental damage. Spells reach it.
+
+**Taunt on all around** (engine/patches/0612): `SkillTauntAround(nRange)`, from a `skill.cast` behaviour, does Diablo II's Taunt to every enemy within `nRange`
+sub-tiles that the caster sees, by the skill's own `aurafilter`, `auratargetstate` (`taunt`), `aurastat1` on and `auralencalc` (empty: for good), and
+returns how many. A monster whose monstats `switchai` is 0 can't be taunted.
+
+**The shield's own blow, thrown** (engine/patches/0613): `SkillShieldHit(nUnitType, nUnitId, nPercent)`, from a `skill.cast`, `missile.hit` or server `missile.move` behaviour,
+strikes an enemy with the shield the caster holds as Smite does, from any distance, `nPercent` more than its own damage, with no stun; it returns the damage.
+`SkillNextEnemy(nX, nY, nRange, nLastId, ...)` finds the enemy Chain Lightning would go to next. While a player of a class drawn as one whole sprite is in a state with
+the states.txt column **`ShieldAway`** 1 he is drawn without his shield, though he wears it. One such state is looked for.
+
+**A change of weapons** (engine/patches/0606): a `worn.effect` or `worn.item` behaviour is asked with **`IBLIS_WORN_SWITCH`** when the player has changed to his
+other set of weapons. From any of its events it may use **`WornState`** (a state for some frames with stats, or its end), **`WornStateLeft`**, **`WornStateLonger`** (its end
+put off, to at most so many frames from now) and **`WornOverlay`** (an overlay.txt picture once). The stat asked for may come from a passive skill as well as an item.
+
+**A passive skill with a weapon for each stat** (engine/patches/0605): the skills.txt columns **`PassiveItype1`** to **`PassiveItype6`** (itemtypes.txt codes)
+bind `passivestat1` to `6` each to its own kind of weapon, over `passiveitype`; such a stat needs `Send Param Bits` 8. For a stat with `fCallback` 1 and
+`itemevent1` domeleedamage, `itemeventfunc1` **60** gives its percent chance to open wounds and **61** to stun for a second, with that weapon in either hand.
+**`hitheals`** 1 on a skill with Zeal's functions (`srvdofunc` 13): each blow that lands gives him `calc6` percent of his life.
+
+**A charge through the whole line** (engine/patches/0604): the skills.txt column **`ThroughStat`** (an itemstatcost.txt name) on a skill with Charge's
+functions: a player who has any of the stat runs that many sub-tiles (40 at most) past his target, over everything but walls, and strikes each
+enemy in reach once. `WornSkill(name)`, from a worn.item or worn.effect behaviour, tells whether the wearer is using that skill.
+
+**A monster thrown back without art for it** (engine/patches/0603): the monstats2.txt column **`KnockDist`** (sub-tiles, with `mKB` 1) lets a blow
+that knocks back throw a monster that far in its get-hit animation, in place of the knockback mode's own art, COF and animdata row.
 
 An item can only keep what its stat's save bits hold: a negative `toblock`, for one, comes back as a large bonus, which is
 why the chance to block has its event.
@@ -2366,6 +2698,7 @@ The kinds of behaviour so far:
 | `worn.item` | As `worn.effect`, for each different value of the stat among his worn items (engine/patches/0292) | `IblisWornEffect`, `nEffect` that value |
 | `missile.hit` | On the server, when a missile of the missiles.txt row of the same name has landed on a unit and its damage is done (engine/patches/0296) | `IblisMissileHit`: the missile, its owner and skill level, the unit, the damage and whether it died |
 | `missile.stop` | On the server, once, when a missile of that row ends by itself: what it hit, a wall, its range (engine/patches/0298) | `IblisMissile`, as `missile.move` |
+| `arrow.land` | On the server, where a player in the state of that name lands a shot (engine/patches/0600) | `IblisArrowLand`: the missile, where, whose, and what it hit |
 | `level.generate` | On the server and each client, when a Diablo I place whose `"d1"` names it as `"generate"` is first needed in a game | `IblisLevelRequest`: the level, the place's `param` and the game's seed; it writes the grid and the exits (see "Generated levels and exits") |
 
 `tests/mods/test-native` is the example: its library (the CMake target `test_native`) writes a line to ModLog.txt

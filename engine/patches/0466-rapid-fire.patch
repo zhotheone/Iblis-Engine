@@ -1,0 +1,252 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 14:34:36.696662766 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-24 14:34:37.014545895 -0800
+@@ -1044,6 +1044,16 @@
+     SKILLDESC_DrawDamageRange(nColor, nY, nMin, nMax, nLeft, nRight);
+ }
+ 
++int __fastcall UNITS_GetWeaponClass(D2UnitStrc* pUnit);
++// Iblis Engine (engine/patches/0466): the client's missile of a shot (client do 120, or 6 with sequence 27): cltmissileb from a crossbow
++static int SKILLDESC_IblisShotMissile(D2UnitStrc* pUnit, int nSkillId, int bShot)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (pTxt && (bShot || pTxt->nSeqNum == 27) && pTxt->wCltMissile[2] >= 0 && UNITS_GetWeaponClass(pUnit) != 1)
++        return pTxt->wCltMissile[2];
++    return SKILLDESC_GetCltMissileId(pUnit, nSkillId);
++}
++
+ // 0x004F47B0
+ static int SKILLDESC_TargetedMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int bStraight)
+ {
+@@ -1064,7 +1074,7 @@
+         return 0;
+     }
+ 
+-    const int nMissile = SKILLDESC_GetCltMissileId(pUnit, nSkillId);
++    const int nMissile = SKILLDESC_IblisShotMissile(pUnit, nSkillId, bStraight);
+     if (nMissile < 0 || nMissile >= sgptDataTables->nMissilesTxtRecordCount)
+     {
+         return 0;
+@@ -1213,7 +1223,7 @@
+         return 0;
+     }
+ 
+-    const int nMissile = SKILLDESC_GetCltMissileId(pUnit, nSkillId);
++    const int nMissile = SKILLDESC_IblisShotMissile(pUnit, nSkillId, 0);
+     if (nMissile < 0)
+     {
+         return 0;
+diff -ruN a/Source/D2Common/DATATBLS/Sequence.cpp b/Source/D2Common/DATATBLS/Sequence.cpp
+--- a/Source/D2Common/DATATBLS/Sequence.cpp	2026-12-24 14:34:36.674857867 -0800
++++ b/Source/D2Common/DATATBLS/Sequence.cpp	2026-12-24 14:34:37.002545895 -0800
+@@ -1441,6 +1441,61 @@
+     return -1;
+ }
+ 
++// Iblis Engine (engine/patches/0466): sequence 27, the player's own first attack for a held stream of shots: its frames up
++// to the shot as the first 9 (so a row's seqinput is 8), the rest as the last 6, by the class's AnimData record for his weapon
++D2AnimDataRecordStrc* __fastcall DATATBLS_GetAnimDataRecord(D2UnitStrc* pUnit, int nClassId, int nMode, int nUnitType, D2InventoryStrc* pInventory);
++static const int gnIblisStreamFrames = 15;
++struct D2IblisStreamStrc { D2AnimSeqTxt aFrames[gnIblisStreamFrames]; D2AnimSeqRecordStrc tRecord; int nFrames, nHit; };
++static D2IblisStreamStrc gaIblisStreams[16];
++static D2AnimSeqRecordStrc* DATATBLS_IblisStreamRecord(D2UnitStrc* pUnit)
++{
++    const D2AnimDataRecordStrc* pAnim = DATATBLS_GetAnimDataRecord(pUnit, pUnit->dwClassId, PLRMODE_ATTACK1, 0, pUnit->pInventory);
++    int nFrames = pAnim ? (int)pAnim->dwFrames : 0;
++    if (nFrames > 144)
++        nFrames = 144;
++    int nHit = 0;
++    while (nHit < nFrames && !pAnim->pFrameFlags[nHit])
++        ++nHit;
++    if (nFrames < 2 || nHit >= nFrames)
++        return 0;
++    for (int n = 0; n < 16; ++n)   // one for each timing, never changed once made
++    {
++        D2IblisStreamStrc& t = gaIblisStreams[n];
++        if (t.nFrames == nFrames && t.nHit == nHit)
++            return &t.tRecord;
++        if (t.nFrames)
++            continue;
++        for (int i = 0; i < gnIblisStreamFrames; ++i)
++        {
++            t.aFrames[i].nMode = PLRMODE_ATTACK1;
++            t.aFrames[i].nFrame = (unsigned char)(i <= 8 ? nHit * i / 8 : nHit + (nFrames - 1 - nHit) * (i - 8) / 6);
++            t.aFrames[i].nEvent = i == 8;
++        }
++        t.tRecord.pAnimSeqTxtRecord = t.aFrames;
++        t.tRecord.nSeqFramesCount = gnIblisStreamFrames;
++        t.tRecord.nFramesCount = gnIblisStreamFrames;
++        t.nHit = nHit;
++        t.nFrames = nFrames;
++        return &t.tRecord;
++    }
++    return 0;
++}
++
++// the frame a client draws while the stream is held, which the game keeps at the shot's: just loosed, then drawn again. nLeft
++// is the frames to the next shot; -1 when the sequence isn't 27
++int __fastcall DATATBLS_IblisStreamFrame(const D2AnimSeqTxt* pSequence, int nLeft)
++{
++    for (int n = 0; n < 16; ++n)
++    {
++        const D2IblisStreamStrc& t = gaIblisStreams[n];
++        if (!t.nFrames || t.aFrames != pSequence)
++            continue;
++        const int nFrame = nLeft <= 0 ? t.nHit : nLeft >= 4 ? t.nHit + 1 : t.nHit - nLeft;
++        return nFrame < 0 ? 0 : nFrame >= t.nFrames ? t.nFrames - 1 : nFrame;
++    }
++    return -1;
++}
++
+ // 0x00663310
+ static D2AnimSeqRecordStrc* DATATBLS_GetSeqRecordFromUnit(D2UnitStrc* pUnit)
+ {
+@@ -1464,6 +1519,8 @@
+     D2AnimSeqRecordStrc* pSeqRecord = 0;
+     if (nUnitType == 0)
+     {
++        if (nSequenceNum == 27)
++            return DATATBLS_IblisStreamRecord(pUnit);   // Iblis Engine (0466)
+         if (nSequenceNum >= (int)(sizeof(gPlayerWeaponsSequenceTable) / sizeof(gPlayerWeaponsSequenceTable[0])))
+             return 0;   // Iblis Engine: a sequence past the table's (a mod's) has none
+         D2PlayerWeaponSequencesStrc* pWeaponSequences = gPlayerWeaponsSequenceTable[nSequenceNum];
+diff -ruN a/Source/D2Common/UNITS/Units.cpp b/Source/D2Common/UNITS/Units.cpp
+--- a/Source/D2Common/UNITS/Units.cpp	2026-12-24 14:34:36.685359025 -0800
++++ b/Source/D2Common/UNITS/Units.cpp	2026-12-24 14:34:37.010545895 -0800
+@@ -1330,6 +1330,10 @@
+ 
+ struct D2UnitStrc;
+ 
++int __fastcall DATATBLS_IblisStreamFrame(const D2AnimSeqTxt* pSequence, int nLeft);   // DATATBLS/Sequence.cpp (0466)
++int __stdcall SKILLS_GetParam1(D2SkillStrc* ptSkill);
++int __stdcall STATES_CheckState(D2UnitStrc* pUnit, int nState);
++
+ // 0x00621210
+ static int __stdcall UNITS_UpdateSequenceFrame(D2UnitStrc* pUnit, int nPrevFrame)
+ {
+@@ -1338,6 +1342,15 @@
+     int nDirection;
+     int nEvent;
+     DATATBLS_ComputeSequenceAnimation(pUnit->pAnimSeq, pUnit->dwSeqFrame, nPrevFrame, &nPrevFrame, &nFrame, &nDirection, &nEvent);
++    const int nAt = pUnit->dwSeqFrame >> 8;
++    if ((nAt == 7 || nAt == 8) && pUnit->dwUnitType == UNIT_PLAYER)   // Iblis Engine (0466): held at a stream's shot
++        if (D2SkillStrc* pUsedSkill = UNITS_GetUsedSkill(pUnit))
++            if (STATES_CheckState(pUnit, STATE_INFERNO))
++            {
++                const int nDrawn = DATATBLS_IblisStreamFrame(pUnit->pAnimSeq, SKILLS_GetParam1(pUsedSkill));
++                if (nDrawn >= 0)
++                    nFrame = nDrawn;
++            }
+     pUnit->nSeqCurrentFramePrecise = nFrame << 8;
+     pUnit->dwSeqMode = nPrevFrame;
+     pUnit->nActionFrame = nEvent;
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 14:34:36.663837701 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 14:34:36.994545894 -0800
+@@ -3020,6 +3020,17 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0466): Blade Fury's functions for a row with sequence 27, a held stream of arrows: srvmissileb from
++// a crossbow, calc1 percent more damage, and with decquant one of them used up for each
++int __fastcall UNITS_GetWeaponClass(D2UnitStrc* pUnit);
++int __fastcall SKILLS_ConsumeWeaponOrAmmoQuantity(D2GameStrc* pGame, D2UnitStrc* pUnit);
++void __fastcall SKILLS_AddDamagePercentBonus(D2UnitStrc* pUnit, D2_INTPTR nBonus);
++static D2SkillsTxt* SKILLS_IblisArrowStream(int nSkillId)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    return pTxt && pTxt->nSeqNum == 27 ? pTxt : 0;
++}
++
+ // 0x005D68A0
+ int __fastcall SKILLS_SrvDo048_BladeFury(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -3029,11 +3040,14 @@
+         return 0;
+     }
+ 
+-    const int nMissileId = SKILLS_GetProgressiveSkillMissileId(pUnit, nSkillId);
++    int nMissileId = SKILLS_GetProgressiveSkillMissileId(pUnit, nSkillId);
+     if (nMissileId < 0)
+     {
+         return 0;
+     }
++    D2SkillsTxt* pStream = SKILLS_IblisArrowStream(nSkillId);
++    if (pStream && pStream->wSrvMissileB >= 0 && UNITS_GetWeaponClass(pUnit) != 1)
++        nMissileId = pStream->wSrvMissileB;
+ 
+     const int nDuration = SKILLS_EvaluateProgressiveSkillCalc(pUnit, nSkillId, nSkillLevel) - 1;
+     if (nDuration <= 0)
+@@ -3066,6 +3080,12 @@
+         missileParams.pOwner = pUnit;
+         missileParams.pOrigin = pUnit;
+         missileParams.nTargetY = nTargetY;
++        if (pStream)
++        {
++            missileParams.nInitArg = SKILLS_EvaluateSkillFormula(pUnit, pStream->dwCalc[0], nSkillId, nSkillLevel);
++            if (missileParams.nInitArg)
++                missileParams.pInitFunc = SKILLS_AddDamagePercentBonus;
++        }
+         MISSILES_CreateMissileFromParams(pGame, &missileParams);
+ 
+         bMissileCreated = 1;
+@@ -3199,6 +3219,8 @@
+     if (nResult)
+     {
+         SKILLS_ConsumeSkillMana(pGame, pUnit, nSkillId, nSkillLevel);
++        if (pSkillsTxtRecord->nSeqNum == 27 && (pSkillsTxtRecord->nFlags[0] & 1))   // decquant
++            SKILLS_ConsumeWeaponOrAmmoQuantity(pGame, pUnit);
+     }
+ 
+     return nResult;
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 14:34:36.641714464 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 14:34:36.978545894 -0800
+@@ -5798,6 +5798,25 @@
+     return nPercent;
+ }
+ 
++// Iblis Engine (engine/patches/0466): the percent more damage a player with the itemstatcost.txt stat `skill_cull` (Iblis:
++// Scions' Cull the Weak) does himself to a monster that is slowed, held (stunned or frozen) or marked by him
++extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_cull");
++    if (nStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
++        return 0;
++    const int nPercent = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    if (nPercent <= 0)
++        return 0;
++    if (STATES_CheckState(pDefender, STATE_FREEZE) || STATES_CheckState(pDefender, STATE_STUNNED) || STATES_CheckState(pDefender, STATE_COLD)
++        || STATLIST_UnitGetStatValue(pDefender, STAT_VELOCITYPERCENT, 0) < STATLIST_GetUnitBaseStat(pDefender, STAT_VELOCITYPERCENT, 0)
++        || IBLIS_MarkPercent(pGame, pAttacker, pDefender) > 0)
++        return nPercent;
++    return 0;
++}
++
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+     for (int i = 0; i < gnIblisHunts; ++i)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 14:34:36.652675580 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 14:34:36.986545894 -0800
+@@ -1994,6 +1994,7 @@
+ 
+ // 0x0057C1E0
+ extern "C" int IBLIS_MarkPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0464)
++extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0466)
+ extern "C" int IBLIS_SteadyPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0465)
+ void __fastcall SUNITDMG_CalculateTotalDamage(D2GameStrc* game,D2UnitStrc* attacker,D2UnitStrc* defender,D2DamageStrc* damage)
+ {
+@@ -2029,8 +2030,8 @@
+     }
+     // Iblis Engine (engine/patches/0464): what its hunter and hers do to a marked enemy
+     // and (0465) what a player does who takes his time, one after the other
+-    const int anMore[2]={IBLIS_MarkPercent(game,attacker,defender),IBLIS_SteadyPercent(game,attacker,defender)};
+-    for(int nMore=0;nMore<2;++nMore) if(anMore[nMore]>0)
++    const int anMore[3]={IBLIS_MarkPercent(game,attacker,defender),IBLIS_SteadyPercent(game,attacker,defender),IBLIS_CullPercent(game,attacker,defender)};
++    for(int nMore=0;nMore<3;++nMore) if(anMore[nMore]>0)
+     {
+         int* const apDamage[6]={(int*)&damage->dwPhysDamage,(int*)&damage->dwFireDamage,(int*)&damage->dwLtngDamage,(int*)&damage->dwColdDamage,(int*)&damage->dwMagDamage,(int*)&damage->dwPoisDamage};
+         for(int i=0;i<6;++i) if(*apDamage[i]>0) *apDamage[i]=DATATBLS_ApplyRatio(*apDamage[i],100+anMore[nMore],100);

@@ -1,0 +1,24 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-24 22:10:07.713759865 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-24 22:10:07.715244687 -0800
+@@ -576,9 +576,9 @@
+ 
+ void __fastcall MISSILE_SpawnScatterMissiles(D2UnitStrc* pOwner, D2UnitStrc* pUnit, int nSound, int nLevel); // 0x004CE650
+ 
+-struct D2MissileScanStateStrc
+-{
+-    int unk0x00;
++struct D2MissileScanStateStrc   // Iblis Engine (0528): SKILLS_ScanArea's D2AreaScanStrc, whose first field is a pointer: on x64 the two callbacks read the
++{                               // number of hits and the argument from the wrong places, and Fist of the Heavens' bolts crashed the client
++    D2UnitStrc* pScanUnit;
+     int nHits;
+     D2MissileScanArgStrc* pScanArg;
+ };
+@@ -3990,6 +3990,7 @@
+     tArg.pMissile = pMissile;
+     tArg.nSkillId = nSkillId;
+     tArg.nSkillLevel = nSkillLevel;
++    tArg.nMaxHits = nParam;   // Iblis Engine (0528): left unset before
+     tArg.nSubMissile = pMissilesTxtRecord->wCltHitSubMissile[0];
+     SKILLS_ScanArea(pOwner, nX, nY, nRange, nFlags, MISSILE_HitScanCallback, &tArg, 0);
+     return 1;

@@ -1,0 +1,65 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillBar.cpp b/Source/D2Game/SKILLS/SkillBar.cpp
+--- a/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-24 22:12:32.986599635 -0800
++++ b/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-24 22:12:33.029317922 -0800
+@@ -603,6 +603,44 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0612): Taunt itself on every enemy within nRange sub-tiles that it can take and he sees, by the stats and
++// the state of the skill's own row. Returns how many are taunted now
++typedef int (__fastcall* IBLIS_AURACALLBACK)(D2AuraCallbackStrc*, D2UnitStrc*);
++void __fastcall SKILLS_IterateAuraTargets(D2GameStrc*, D2UnitStrc*, int, int, int, unsigned int, IBLIS_AURACALLBACK, void*, int, const char*, int); // 0x0056B7E0
++struct IblisTauntAround
++{
++    int nUnits;
++    D2UnitStrc* apUnits[64];
++};
++static int __fastcall SKILLS_AuraCallback_IblisTauntAround(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pUnit)
++{
++    IblisTauntAround* pAround = (IblisTauntAround*)pAuraCallback->pArgs;
++    if (pAround->nUnits < 64)
++        pAround->apUnits[pAround->nUnits++] = pUnit;
++    return 1;
++}
++int __fastcall SKILLS_IblisTauntAround(D2GameStrc* pGame, D2UnitStrc* pUnit, int nRange, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pGame || !pUnit || !pTxt || nRange <= 0)
++        return 0;
++    IblisTauntAround tAround = {};
++    SKILLS_IterateAuraTargets(pGame, pUnit, 0, 0, nRange, pTxt->dwAuraFilter, SKILLS_AuraCallback_IblisTauntAround, &tAround, 0, __FILE__, __LINE__);
++    int nTaunted = 0;
++    for (int i = 0; i < tAround.nUnits; ++i)
++    {
++        D2UnitStrc* pTarget = tAround.apUnits[i];
++        if (!SKILLS_Callback_FindTargetForTaunt(pGame, pTarget) || !SUNIT_AreUnitsHostile(pGame, pUnit, pTarget))
++            continue;
++        UNITS_SetTargetUnitForDynamicUnit(pUnit, pTarget);
++        SKILLS_SrvDo071_Taunt(pGame, pUnit, nSkillId, nSkillLevel);
++        if (pTxt->wAuraTargetState >= 0 && STATES_CheckState(pTarget, pTxt->wAuraTargetState))
++            ++nTaunted;
++    }
++    UNITS_SetTargetUnitForDynamicUnit(pUnit, 0);
++    return nTaunted;
++}
++
+ // 0x005D8760
+ int __fastcall SKILLS_SrvSt34_FindItem(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 22:12:32.986179877 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 22:12:33.030571860 -0800
+@@ -3077,6 +3077,13 @@
+     return gpIblisSkillGame && gpIblisSkillUnit ? SKILLS_IblisBlindFront(gpIblisSkillGame, gpIblisSkillUnit, nX, nY, nRange, nParts, nFrames, gnIblisSkillLevel) : 0;
+ }
+ 
++// Iblis Engine (engine/patches/0612): SkillBar.cpp
++int __fastcall SKILLS_IblisTauntAround(D2GameStrc* pGame, D2UnitStrc* pUnit, int nRange, int nSkillId, int nSkillLevel);
++extern "C" int IBLIS_SkillTauntAround(int nRange)
++{
++    return gpIblisSkillGame && gpIblisSkillUnit ? SKILLS_IblisTauntAround(gpIblisSkillGame, gpIblisSkillUnit, nRange, gnIblisSkillId, gnIblisSkillLevel) : 0;
++}
++
+ extern "C" int IBLIS_SkillMove(int nX, int nY)
+ {
+     if (!gpIblisSkillUnit)

@@ -1,0 +1,83 @@
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-25 00:41:22.907156113 -0800
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-25 00:41:22.908708036 -0800
+@@ -192,6 +192,7 @@
+ 
+ 
+ int __stdcall ITEMS_CheckIfSocketable(D2UnitStrc* pItem); // 0x00629900
++bool __fastcall IBLIS_KeepsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // Iblis Engine (0530): Quests/a4q3.cpp
+ extern "C" int IBLIS_HasJewelSocket(D2UnitStrc* pItem);   // Iblis Engine (0529): D2Common ITEMS/Items.cpp
+ 
+ unsigned int __stdcall INVENTORY_GetItemCount(D2InventoryStrc* pInventory); // 0x0063CD60
+@@ -1841,7 +1842,8 @@
+             if (pItemsTxtRecord->nQuest == gaQuestItemPairs[i].nItemQuest)
+             {
+                 D2BitBufferStrc* pQuestFlags = UNITS_GetPlayerData(pUnit)->pQuestData[pGame->nDifficulty];
+-                if (QUESTRECORD_GetQuestState(pQuestFlags, gaQuestItemPairs[i].nQuestFlag, QFLAG_REWARDGRANTED))
++                if (QUESTRECORD_GetQuestState(pQuestFlags, gaQuestItemPairs[i].nQuestFlag, QFLAG_REWARDGRANTED)
++                    && !(nItemCode == ' hfh' && IBLIS_KeepsHammer(pGame, pUnit)))   // Iblis Engine (0530): the hammer, for Diablo's stone
+                 {
+                     return 0;
+                 }
+diff -ruN a/Source/D2Game/Quests/QUESTS.CPP b/Source/D2Game/Quests/QUESTS.CPP
+--- a/Source/D2Game/Quests/QUESTS.CPP	2026-12-25 00:41:22.900762169 -0800
++++ b/Source/D2Game/Quests/QUESTS.CPP	2026-12-25 00:41:22.901974014 -0800
+@@ -322,6 +322,7 @@
+ void __fastcall QUESTS_NPCActivateSpeeches(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pTarget);
+ 
+ void __fastcall QUESTS_ParseKill(D2GameStrc* pGame, D2UnitStrc* pDefender, D2UnitStrc* pAttacker);
++int __fastcall IBLIS_IsHammerWanted(D2GameStrc* pGame);   // Iblis Engine (0530): a4q3.cpp
+ 
+ void __fastcall QUESTS_PlayerDroppedWithQuestItem(D2GameStrc* pGame, D2UnitStrc* pPlayer);
+ 
+@@ -730,6 +731,9 @@
+     case 0x220:
+         bForceActive = 1;
+         break;
++    case 0x199:   // Iblis Engine (0530): Hephasto has the hammer, once his own quest is done with, for who needs it for Diablo's stone
++        bForceActive = IBLIS_IsHammerWanted(pGame) != 0;
++        break;
+     }
+     QUESTS_StatusCycler(bForceActive, &pArgs);
+ }
+diff -ruN a/Source/D2Game/Quests/a4q3.cpp b/Source/D2Game/Quests/a4q3.cpp
+--- a/Source/D2Game/Quests/a4q3.cpp	2026-12-25 00:41:22.894482567 -0800
++++ b/Source/D2Game/Quests/a4q3.cpp	2026-12-25 00:41:22.895687095 -0800
+@@ -204,7 +204,7 @@
+ }
+ 
+ // The hammer is needed for both stones: who still has one to destroy keeps his
+-static bool IBLIS_KeepsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer)
++bool __fastcall IBLIS_KeepsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer)
+ {
+     return IBLIS_ForgeStone(pGame) && !QUESTRECORD_GetQuestState(UNITS_GetPlayerData(pPlayer)->pQuestData[pGame->nDifficulty], 26, QFLAG_REWARDGRANTED);
+ }
+@@ -833,11 +833,27 @@
+     }
+ }
+ 
++static int __fastcall IBLIS_UnitIterate_WantsHammer(D2GameStrc* pGame, D2UnitStrc* pPlayer, void* pWanted)
++{
++    if (IBLIS_KeepsHammer(pGame, pPlayer) && !ITEMS_FindQuestItem(pGame, pPlayer, ' hfh'))
++        *(int*)pWanted = 1;
++    return 0;
++}
++
++// Iblis Engine (0530): whether anyone in the game has Diablo's stone to destroy yet and no hammer to do it with
++int __fastcall IBLIS_IsHammerWanted(D2GameStrc* pGame)
++{
++    int bWanted = 0;
++    if (IBLIS_ForgeStone(pGame))
++        SUNIT_IterateUnitsOfType(pGame, 0, &bWanted, IBLIS_UnitIterate_WantsHammer);
++    return bWanted;
++}
++
+ // 0x005B65D0
+ void __fastcall ACT4Q3_Callback08_MonsterKilled(D2QuestDataStrc* pQuestData, D2QuestArgStrc* pQuestArg)
+ {
+     D2Act4Quest3Strc* pQuestDataEx = (D2Act4Quest3Strc*)pQuestData->pQuestDataEx;
+-    if (!pQuestData->bNotIntro)
++    if (!pQuestData->bNotIntro && !IBLIS_IsHammerWanted(pQuestArg->pGame))   // Iblis Engine (0530)
+     {
+         return;
+     }

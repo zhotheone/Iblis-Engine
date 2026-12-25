@@ -1,0 +1,142 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 22:33:31.260419083 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 22:33:31.418193972 -0800
+@@ -5518,6 +5518,7 @@
+     return 0;
+ }
+ 
++static int IBLIS_MarkSkill();
+ static int IBLIS_MarkStat()
+ {
+     static int nStat = -2;
+@@ -5547,6 +5548,30 @@
+     return STATLIST_GetStatValue(pList, nStat, 0);
+ }
+ 
++// Iblis Engine (engine/patches/0475): a hunter with the itemstatcost.txt stat `skill_thrill` (Iblis: Scions' Thrill of the Hunt): his first
++// hit on an enemy he has newly marked stuns it for so many frames. The mark itself keeps them until that hit.
++static int IBLIS_ThrillStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_thrill");
++    return nStat;
++}
++
++extern "C" void IBLIS_ThrillHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage)
++{
++    if (IBLIS_ThrillStat() < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !(pDamage->wResultFlags & 1) || IBLIS_MarkPercent(pGame, pAttacker, pDefender) <= 0)
++        return;
++    const int nStun = STATLIST_UnitGetStatValue(pDefender, IBLIS_ThrillStat(), 0);
++    D2SkillsTxt* pMark = nStun > 0 ? SKILLS_GetSkillsTxtRecord(IBLIS_MarkSkill()) : 0;
++    D2StatListStrc* pList = pMark ? STATLIST_GetStatListFromUnitAndState(pDefender, pMark->wAuraTargetState) : 0;
++    if (!pList)
++        return;
++    STATLIST_SetStatIfListIsValid(pList, IBLIS_ThrillStat(), 0, 0);
++    if ((int)pDamage->dwStunLen < nStun)
++        pDamage->dwStunLen = nStun;
++}
++
+ int IBLIS_MarkUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -5570,7 +5595,14 @@
+         tArgs.nAuraEvent[i] = pTxt->wAuraEvent[i];
+         tArgs.nAuraEventFunc[i] = pTxt->wAuraEventFunc[i];
+     }
+-    return SKILLS_AuraCallback_ApplyCurse(pTarget, &tArgs);
++    // Iblis Engine (engine/patches/0475): a new mark, not one renewed, or one renewed before his first hit
++    const int nThrill = IBLIS_ThrillStat() >= 0 ? STATLIST_UnitGetStatValue(pUnit, IBLIS_ThrillStat(), 0) : 0;
++    const int bNew = nThrill > 0 && (IBLIS_MarkPercent(pGame, pUnit, pTarget) <= 0 || STATLIST_UnitGetStatValue(pTarget, IBLIS_ThrillStat(), 0) > 0);
++    const int nDone = SKILLS_AuraCallback_ApplyCurse(pTarget, &tArgs);
++    D2StatListStrc* pList = nDone && bNew ? STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState) : 0;
++    if (pList)
++        STATLIST_SetStatIfListIsValid(pList, IBLIS_ThrillStat(), nThrill, 0);
++    return nDone;
+ }
+ 
+ // the enemy he points at, or the nearest within nRange sub-tiles of (nX, nY)
+@@ -5823,8 +5855,42 @@
+ // Iblis Engine (engine/patches/0467): a critical strike that builds: a player with the itemstatcost.txt stats `skill_sharp` and
+ // `skill_sharp_most` (Iblis: Scions' Sharpshooter) has a chance of one, beside his others, that grows by the first's percent for each
+ // second since his last, up to the second's. Any critical strike of his, bCritical one had by another way, starts it again.
++// Iblis Engine (engine/patches/0475): a player with the itemstatcost.txt stat `skill_nightcritical` (Iblis: Scions' Night Stalker) has that chance
++// more of a critical strike on an enemy he has marked, where he is underground or indoors (levels.txt `IsInside`) or it isn't day: from
++// sunset to sunrise, while the lamps in the camps burn, or in Act II's eclipse
++static int IBLIS_InTheDark(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    if (!pRoom)
++        return 0;
++    const int nLevelId = DUNGEON_GetLevelIdFromRoom(pRoom);
++    D2LevelsTxt* pLevel = DATATBLS_GetLevelsTxtRecord(nLevelId);
++    if (pLevel && pLevel->nIsInside)
++        return 1;
++    const int nAct = DRLG_GetActNoFromLevelId(nLevelId);
++    if (nAct < 0 || nAct >= 5 || !pGame->pAct[nAct])
++        return 0;
++    int nCycle = 0, nTicks = 0, bEclipse = 0;
++    ENVIRONMENT_GetCycleIndex_Ticks_EclipseFromAct(pGame->pAct[nAct], &nCycle, &nTicks, &bEclipse);
++    return bEclipse || ENVIRONMENT_GetPeriodOfDayFromAct(pGame->pAct[nAct], 0) != 0;
++}
++
++static int IBLIS_NightCritical(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_nightcritical");
++    if (nStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
++        return 0;
++    const int nChance = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
++    const int bNow = nChance > 0 && IBLIS_MarkPercent(pGame, pAttacker, pDefender) > 0 && IBLIS_InTheDark(pGame, pAttacker) && SEED_RollInRange(&pAttacker->pSeed, 0, 100) < nChance;
++    return bNow;
++}
++
+ extern "C" int IBLIS_SharpCritical(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bCritical)
+ {
++    const int bNight = !bCritical && IBLIS_NightCritical(pGame, pAttacker, pDefender);   // Iblis Engine (0475): it starts the other again
++    bCritical |= bNight;
+     static int nStat = -2, nMostStat = -2;
+     if (nStat == -2)
+     {
+@@ -5832,10 +5898,10 @@
+         nMostStat = IBLIS_StatIdByName("skill_sharp_most");
+     }
+     if (nStat < 0 || nMostStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER)
+-        return 0;
++        return bNight;
+     const int nEach = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
+     if (nEach <= 0)
+-        return 0;
++        return bNight;
+     struct IblisSharp { D2GameStrc* pGame; unsigned int nGUID, nFrame, nUsed; };
+     static IblisSharp aSharp[64];
+     IblisSharp* p = 0;
+@@ -5863,7 +5929,7 @@
+     const int bNow = !bCritical && nChance > 0 && SEED_RollInRange(&pAttacker->pSeed, 0, 100) < nChance;
+     if (bNow || bCritical)
+         p->nFrame = pGame->dwGameFrame;
+-    return bNow;
++    return bNow || bNight;
+ }
+ 
+ // Iblis Engine (engine/patches/0466): the percent more damage a player with the itemstatcost.txt stat `skill_cull` (Iblis:
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 22:33:31.251792552 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 22:33:31.420352825 -0800
+@@ -2003,6 +2003,7 @@
+ extern "C" int IBLIS_MarkPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0464)
+ extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0466)
+ extern "C" int IBLIS_SteadyPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender);   // SKILLS/SkillNec.cpp (0465)
++extern "C" void IBLIS_ThrillHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage);   // SKILLS/SkillNec.cpp (0475)
+ void __fastcall SUNITDMG_CalculateTotalDamage(D2GameStrc* game,D2UnitStrc* attacker,D2UnitStrc* defender,D2DamageStrc* damage)
+ {
+     Context c;
+@@ -2043,6 +2044,7 @@
+         int* const apDamage[6]={(int*)&damage->dwPhysDamage,(int*)&damage->dwFireDamage,(int*)&damage->dwLtngDamage,(int*)&damage->dwColdDamage,(int*)&damage->dwMagDamage,(int*)&damage->dwPoisDamage};
+         for(int i=0;i<6;++i) if(*apDamage[i]>0) *apDamage[i]=DATATBLS_ApplyRatio(*apDamage[i],100+anMore[nMore],100);
+     }
++    IBLIS_ThrillHit(game,attacker,defender,damage);   // Iblis Engine (0475)
+     SUNITEVENT_Trigger(game,11,defender,attacker,damage);
+     SUNITDMG_ApplyFreezeDurationModifiers(&c);
+     int ignore=0;

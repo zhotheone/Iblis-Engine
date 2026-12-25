@@ -1,0 +1,59 @@
+diff -ruN a/Source/D2Client/GAME/SCmd.cpp b/Source/D2Client/GAME/SCmd.cpp
+--- a/Source/D2Client/GAME/SCmd.cpp	2026-12-24 18:19:41.977127534 -0800
++++ b/Source/D2Client/GAME/SCmd.cpp	2026-12-24 18:19:42.027910061 -0800
+@@ -2294,6 +2294,8 @@
+         // Iblis Engine (engine/patches/0255): the unit a D2R missile keeps to (client do 74), when the server sends one
+         // (D2Game/MISSILES/Missiles.cpp, IBLIS_MissileHomeCode); 1.14d sends 0 there
+         const unsigned int nHome = (unsigned int)pPacket->nIblisHome;
++        if (nHome == 0xE0000000u)   // Iblis Engine (0609): art that plays once, of a missile a mod's skill made just now
++            pMissile->nSeqCurrentFramePrecise = 0;
+         if (nHome && (nHome & 0x1FFFFFFF))
+         {
+             D2UnitStrc* pHome = CUNIT_FindServerSideUnit(nHome & 0x1FFFFFFF, (int)(nHome >> 29));
+diff -ruN a/Source/D2Game/MISSILES/Missiles.cpp b/Source/D2Game/MISSILES/Missiles.cpp
+--- a/Source/D2Game/MISSILES/Missiles.cpp	2026-12-24 18:19:41.970465575 -0800
++++ b/Source/D2Game/MISSILES/Missiles.cpp	2026-12-24 18:19:42.025746442 -0800
+@@ -520,6 +520,10 @@
+ // Iblis Engine: set while D2R's missile makers send what they create to every client, ClientSend or not
+ // (IBLIS_MissileSendToClients; D2R build 93847 0x140455880 sends its own packet 0x73 batch).
+ extern "C" int gbIblisMissileSendAlways = 0;
++// Iblis Engine (0609): the missile being sent was made just now by a mod's skill (SkillMissile): art that plays once starts at
++// its first frame on the client, where 1.14d starts a sent missile's at a random one. The packet's unit type 7, which no unit
++// has, says so (D2Client/GAME/SCmd.cpp); 1.14d's own sends keep 0 there
++extern "C" int gbIblisMissileJustMade = 0;
+ 
+ // Iblis Engine (engine/patches/0255): D2R's client do 74 (binddemonchannel, miasmachainscloud) keeps its missile on its
+ // home unit, which the client has no way to learn in 1.14d: packet 0x73's dword at +0x01, which 1.14d sends as 0 and
+@@ -565,6 +569,8 @@
+     packet.nLevel = MISSILE_GetLevel(pMissile);
+     packet.nPierce = STATLIST_UnitGetStatValue(pMissile, STAT_PIERCE_IDX, 0);
+     packet.nIblisHome = IBLIS_MissileHomeCode(pMissile, pMissilesTxt);   // Iblis Engine (0255)
++    if (gbIblisMissileJustMade && !packet.nIblisHome && !pMissilesTxt->nLoopAnim)
++        packet.nIblisHome = (int)0xE0000000;   // Iblis Engine (0609)
+     D2GAME_PACKETS_SendPacket0x73(pClient, &packet);
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 18:19:41.971995107 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 18:19:42.027075762 -0800
+@@ -2909,6 +2909,7 @@
+ }
+ 
+ #include "D2GameClient.h"
++extern "C" int gbIblisMissileJustMade;   // 0609, D2Game/MISSILES/Missiles.cpp
+ extern "C" int IBLIS_SkillMissile(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY)
+ {
+     if (!gpIblisSkillUnit)
+@@ -2930,10 +2931,12 @@
+     D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(gpIblisSkillGame, &tParams);
+     // a row marked ClientSend (a rune: a missile that stays where it is laid) is sent to the clients now, as Diablo II
+     // sends one in a room a client comes into, so each side keeps its own (engine/patches/0034)
++    gbIblisMissileJustMade = 1;
+     if (pMissile)
+         for (D2ClientStrc* pClient = gpIblisSkillGame->pClientList; pClient; pClient = pClient->pNext)
+             // Iblis Engine (0320): with its path's first point when it moves, so each client's copy flies the same way
+             MISSILES_SyncToClient(pClient, gpIblisSkillGame, pMissile, pMissile->pDynamicPath && PATH_GetVelocity(pMissile->pDynamicPath));
++    gbIblisMissileJustMade = 0;
+     return pMissile ? 1 : 0;
+ }
+ 

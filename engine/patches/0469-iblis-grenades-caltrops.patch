@@ -1,0 +1,284 @@
+diff -ruN a/Source/D2Client/SKILLS/Skills.cpp b/Source/D2Client/SKILLS/Skills.cpp
+--- a/Source/D2Client/SKILLS/Skills.cpp	2026-12-24 16:53:37.920719259 -0800
++++ b/Source/D2Client/SKILLS/Skills.cpp	2026-12-24 16:53:38.045748079 -0800
+@@ -2224,6 +2224,7 @@
+ }
+ 
+ // 0x004C7700
++#include "IblisBounce.h"
+ int __fastcall SKILLS_ScatterRequestsAroundTarget(D2UnitStrc* pMissile, int nMissile, int nCount, int nRange, int nSkill, int nSkillLevel)
+ {
+     int nTargetX;
+@@ -2237,9 +2238,9 @@
+     SEED_InitLowSeed(pSeed, nTargetX);
+     for (int i = 0; i < nCount; ++i)
+     {
+-        const int nX = SEED_RollLimitedRandomNumberInline(pSeed, 2 * nRange) - nRange + nTargetX;
+-        const int nY = SEED_RollLimitedRandomNumberInline(pSeed, 2 * nRange) - nRange + nTargetY;
+-        if (PATH_ComputeSquaredDistance(CLIENTS_GetUnitXInline(pMissile), CLIENTS_GetUnitYInline(pMissile), nX, nY) >= 4)
++        int nX = SEED_RollLimitedRandomNumberInline(pSeed, 2 * nRange) - nRange + nTargetX;
++        int nY = SEED_RollLimitedRandomNumberInline(pSeed, 2 * nRange) - nRange + nTargetY;
++        if (IBLIS_BounceAim(nMissile, CLIENTS_GetUnitXInline(pMissile), CLIENTS_GetUnitYInline(pMissile), &nX, &nY) || PATH_ComputeSquaredDistance(CLIENTS_GetUnitXInline(pMissile), CLIENTS_GetUnitYInline(pMissile), nX, nY) >= 4)
+         {
+             MISSILE_SubmitOffsetRequest(pMissile, nMissile, 0, 0, nX, nY, nSkill, nSkillLevel, 0);
+         }
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-24 16:53:37.915365735 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-24 16:53:38.043187181 -0800
+@@ -8835,3 +8835,65 @@
+     MISSILE_CltDoCommon(pMissile);
+ }
+ static const int gbIblisCltDo80 = ((gpfnCltDoFuncs[80] = &MISSILE_CltDo80_Arc), 1);
++
++#include "IblisBounce.h"
++
++// Iblis Engine: a bounce, missile client hit 15 (engine/patches/0469), server hit 66's half: its CltHitSubMissile1, thrown on
++// cHitPar1 sub-tiles, cHitPar2 high
++static int __fastcall MISSILE_CltHit15_Bounce(D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2MissilesTxt* pTxt = pMissile ? IBLIS_WaveTxt(pMissile->dwClassId) : 0;
++    D2UnitStrc* pOwner = pMissile ? CUNIT_GetOwnerUnit(pMissile) : 0;
++    if (pUnit || !pTxt || !pOwner || pTxt->wCltHitSubMissile[0] < 0)
++        return pUnit ? 0 : 1;
++    const int nX = GetUnitXPosition_Inline(pMissile), nY = GetUnitYPosition_Inline(pMissile);
++    D2MissileStrc tParams;
++    memset(&tParams, 0, sizeof(tParams));
++    tParams.dwFlags = 0x521;
++    tParams.pOwner = pOwner;
++    tParams.nX = nX;
++    tParams.nY = nY;
++    IBLIS_BounceTo(nX, nY, GetUnitXPosition_Inline(pOwner), GetUnitYPosition_Inline(pOwner), pTxt->dwCltHitPar[0], &tParams.nTargetX, &tParams.nTargetY);
++    tParams.nGfxArg = pTxt->dwCltHitPar[1] > 0 ? pTxt->dwCltHitPar[1] : 10;
++    tParams.nMissile = pTxt->wCltHitSubMissile[0];
++    tParams.nSkill = MISSILE_GetSkill(pMissile);
++    tParams.nSkillLevel = MISSILE_GetLevel(pMissile);
++    MISSILE_CreateClientMissile(&tParams);
++    return 1;
++}
++static const int gbIblisCltHit15 = ((gpfnCltHitFuncs[15] = (CLTHITFUNC)&MISSILE_CltHit15_Bounce), 1);
++
++// Iblis Engine: things strewn on the ground, missile client do 81 (engine/patches/0469; Iblis: Scions' Caltrops): once, CltParam2 (32 at most)
++// of its CltSubMissile1 up to CltParam1 sub-tiles round it, each to last as long as it does
++static void __fastcall MISSILE_CltDo81_Strewn(D2UnitStrc* pMissile)
++{
++    static const signed char aSpot[32][2] = { {8,0},{-10,9},{2,-18},{13,17},{-24,-4},{22,-14},{-7,28},{-14,-27},{31,11},{-32,13},{16,-33},{11,37},{-35,-20},{41,-9},{-25,35},{-6,-44},
++        {35,30},{-47,2},{34,-34},{-2,50},{-33,-39},{52,7},{-44,31},{12,-54},{28,49},{-54,-17},{53,-24},{-23,55},{-20,-57},{54,29},{-60,16},{34,-53} };
++    D2MissilesTxt* pTxt = pMissile ? IBLIS_WaveTxt(pMissile->dwClassId) : 0;
++    D2UnitStrc* pOwner = pMissile ? CUNIT_GetOwnerUnit(pMissile) : 0;
++    if (pTxt && pOwner && pTxt->wCltSubMissile[0] >= 0 && !(IBLIS_WaveGet(pMissile) & 1))
++    {
++        IBLIS_WaveSet(pMissile, IBLIS_WaveGet(pMissile) | 1);
++        const int nCount = pTxt->dwCltParam[1] > 32 ? 32 : pTxt->dwCltParam[1], nLeft = MISSILE_GetCurrentFrame(pMissile);
++        for (int i = 0; i < nCount; ++i)
++        {
++            const int n = i * 32 / nCount;
++            D2MissileStrc tParams;
++            memset(&tParams, 0, sizeof(tParams));
++            tParams.dwFlags = 0x40000021;
++            tParams.pOwner = pOwner;
++            tParams.pOrigin = pMissile;
++            tParams.nMissile = pTxt->wCltSubMissile[0];
++            tParams.nX = tParams.nTargetX = GetUnitXPosition_Inline(pMissile) + aSpot[n][0] * pTxt->dwCltParam[0] / 64;
++            tParams.nY = tParams.nTargetY = GetUnitYPosition_Inline(pMissile) + aSpot[n][1] * pTxt->dwCltParam[0] / 64;
++            tParams.nSkillLevel = 1;
++            if (D2UnitStrc* pOne = MISSILE_CreateClientMissile(&tParams))
++            {
++                MISSILE_SetTotalFrames(pOne, nLeft);
++                MISSILE_SetCurrentFrame(pOne, nLeft);
++            }
++        }
++    }
++    MISSILE_CltDoCommon(pMissile);
++}
++static const int gbIblisCltDo81 = ((gpfnCltDoFuncs[81] = &MISSILE_CltDo81_Strewn), 1);
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 16:53:37.870521016 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 16:53:38.042451124 -0800
+@@ -899,7 +899,8 @@
+ 
+     // Iblis Engine (0467): or the one his own waiting has built up to
+     const int bCritical = STATLIST_UnitGetStatValue(pMissile, STAT_ITEM_DEADLYSTRIKE, 0) != 0;
+-    if ((pDamage->dwPhysDamage > 0 && IBLIS_SharpCritical(pGame, pOwner, pTarget, bCritical)) || bCritical)
++    D2MissilesTxt* pMissileTxt = &sgptDataTables->pMissilesTxt[pMissile->dwClassId];   // one with his weapon's damage (0469)
++    if ((pDamage->dwPhysDamage > 0 && pMissileTxt && pMissileTxt->nSrcDamage && IBLIS_SharpCritical(pGame, pOwner, pTarget, bCritical)) || bCritical)
+     {
+         pDamage->dwPhysDamage *= 2;
+         pDamage->wResultFlags |= DAMAGERESULTFLAG_CRITICALSTRIKE;
+@@ -7392,7 +7393,9 @@
+ 
+ // Iblis Engine: quicksand, missile server do 51 (engine/patches/0456; Iblis: Scions' Quicksand; the client's is do 78). It
+ // stays where it was put; every 10 frames it slows each enemy within the skill's aurarangecalc and draws it in (SKILLS/SkillNec.cpp).
+-void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel);
++// With Param1 above 0 it is spikes on the ground (engine/patches/0469; Iblis: Scions' Caltrops): nobody is moved, and every
++// Param1 frames each in it takes the missile's damage, as from a storm (do 52, below).
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay);
+ static int __fastcall MISSMODE_IblisSrvDo51_Quicksand(D2GameStrc* pGame, D2UnitStrc* pMissile)
+ {
+     D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
+@@ -7400,6 +7403,7 @@
+     D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
+     if (!pOwner || !pSkill)
+         return 2;
++    const int nHurt = sgptDataTables->pMissilesTxt[pMissile->dwClassId].dwParam[0];
+     if (!(IBLIS_WaveFramesElapsed(pMissile) % 10))
+     {
+         const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
+@@ -7415,7 +7419,33 @@
+             apHeld[nHeld++] = pTarget;
+         }
+         for (int i = 0; i < nHeld; ++i)
+-            IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel);
++            IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel, nHurt > 0);
++    }
++    if (nHurt > 0 && !(IBLIS_WaveFramesElapsed(pMissile) % nHurt))
++    {
++        const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++        const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwAuraRangeCalc, nSkill, nLevel);
++        const int nMode = pMissile->dwMissileMode;
++        int anHit[64], anType[64];
++        int nHit = 0, nPrev = -1;
++        while (nHit < 64)   // gathered first, by id: a hit can kill, and what it sets off can kill others
++        {
++            D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange > 0 ? nRange : 8, 3, nPrev, 0);
++            if (!pTarget || (nHit && (int)pTarget->dwUnitId == anHit[0] && (int)pTarget->dwUnitType == anType[0]))
++                break;
++            nPrev = pTarget->dwUnitId;
++            anType[nHit] = pTarget->dwUnitType;
++            anHit[nHit++] = nPrev;
++        }
++        for (int i = 0; i < nHit; ++i)
++        {
++            D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, anType[i], anHit[i]);
++            if (!pTarget || SUNIT_IsDead(pTarget))
++                continue;
++            pMissile->dwMissileMode = 3;
++            MISSMODE_SrvDmgHitHandler(pGame, pMissile, pTarget, 0);
++            pMissile->dwMissileMode = nMode;
++        }
+     }
+     return MISSMODE_SrvDo01_BasicMissile(pGame, pMissile);
+ }
+@@ -7587,3 +7617,31 @@
+     return 3;
+ }
+ static const int gbIblisSrvHit65 = ((gpfMissileSrvHitFn[65] = &MISSMODE_IblisSrvHit65_Execution), 1);
++
++#include "IblisBounce.h"
++
++// Iblis Engine: a bounce, missile server hit 66 (engine/patches/0469; Iblis: Scions' Grenades; the client's is hit 15): a missile thrown to a
++// spot (as Fire Blast's bomb) comes down there and throws its HitSubMissile1 on, away from its owner, sHitPar1 sub-tiles
++static int __fastcall MISSMODE_IblisSrvHit66_Bounce(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    if (pUnit)
++        return 0;   // over them
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    D2MissilesTxt* pTxt = &sgptDataTables->pMissilesTxt[pMissile->dwClassId];
++    if (!pOwner || pTxt->wHitSubMissile[0] < 0)
++        return 1;
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x421;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pOwner;
++    tParams.nX = nX;
++    tParams.nY = nY;
++    IBLIS_BounceTo(nX, nY, CLIENTS_GetUnitX(pOwner), CLIENTS_GetUnitY(pOwner), pTxt->dwHitPar[0], &tParams.nTargetX, &tParams.nTargetY);
++    tParams.nMissile = pTxt->wHitSubMissile[0];
++    tParams.nSkill = MISSILE_GetSkill(pMissile);
++    tParams.nSkillLevel = MISSILE_GetLevel(pMissile);
++    D2UnitStrc* pNext = MISSILES_CreateMissileFromParams(pGame, &tParams);
++    return 1;
++}
++static const int gbIblisSrvHit66 = ((gpfMissileSrvHitFn[66] = &MISSMODE_IblisSrvHit66_Bounce), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 16:53:37.883301341 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 16:53:38.044495469 -0800
+@@ -2596,6 +2596,7 @@
+ }
+ 
+ // 0x005D5BF0
++#include "IblisBounce.h"
+ int __fastcall SKILLS_CreateMissilesAroundTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner, int nMissileId, int nCount, int nRange, int nSkillId, int nSkillLevel)
+ {
+     int nX;
+@@ -2628,7 +2629,7 @@
+     {
+         tMissile.nTargetX = ITEMS_RollLimitedRandomNumber(&pUnit->pSeed, 2 * nRange) + nX - nRange;
+         tMissile.nTargetY = ITEMS_RollLimitedRandomNumber(&pUnit->pSeed, 2 * nRange) + nY - nRange;
+-        if (PATH_ComputeSquaredDistance(UNITS_GetUnitXPosition(pUnit), UNITS_GetUnitYPosition(pUnit), tMissile.nTargetX, tMissile.nTargetY) >= 4)
++        if (IBLIS_BounceAim(nMissileId, UNITS_GetUnitXPosition(pUnit), UNITS_GetUnitYPosition(pUnit), &tMissile.nTargetX, &tMissile.nTargetY) || PATH_ComputeSquaredDistance(UNITS_GetUnitXPosition(pUnit), UNITS_GetUnitYPosition(pUnit), tMissile.nTargetX, tMissile.nTargetY) >= 4)
+         {
+             MISSILES_CreateMissileFromParams(pGame, &tMissile);
+         }
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 16:53:37.888031012 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 16:53:38.034313633 -0800
+@@ -5387,7 +5387,7 @@
+ // 51 (MISSILES/MissMode.cpp), every 10 frames: the skill's auratargetstate slows it by calc1 percent (at most 90, and 50
+ // for champions, uniques and bosses, as Slows Target is capped), for as long as it stays, and a monster that is no boss is
+ // moved a sub-tile toward (nX, nY) when the spot there is free.
+-void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel)
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+     if (!pTxt || !pOwner || !pTarget || SUNIT_IsDead(pTarget) || pTxt->wAuraTargetState < 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
+@@ -5416,7 +5416,7 @@
+         if (nSlow > 0 && SKILLS_ApplyStateEffect(&tCurse))
+             UnitUpdateAnimRateAndVel(pTarget, __FILE__, __LINE__);
+     }
+-    if (pTarget->dwUnitType != UNIT_MONSTER || bBoss || !pTarget->pDynamicPath)
++    if (bStay || pTarget->dwUnitType != UNIT_MONSTER || bBoss || !pTarget->pDynamicPath)
+         return;
+     if (pTarget->dwAnimMode != 1 && pTarget->dwAnimMode != 2 && pTarget->dwAnimMode != 15)
+         return;   // standing, walking or running (monmode.txt), not in the middle of a blow or a skill
+diff -ruN a/Source/Include/IblisBounce.h b/Source/Include/IblisBounce.h
+--- a/Source/Include/IblisBounce.h	1969-12-31 16:00:00.000000000 -0800
++++ b/Source/Include/IblisBounce.h	2026-12-24 16:53:38.041836736 -0800
+@@ -0,0 +1,47 @@
++// Iblis Engine: missiles that bounce (engine/patches/0469; Iblis: Scions' Grenades), shared by the server (missile hit 66) and the
++// client (missile hit 15), so that both work out the same places from the same numbers.
++#pragma once
++
++// how far a missile that came down nLong sub-tiles from its thrower goes on: nFar, but no more than a third of that
++static inline int IBLIS_BounceFar(int nLong, int nFar)
++{
++    return nFar < nLong / 3 ? nFar : nLong / 3;
++}
++
++static inline int IBLIS_BounceLong(int nDX, int nDY)
++{
++    const int nAX = nDX < 0 ? -nDX : nDX, nAY = nDY < 0 ? -nDY : nDY;
++    return nAX > nAY ? nAX + nAY / 2 : nAY + nAX / 2;   // near enough
++}
++
++// from the spot (nX, nY), away from the thrower at (nFromX, nFromY)
++static inline void IBLIS_BounceTo(int nX, int nY, int nFromX, int nFromY, int nFar, int* pX, int* pY)
++{
++    const int nDX = nX - nFromX, nDY = nY - nFromY, nLong = IBLIS_BounceLong(nDX, nDY);
++    nFar = IBLIS_BounceFar(nLong, nFar);
++    *pX = nX + (nLong ? (2 * nDX * nFar + (nDX < 0 ? -nLong : nLong)) / (2 * nLong) : 0);
++    *pY = nY + (nLong ? (2 * nDY * nFar + (nDY < 0 ? -nLong : nLong)) / (2 * nLong) : 0);
++}
++
++// whether a missile bounces (its server hit is 66), and then the spot (*pX, *pY) aimed at drawn in, towards the thrower,
++// so that its last bounce ends there
++static inline int IBLIS_BounceAim(int nMissile, int nFromX, int nFromY, int* pX, int* pY)
++{
++    const D2MissilesTxt* pTxt = sgptDataTables->pMissilesTxt;
++    const int nRows = sgptDataTables->nMissilesTxtRecordCount;
++    if (nMissile < 0 || nMissile >= nRows || pTxt[nMissile].wSrvHitFunc != 66)
++        return 0;
++    const int nDX = *pX - nFromX, nDY = *pY - nFromY, nLong = IBLIS_BounceLong(nDX, nDY);
++    for (int nLand = nLong; nLand > 0; --nLand)
++    {
++        int nEnd = nLand;
++        for (int i = 0, n = nMissile; i < 8 && n >= 0 && n < nRows && pTxt[n].wSrvHitFunc == 66; ++i, n = pTxt[n].wHitSubMissile[0])
++            nEnd += IBLIS_BounceFar(nEnd, pTxt[n].dwHitPar[0]);
++        if (nEnd > nLong)
++            continue;
++        *pX = nFromX + (2 * nDX * nLand + (nDX < 0 ? -nLong : nLong)) / (2 * nLong);
++        *pY = nFromY + (2 * nDY * nLand + (nDY < 0 ? -nLong : nLong)) / (2 * nLong);
++        break;
++    }
++    return 1;
++}

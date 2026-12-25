@@ -1,0 +1,142 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-25 00:57:50.943128541 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-25 00:57:51.089429506 -0800
+@@ -3027,6 +3027,7 @@
+ int __fastcall UNITS_GetWeaponClass(D2UnitStrc* pUnit);
+ int __fastcall SKILLS_ConsumeWeaponOrAmmoQuantity(D2GameStrc* pGame, D2UnitStrc* pUnit);
+ void __fastcall SKILLS_AddDamagePercentBonus(D2UnitStrc* pUnit, D2_INTPTR nBonus);
++void IBLIS_HomingShots(D2GameStrc* pGame, D2UnitStrc* pUnit);   // SkillNec.cpp (0478)
+ static D2SkillsTxt* SKILLS_IblisArrowStream(int nSkillId)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -3089,6 +3090,8 @@
+                 missileParams.pInitFunc = SKILLS_AddDamagePercentBonus;
+         }
+         MISSILES_CreateMissileFromParams(pGame, &missileParams);
++        if (pStream)
++            IBLIS_HomingShots(pGame, pUnit);   // Iblis Engine (0478)
+ 
+         bMissileCreated = 1;
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 00:57:50.943395294 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 00:57:51.092043415 -0800
+@@ -5562,8 +5562,23 @@
+     return nStat;
+ }
+ 
++// Iblis Engine (engine/patches/0478): a player with the itemstatcost.txt stat `skill_greathunt` (Iblis: Scions' The Great Hunt) marks every monster
++// he hits, by his skill that gives `skill_markdamage` (0464) at its level, 1 at least; one he has marked already keeps the mark it has
++static void IBLIS_MarkAsOwn(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget);
++static void IBLIS_GreatHuntHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_greathunt");
++    if (nStat < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !pDefender || pDefender->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pDefender)
++        || !(pDamage->wResultFlags & 1) || STATLIST_UnitGetStatValue(pAttacker, nStat, 0) <= 0 || IBLIS_MarkPercent(pGame, pAttacker, pDefender) > 0)
++        return;
++    IBLIS_MarkAsOwn(pGame, pAttacker, pDefender);
++}
++
+ extern "C" void IBLIS_ThrillHit(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage)
+ {
++    IBLIS_GreatHuntHit(pGame, pAttacker, pDefender, pDamage);   // first: its mark is a new one
+     if (IBLIS_ThrillStat() < 0 || !pAttacker || pAttacker->dwUnitType != UNIT_PLAYER || !(pDamage->wResultFlags & 1) || IBLIS_MarkPercent(pGame, pAttacker, pDefender) <= 0)
+         return;
+     const int nStun = STATLIST_UnitGetStatValue(pDefender, IBLIS_ThrillStat(), 0);
+@@ -6447,3 +6462,81 @@
+     SKILLS_SrvDo018_DefensiveBuff(pGame, pUnit, nBuff, nLevel);
+     pUnit->dwFlags = pUnit->dwFlags & ~UNITFLAG_SKSRVDOFUNC | dwFlags & UNITFLAG_SKSRVDOFUNC;   // the leap's own; the others may have changed
+ }
++
++// Iblis Engine (engine/patches/0478): homing arrows with each shot (Iblis: Scions' Vengeance). A player who bears the itemstatcost.txt stat
++// `skill_homingshots`, which a buff gives as its first aurastat, its value the buff's level, and who attacks with a bow or a crossbow in hand, or uses a
++// skill that takes an arrow (`decquant`), also lets fly the buff's calc1 (8 at most) of its srvmissilea, which use up nothing: each at another
++// enemy, the nearest within aurarangecalc sub-tiles of him that his shot isn't aimed at. calc2 is their enhanced damage. The missile homes by its row:
++// pSrvDoFunc 7 and pCltDoFunc 74.
++void IBLIS_HomingShots(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    static int nStat = -2, nBuff = -1;
++    if (nStat == -2)
++    {
++        nStat = IBLIS_StatIdByName("skill_homingshots");
++        for (int i = 0; nStat >= 0 && nBuff < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wAuraStat[0] == nStat)
++                    nBuff = i;
++    }
++    const int nLevel = nStat >= 0 && nBuff > 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER ? STATLIST_UnitGetStatValue(pUnit, nStat, 0) : 0;
++    if (nLevel <= 0)
++        return;
++    const int nClass = UNITS_GetWeaponClass(pUnit);
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nBuff);
++    if (!pTxt || pTxt->wSrvMissileA < 0 || (nClass != 1 && nClass != 7))   // bow, xbw
++        return;
++    int nArrows = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nBuff, nLevel);
++    nArrows = nArrows > 8 ? 8 : nArrows;
++    int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nBuff, nLevel);
++    nRange = nRange < 1 ? 20 : nRange;
++    int nX = 0, nY = 0;
++    D2UnitStrc* pAimed = SUNIT_GetTargetUnit(pGame, pUnit);
++    if (!pAimed && D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY) && nX && nY)
++        pAimed = IBLIS_HuntNearest(pGame, pUnit, 0, nX, nY, 3);
++    int anGUID[8];
++    for (int i = 0; i < nArrows; ++i)
++    {
++        D2UnitStrc* pBest = 0;
++        int nBest = 0, nPrev = -1;
++        for (int k = 0; k < 256; ++k)
++        {
++            D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nRange, 3, nPrev, 0);
++            if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++                break;
++            nPrev = pTarget->dwUnitId;
++            int bUsed = pTarget == pAimed || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget);
++            for (int n = 0; n < i && !bUsed; ++n)
++                bUsed = anGUID[n] == nPrev;
++            if (bUsed)
++                continue;
++            const int nDX = CLIENTS_GetUnitX(pTarget) - CLIENTS_GetUnitX(pUnit), nDY = CLIENTS_GetUnitY(pTarget) - CLIENTS_GetUnitY(pUnit);
++            const int nFar = nDX * nDX + nDY * nDY;
++            if (pBest && nFar >= nBest)
++                continue;
++            pBest = pTarget;
++            nBest = nFar;
++        }
++        if (!pBest)
++            return;
++        anGUID[i] = pBest->dwUnitId;
++        D2MissileStrc tParams = {};
++        tParams.dwFlags = 0x20;
++        tParams.pOwner = pUnit;
++        tParams.pOrigin = pUnit;
++        tParams.pTarget = pBest;
++        tParams.nMissile = pTxt->wSrvMissileA;
++        tParams.nSkill = nBuff;
++        tParams.nSkillLevel = nLevel;
++        tParams.nTargetX = CLIENTS_GetUnitX(pBest);
++        tParams.nTargetY = CLIENTS_GetUnitY(pBest);
++        tParams.nInitArg = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nBuff, nLevel);
++        if (tParams.nInitArg)
++            tParams.pInitFunc = SKILLS_AddDamagePercentBonus;
++        D2UnitStrc* pArrow = MISSILES_CreateMissileFromParams(pGame, &tParams);
++        if (!pArrow)
++            continue;
++        MISSILE_SetTargetX(pArrow, 1);   // do 7 homes, as Guided Arrow's
++        IBLIS_MissileSendToClients(pGame, pArrow);
++    }
++}
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 00:57:50.942573185 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 00:57:51.087904211 -0800
+@@ -4208,6 +4208,9 @@
+     else if (pDoFunc)
+     {
+         nResult = pDoFunc(pGame, pUnit, nSkillId, nSkillLevel);
++        extern void IBLIS_HomingShots(D2GameStrc* pGame, D2UnitStrc* pUnit);   // SkillNec.cpp
++        if (nResult && bLivingUnit && !bItemEffect && nDoFunc != 48 && (!nSkillId || SKILLS_CHECK_FLAG(pSkillsTxtRecord, SKILLSFLAGINDEX_DECQUANT)))
++            IBLIS_HomingShots(pGame, pUnit);   // Iblis Engine (0478): an attack or a skill that uses up an arrow; a stream (48) does it for each of its own
+     }
+     // Iblis Engine: a mod's scroll skill (marked scroll, with a do function other than the scrolls' own, 113, which
+     // uses its item itself) uses up one of its scrolls when the cast did something (engine/patches/0061): a native

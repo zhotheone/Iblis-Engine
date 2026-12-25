@@ -1,0 +1,47 @@
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-24 15:19:53.491066936 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-24 15:03:52.191441541 -0800
+@@ -931,6 +931,8 @@
+     int (*pfnPanel)(void* pGame, void* pPlayer, int nQuest, int nState, int nText, int nLast, int nLastSound, int bTell);
+     // since 0517: a state of one of Diablo II's own quests, for the event's player
+     int (*pfnState)(void* pGame, void* pPlayer, int nQuest, int nState);
++    // since 0522: every living monster of one monstats Id in a level of the game gets a state, or loses it
++    int (*pfnMonsterState)(void* pGame, int nLevelId, const char* szMonster, const char* szState, int bSet);
+ };
+ extern "C" int IBLIS_QuestMissileAt(void* pG, void* pO, const char* szMissile, int nX, int nY);   // SKILLS/Skills.cpp (0346)
+ extern "C" void IBLIS_ModQuestSetSide(const void* pSide);
+@@ -1210,6 +1212,25 @@
+         return 0;
+     return QUESTRECORD_GetQuestState(pPlayer->pPlayerData->pQuestData[((D2GameStrc*)pG)->nDifficulty], nQuest, nState) ? 1 : 0;
+ }
++// Iblis Engine: a quest gives a state (a tint, say) to every living monster of one monstats Id in a level of its game (0522)
++static int IBLIS_QuestMonsterStateSide(void* pG, int nLevelId, const char* szMonster, const char* szState, int bSet)
++{
++    D2GameStrc* pGame = (D2GameStrc*)pG;
++    const int nClass = pGame && szMonster ? FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, szMonster, 0) : -1;
++    const int nState = szState ? FOG_GetLinkIndex(sgptDataTables->pStatesLinker, szState, 0) : -1;
++    if (nClass < 0 || nState < 0)
++        return 0;
++    int nChanged = 0;
++    for (int i = 0; i < 128; ++i)
++        for (D2UnitStrc* pUnit = pGame->pUnitList[1][i]; pUnit; pUnit = SUNIT_GetNextUnitFromList(pUnit))
++            if ((int)pUnit->dwClassId == nClass && UNITS_GetRoom(pUnit) && DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pUnit)) == nLevelId
++                && pUnit->dwAnimMode != 0 && pUnit->dwAnimMode != 12)   // MONMODE_DEATH, MONMODE_DEAD
++            {
++                STATES_ToggleState(pUnit, nState, bSet ? 1 : 0);
++                ++nChanged;
++            }
++    return nChanged;
++}
+ // Iblis Engine: a quest's character leaves (0510): his AI (NpcStationary, D2Game/Ai/AiThink4.cpp) is told to, in
+ // the two parameters it doesn't use: the frame from which he may go, and the sound to play
+ void __fastcall AITHINK_Fn054_NpcStationary(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam); // 0x005E73A0
+@@ -1401,7 +1422,7 @@
+                              bPlayer ? (const void*)&tUserSide : 0, &IBLIS_QuestMenuTextSide,
+                              &IBLIS_QuestGiveItemSide, &IBLIS_QuestKillSide, &IBLIS_QuestStatSide, &IBLIS_ItemBytes,
+                              &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide,
+-                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide };
++                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide, &IBLIS_QuestMonsterStateSide };
+     IBLIS_ModQuestSetSide(&tSide);   // the things it may make (0121)
+     IBLIS_ModQuestEventFlat(nEvent, bPlayer ? pPlayer->dwUnitId : 0, bPlayer && pPlayer->pPlayerData ? pPlayer->pPlayerData->szName : "",
+         pGame->nDifficulty, pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0, nPreviousLevelId, nExit, szMonster, bUnique, nSuperUnique,

@@ -1,0 +1,81 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 21:05:16.111580372 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 21:05:16.234260041 -0800
+@@ -4638,6 +4638,21 @@
+ // Iblis Engine (0378): a monster's or a mod trap's missile that Diablo II doesn't roll (no ToHit: a spell, a trap's
+ // shot) gets the place's "hitRule" chance on a player, and a mod trap's on a monster too, as Diablo I rolls each missile
+ // (PlayerMHit, MonsterTrapHit). -1 where no rule decides (Diablo II's stands), 0 a hit, 1 a miss.
++// Iblis Engine (engine/patches/0611): an arrow, or any other missile that carries no fire, lightning, magic, cold or poison (its row's, or
++// copied to it from who fired it), passes a unit no blow touches
++extern "C" int IBLIS_IsUntouched(D2UnitStrc* pUnit);   // UNIT/SUnitDmg.cpp
++static int IBLIS_MissilePasses(D2UnitStrc* pMissile, D2UnitStrc* pUnit, D2MissilesTxt* pTxt)
++{
++    if (!pMissile || !pTxt || pTxt->nElemType != 0 || !IBLIS_IsUntouched(pUnit))
++        return 0;
++    if (pTxt->nToHit)
++        return 1;
++    static const int kMost[5] = { 49, 51, 53, 55, 58 };   // the greatest damage of each element: itemstatcost.txt's ids
++    for (int i = 0; i < 5; ++i)
++        if (STATLIST_UnitGetStatValue(pMissile, kMost[i], 0) > 0)
++            return 0;
++    return 1;
++}
+ static int IBLIS_MissileHitRoll(D2UnitStrc* pOwner, D2UnitStrc* pUnit, D2MissilesTxt* pTxt)
+ {
+     if (!pOwner || !pUnit || !pTxt || pOwner->dwUnitType != UNIT_MONSTER)
+@@ -4713,7 +4728,7 @@
+ 
+     if (pUnit)
+     {
+-        const int nIblisRoll = IBLIS_MissileHitRoll(pOwner, pUnit, pTxt);   // Iblis Engine (0378)
++        const int nIblisRoll = IBLIS_MissilePasses(pMissile, pUnit, pTxt) ? 1 : IBLIS_MissileHitRoll(pOwner, pUnit, pTxt);   // Iblis Engine (0378)
+         if (pTxt->nToHit || nIblisRoll > 0)
+         {
+             int nToHit = 0;
+@@ -4843,7 +4858,7 @@
+ 
+     if (pUnit)
+     {
+-        const int nIblisRoll = IBLIS_MissileHitRoll(pOwner, pUnit, pTxt);   // Iblis Engine (0378)
++        const int nIblisRoll = IBLIS_MissilePasses(pMissile, pUnit, pTxt) ? 1 : IBLIS_MissileHitRoll(pOwner, pUnit, pTxt);   // Iblis Engine (0378)
+         if (pTxt->nToHit || nIblisRoll > 0)
+         {
+             int nToHit = 0;
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 21:05:16.122171898 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-24 21:05:16.232113609 -0800
+@@ -3613,9 +3613,21 @@
+     int nDefenderType, int nDefenderClass, int nDefenderLevel, int nDefenderDexterity, int nDefenderArmorClass,
+     int nDefenderDefense, int nDistance, int nChance);   // Iblis Engine: engine/platform/Mods.cpp (0316)
+ 
++// Iblis Engine (engine/patches/0611): a unit no blow touches, while a mod's itemstatcost.txt stat `state_untouched` is his (a state gives
++// it), as Diablo's Etherealize has it (monster.cpp M_TryH2HHit): every melee blow at him misses, and every missile of no element
++// (MISSILES/MissMode.cpp); fire, lightning, cold, poison and magic reach him
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++extern "C" int IBLIS_IsUntouched(D2UnitStrc* pUnit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_untouched");
++    return nStat >= 0 && pUnit && STATLIST_UnitGetStatValue(pUnit, nStat, 0) > 0;
++}
++
+ int __fastcall SUNITDMG_IsHitSuccessful(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nStatValue, int bMissile)
+ {
+-    if (!pDefender || !pAttacker)
++    if (!pDefender || !pAttacker || (!bMissile && IBLIS_IsUntouched(pDefender)))
+     {
+         return 0;
+     }
+@@ -4244,6 +4256,11 @@
+     {
+         return 0;
+     }
++
++    if (IBLIS_IsUntouched(pDefender))   // Iblis Engine (0611)
++    {
++        return 0;
++    }
+ 
+     // Iblis Engine: a skill a mod's skills.txt marks alwayshit (D2R 3.4: Impale) hits without the to-hit roll and can't be
+     // blocked or dodged, as D2R's 0x14044B720 takes its callers' flag (skill record +0x29) (engine/patches/0220)

@@ -1,0 +1,266 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-23 22:36:37.615866734 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-23 22:47:42.606148810 -0800
+@@ -8794,10 +8794,11 @@
+     {
+         IBLIS_WaveSet(pMissile, IBLIS_WaveGet(pMissile) | 1);
+         const int nX = GetUnitXPosition_Inline(pMissile), nY = GetUnitYPosition_Inline(pMissile);
+-        const int nToX = D2COMMON_10175_PathGetFirstPointX(pMissile->pDynamicPath), nToY = D2COMMON_10176_PathGetFirstPointY(pMissile->pDynamicPath);
++        const int nPathX = D2COMMON_10175_PathGetFirstPointX(pMissile->pDynamicPath), nPathY = D2COMMON_10176_PathGetFirstPointY(pMissile->pDynamicPath);
++        const int bPath = nPathX && nPathY, nToX = bPath ? nPathX : nX, nToY = bPath ? nPathY : nY;
+         const int nDX = nToX - nX, nDY = nToY - nY, nWide = (nDX > nDY ? nDX - nDY : nDY - nDX) * 16, nHigh = (nDX + nDY < 0 ? -nDX - nDY : nDX + nDY) * 4;
+         const int nLong = (nWide > nHigh ? nWide : nHigh) / (pTxt->dwCltParam[0] > 0 ? pTxt->dwCltParam[0] : 16);
+-        if (nToX && nToY && nLong <= 100)
++        if (nLong <= 100)
+         {
+             D2MissileStrc tParams;
+             for (int n = 0; n <= nLong; ++n)
+@@ -8812,10 +8813,10 @@
+                 tParams.nTargetX = tParams.nX + nDX;
+                 tParams.nTargetY = tParams.nY + nDY;
+                 tParams.nSkillLevel = 1;
+-                if (tParams.nMissile >= 0 && nLong)
++                if (tParams.nMissile >= 0)   // sent nowhere, one of each: a burst (0462)
+                     MISSILE_CreateClientMissile(&tParams);
+             }
+-            for (int n = 0; n < 2 && pTxt->wCltSubMissile[1] >= 0; ++n)
++            for (int n = 0; n < (nDX || nDY ? 2 : 1) && pTxt->wCltSubMissile[1] >= 0; ++n)
+             {
+                 memset(&tParams, 0, sizeof(tParams));
+                 tParams.dwFlags = 0x40000021;
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 22:18:22.366704880 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-23 22:47:42.590148809 -0800
+@@ -1657,7 +1657,7 @@
+     int nHits;
+     int nPercent;   // of its sword's damage
+     int nNextCast;   // the frame from which its sword's chance to cast may go off again
+-    int nSteer;      // steered for now (0460): 0 no, 1 round its owner, 2 cutting its way home to him
++    int nSteer;      // steered for now (0460): 0 no, 1 round its owner, 2 cutting its way home to him, 3 at one enemy and back (0462)
+     int nPattern;    // its own collision pattern, kept while it is steered
+     int bOnce;       // called for one cut alone
+     int nCutBonus;   // the cut's damage, percent added
+@@ -1665,6 +1665,9 @@
+     int nCutX, nCutY;   // where the cut has come to, in 1/16 sub-tiles
+     int nCut;
+     int anCut[48];   // whom it has cut
++    int nDiveGUID;   // the enemy it flies at (0462), -1 once it is on its way back
++    int nFromX, nFromY;   // and from where
++    int bWorn;       // it has just worn its sword out
+ };
+ IblisBlade gIblisBlades[256];   // oldest first
+ int gnIblisBlades;
+@@ -1874,6 +1877,7 @@
+             {
+                 ITEMS_SetItemFlag(pSword, 0x100, 1);   // broken, until it is repaired
+                 SUNIT_AttachSound(pOwner, 9, pOwner);
++                t.bWorn = 1;
+             }
+             STATLIST_SetUnitStat(pSword, STAT_DURABILITY, nLeft > 0 ? nLeft : 0, 0);
+             D2GAME_PACKETS_SendPacket0x3E(UnitGetClient(pOwner, __FILE__, __LINE__), pSword, 1, STAT_DURABILITY, nLeft > 0 ? nLeft : 0, 0);
+@@ -1942,6 +1946,8 @@
+     pPet->pCombat = pPending;
+ }
+ 
++static const int gnIblisDiveFrames = 10;
++
+ // one frame of a steered sword; 0 when its cut is done
+ static int IBLIS_BladeSteered(D2GameStrc* pGame, D2UnitStrc* pPet, D2UnitStrc* pOwner, int nBlade, int nIndex, int nOf)
+ {
+@@ -1953,6 +1959,29 @@
+         SUNIT_TeleportUnit(pGame, pPet, 0, nX + pAt[0], nY + pAt[1], 1, 0);
+         return 1;
+     }
++    if (t.nSteer == 3)   // (0462) at its enemy in nCutFrames frames, wherever that goes, and back in as many
++    {
++        D2UnitStrc* pTarget = t.nDiveGUID >= 0 ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nDiveGUID) : 0;
++        if (t.nDiveGUID >= 0 && (!pTarget || SUNIT_IsDead(pTarget)))
++        {
++            t.nDiveGUID = -1;   // it fell before they came
++            t.nCutFrames = gnIblisDiveFrames;
++        }
++        if (t.nCutFrames <= 0 || (t.bOnce && t.nDiveGUID < 0))
++            return 0;
++        const int nToX = t.nDiveGUID >= 0 ? CLIENTS_GetUnitX(pTarget) * 16 + 8 : t.nFromX, nToY = t.nDiveGUID >= 0 ? CLIENTS_GetUnitY(pTarget) * 16 + 8 : t.nFromY;
++        t.nCutX += (nToX - t.nCutX) / t.nCutFrames;
++        t.nCutY += (nToY - t.nCutY) / t.nCutFrames;
++        --t.nCutFrames;
++        SUNIT_TeleportUnit(pGame, pPet, 0, t.nCutX / 16, t.nCutY / 16, 1, 0);
++        if (t.nDiveGUID >= 0 && !t.nCutFrames)
++        {
++            t.nDiveGUID = -1;
++            t.nCutFrames = gnIblisDiveFrames;
++            IBLIS_BladeCut(pGame, pPet, pTarget, t);
++        }
++        return 1;
++    }
+     const int nDX = nX * 16 - t.nCutX, nDY = nY * 16 - t.nCutY;
+     const int nAX = nDX < 0 ? -nDX : nDX, nAY = nDY < 0 ? -nDY : nDY;
+     const int nFar = nAX > nAY ? nAX + nAY / 2 : nAY + nAX / 2;   // near enough
+@@ -2042,6 +2071,148 @@
+ }
+ static const int gbIblisSrvDo180 = (SKILLS_RegisterSrvDoFunction(180, &SKILLS_IblisSrvDo180_ReturnCut), 1);
+ 
++// Iblis Engine (engine/patches/0462): server do 182 (Iblis: Scions' Converge): every sword the caster has flying strikes one
++// enemy in the same frame, never missing, calc1 percent added to its damage, and goes back to where it was. The enemy is the
++// one he points at, or the nearest within 6 sub-tiles of the place. With none flying, the row's own `summon` is called as do
++// 179 calls it, for the one blow, from him.
++int __fastcall SKILLS_IblisSrvDo182_Converge(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    int nX = 0, nY = 0;
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || !D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY) || !nX || !nY)
++        return 0;
++    D2UnitStrc* pAimed = SUNIT_GetTargetUnit(pGame, pUnit);
++    int nPrev = -1, nBest = 0, nEnemy = -1;
++    for (int i = 0; i < 128; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, nX, nY, 6, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget->dwUnitType != UNIT_MONSTER)
++            continue;
++        const int nDX = CLIENTS_GetUnitX(pTarget) - nX, nDY = CLIENTS_GetUnitY(pTarget) - nY;
++        const int nFar = pTarget == pAimed ? -1 : nDX * nDX + nDY * nDY;
++        if (nEnemy < 0 || nFar < nBest)
++        {
++            nBest = nFar;
++            nEnemy = nPrev;
++        }
++    }
++    if (nEnemy < 0)
++        return 0;
++    const int nBonus = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    int nDone = 0;
++    for (int nTry = 0; nTry < 2 && !nDone; ++nTry)
++    {
++        if (nTry)
++        {
++            if (!SKILLS_IblisSrvDo179_FlyingSword(pGame, pUnit, nSkillId, nSkillLevel) || gnIblisBlades <= 0)
++                return 0;
++            gIblisBlades[gnIblisBlades - 1].bOnce = 1;
++        }
++        for (int i = 0; i < gnIblisBlades; ++i)
++        {
++            IblisBlade& t = gIblisBlades[i];
++            if (t.pGame != pGame || t.nOwnerGUID != (int)pUnit->dwUnitId || (t.bOnce && !nTry))
++                continue;
++            D2UnitStrc* pPet = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPetGUID);
++            if (!pPet || SUNIT_IsDead(pPet))
++                continue;
++            if (t.nSteer != 3 || t.nDiveGUID < 0)   // one still on its way out goes back to where it came from
++            {
++                const int bBack = t.nSteer == 3;
++                IBLIS_BladeStartCut(pGame, pPet, t, nBonus);
++                if (!bBack)
++                {
++                    t.nFromX = t.nCutX;
++                    t.nFromY = t.nCutY;
++                }
++            }
++            t.nSteer = 3;
++            t.nCutBonus = nBonus;
++            t.nDiveGUID = nEnemy;
++            t.nCutFrames = gnIblisDiveFrames;
++            ++nDone;
++        }
++    }
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    return nDone > 0;
++}
++static const int gbIblisSrvDo182 = (SKILLS_RegisterSrvDoFunction(182, &SKILLS_IblisSrvDo182_Converge), 1);
++
++// Iblis Engine (engine/patches/0462): a flying sword bursts where it is: nPercent of its most damage, physical, to each enemy
++// within the skill's aurarangecalc, never missing. The skill's srvmissilea is its picture
++// (one of client do 80, which lays its own at once: a missile a client is sent starts at any of its frames).
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++static void IBLIS_BladeBurst(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pPet, int nPercent, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    D2UnitStrc* pCopy = pPet->pInventory ? INVENTORY_GetItemFromBodyLoc(pPet->pInventory, 4) : 0;
++    if (!pTxt || !pCopy)
++        return;
++    const int nOne = STATLIST_UnitGetStatValue(pCopy, STAT_MAXDAMAGE, 0), nTwo = STATLIST_UnitGetStatValue(pCopy, STAT_SECONDARY_MAXDAMAGE, 0);
++    const int nDamage = (int)((__int64)(nOne > 0 ? nOne : nTwo) * 256 * nPercent / 100);
++    const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    const int nX = CLIENTS_GetUnitX(pPet), nY = CLIENTS_GetUnitY(pPet);
++    int anHit[64];
++    int nHit = 0, nPrev = -1;
++    for (int i = 0; i < 128 && nHit < 64; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange > 0 ? nRange : 5, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget->dwUnitType == UNIT_MONSTER)
++            anHit[nHit++] = nPrev;
++    }
++    for (int i = 0; i < nHit; ++i)
++    {
++        D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, anHit[i]);
++        if (!pTarget || SUNIT_IsDead(pTarget))
++            continue;
++        D2DamageStrc tDamage = {};
++        tDamage.dwPhysDamage = nDamage;
++        tDamage.wResultFlags = 1 | 4 | pTxt->wResultFlags;
++        tDamage.dwHitFlags = pTxt->dwHitFlags;
++        SUNITDMG_ExecuteEvents(pGame, pOwner, pTarget, 1, &tDamage);
++        SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
++    }
++    if (pTxt->wSrvMissileA < 0)
++        return;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pOwner;
++    tParams.nX = tParams.nTargetX = nX;
++    tParams.nY = tParams.nTargetY = nY;
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    if (D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams))
++        IBLIS_MissileSendToClients(pGame, pMissile);
++}
++
++// a flying sword has worn out: with a mod's itemstatcost.txt stat `item_blade_burst` on its owner (Iblis: Scions' Shattering
++// Edge) it bursts at that percent, as the skill whose first passivestat that is says
++static void IBLIS_BladeWornOut(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pPet)
++{
++    static int nStat = -2, nSkill = -1;
++    if (nStat == -2)
++    {
++        nStat = IBLIS_StatIdByName("item_blade_burst");
++        for (int i = 0; nStat >= 0 && nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->nPassiveStat[0] == nStat)
++                    nSkill = i;
++    }
++    const int nPercent = nStat >= 0 ? STATLIST_UnitGetStatValue(pOwner, nStat, 0) : 0;
++    if (nPercent <= 0 || nSkill < 0)
++        return;
++    D2SkillStrc* pSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nSkill);
++    IBLIS_BladeBurst(pGame, pOwner, pPet, nPercent, nSkill, pSkill ? SKILLS_GetSkillLevel(pOwner, pSkill, 1) : 1);
++}
++
+ // each game frame (GAME_UpdateProgress)
+ extern "C" void IBLIS_BladesUpdate(D2GameStrc* pGame)
+ {
+@@ -2062,6 +2233,8 @@
+         }
+         else if (!IBLIS_BladeSwordReady(SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID), SUNIT_GetServerUnit(pGame, UNIT_ITEM, t.nSwordGUID)))
+         {
++            if (D2UnitStrc* pOwner = t.bWorn ? SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID) : 0)
++                IBLIS_BladeWornOut(pGame, pOwner, pPet);
+             IBLIS_BladeHome(pGame, i);
+         }
+         else
+@@ -2070,7 +2243,7 @@
+             static int nRing = -2;
+             if (nRing == -2)
+                 nRing = IBLIS_StatIdByName("item_parry_missile");
+-            if (t.nSteer != 2)
++            if (t.nSteer < 2)
+                 IBLIS_BladeSteer(pGame, pPet, t, nRing >= 0 && !SUNIT_IsDead(pOwner) && STATLIST_UnitGetStatValue(pOwner, nRing, 0) > 0);
+             if (t.nSteer)
+             {

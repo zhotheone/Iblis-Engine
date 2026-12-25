@@ -1,0 +1,169 @@
+diff -ruN a/Source/D2Client/UI/QuestLog.cpp b/Source/D2Client/UI/QuestLog.cpp
+--- a/Source/D2Client/UI/QuestLog.cpp	2026-12-24 16:07:12.422729957 -0800
++++ b/Source/D2Client/UI/QuestLog.cpp	2026-12-24 16:07:10.025908789 -0800
+@@ -168,6 +168,11 @@
+     if (nEntry < 0 || nEntry >= IBLIS_PanelCount())
+         return;
+     IblisPanelQuestStrc& t = gaIblisPanel[nEntry];
++    if (nState == 4)   // its title from now on (0523)
++    {
++        t.nTitle = nText;
++        return;
++    }
+     t.nState = nState;
+     t.nText = nText;
+     t.nLast = nLast;
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-24 16:07:12.425505618 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-24 16:07:10.030318534 -0800
+@@ -933,6 +933,8 @@
+     int (*pfnState)(void* pGame, void* pPlayer, int nQuest, int nState);
+     // since 0522: every living monster of one monstats Id in a level of the game gets a state, or loses it
+     int (*pfnMonsterState)(void* pGame, int nLevelId, const char* szMonster, const char* szState, int bSet);
++    // since 0523: a treasure class dropped by the event's unit
++    int (*pfnTreasure)(void* pGame, void* pAt, void* pPlayer, const char* szTreasure);
+ };
+ extern "C" int IBLIS_QuestMissileAt(void* pG, void* pO, const char* szMissile, int nX, int nY);   // SKILLS/Skills.cpp (0346)
+ extern "C" void IBLIS_ModQuestSetSide(const void* pSide);
+@@ -969,8 +971,25 @@
+     D2UnitStrc* pAt = (D2UnitStrc*)pA;
+     const int nMonsterId = pGame && pAt ? FOG_GetLinkIndex(sgptDataTables->pMonStatsLinker, szMonster, 0) : -1;
+     D2ActiveRoomStrc* pRoom = nMonsterId >= 0 && UNITS_GetRoom(pAt) ? COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pAt), nX, nY) : 0;
++    if (pGame && pAt && nMonsterId < 0 && UNITS_GetRoom(pAt))   // no monstats Id: a superunique's name (0523)
++    {
++        const int nSuper = FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, szMonster, 0);
++        D2ActiveRoomStrc* pThere = nSuper >= 0 ? COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pAt), nX, nY) : 0;
++        return pThere && D2GAME_SpawnSuperUnique(pGame, pThere, nX, nY, nSuper) ? 1 : 0;
++    }
+     return pRoom && IBLIS_SpawnPlannedMonster(pGame, pRoom, nX, nY, nMonsterId) ? 1 : 0;   // Iblis Engine: on its square (0373)
+ }
++// Iblis Engine: a quest's drop by treasure class, where the event's unit is, as a boss's own on his quest kill (0523)
++static int IBLIS_QuestTreasureSide(void* pG, void* pA, void* pP, const char* szTreasure)
++{
++    D2UnitStrc* pAt = (D2UnitStrc*)pA;
++    const int nTreasure = pG && pAt && pAt->dwUnitType == UNIT_MONSTER ? FOG_GetLinkIndex(sgptDataTables->pTreasureClassExLinker, szTreasure, 0) : -1;
++    if (nTreasure < 0)
++        return 0;
++    ITEMS_DropTreasureClass((D2GameStrc*)pG, pAt, (D2UnitStrc*)pP, DATATBLS_GetTreasureClassExRecordFromIdAndLevel((unsigned short)nTreasure, 0), 0,
++                            STATLIST_UnitGetStatValue(pAt, STAT_LEVEL, 0), 1, 0, 0, 0);
++    return 1;
++}
+ // a sounds.txt row played by the player's client: event type 99, which 1.14d's server never sends (D2Client/UI/text.cpp)
+ static int IBLIS_QuestSoundSide(void* pG, void* pP, int nSound)
+ {
+@@ -1422,7 +1441,8 @@
+                              bPlayer ? (const void*)&tUserSide : 0, &IBLIS_QuestMenuTextSide,
+                              &IBLIS_QuestGiveItemSide, &IBLIS_QuestKillSide, &IBLIS_QuestStatSide, &IBLIS_ItemBytes,
+                              &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide,
+-                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide, &IBLIS_QuestMonsterStateSide };
++                             &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide, &IBLIS_QuestMonsterStateSide,
++                             &IBLIS_QuestTreasureSide };
+     IBLIS_ModQuestSetSide(&tSide);   // the things it may make (0121)
+     IBLIS_ModQuestEventFlat(nEvent, bPlayer ? pPlayer->dwUnitId : 0, bPlayer && pPlayer->pPlayerData ? pPlayer->pPlayerData->szName : "",
+         pGame->nDifficulty, pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0, nPreviousLevelId, nExit, szMonster, bUnique, nSuperUnique,
+diff -ruN a/Source/D2Game/OBJECTS/Objects.cpp b/Source/D2Game/OBJECTS/Objects.cpp
+--- a/Source/D2Game/OBJECTS/Objects.cpp	2026-12-24 16:07:12.035760774 -0800
++++ b/Source/D2Game/OBJECTS/Objects.cpp	2026-12-24 16:07:10.017613283 -0800
+@@ -2698,6 +2698,53 @@
+ // Iblis Engine: D2R's object init functions past 1.14d's 80 (objects.txt InitFn), for the object rows a mod adds;
+ // an unknown number does nothing, as 1.14d's empty slots
+ extern "C" void IBLIS_ColossalStatueInit(D2GameStrc* pGame, D2UnitStrc* pStatue);   // AiThink4.cpp
++
++// Iblis Engine (0523): an object that rises, as the bridge past Mephisto does (OBJECTS_InitFunction45_MephistoBridge, ACT3Q6_
++// UpdateHellGatePortal), once a mod's quest says so (QuestRise) and a player is near; until then its neutral mode's collision
++// keeps everyone off it. Its row's InitFn is 200.
++extern "C" int IBLIS_ModRises(const void* pGame, int nGameId, const char* szObject);
++extern "C" int IBLIS_ModRisen(const void* pGame, int nGameId, int nX, int nY, int bSet);
++extern "C" void IBLIS_RiseTick(D2GameStrc* pGame, D2UnitStrc* pObject)
++{
++    const D2ObjectsTxt* pRecord = DATATBLS_GetObjectsTxtRecord(pObject->dwClassId);
++    const int nMode = pObject->dwAnimMode;
++    if (nMode == OBJMODE_OPENED)
++        return;
++    const int nNear = (int)pRecord->dwParm[0] > 0 ? (int)pRecord->dwParm[0] : 18;   // Parm0: how near a player comes before it rises
++    int nWait = 8;
++    if (nMode == OBJMODE_OPERATING)
++    {
++        UNITS_ChangeAnimMode(pObject, OBJMODE_OPENED);
++        UNITS_FreeCollisionPath(pObject);
++        IBLIS_ModRisen(pGame, pGame->nGameId, CLIENTS_GetUnitX(pObject), CLIENTS_GetUnitY(pObject), 1);
++        return;
++    }
++    if (IBLIS_ModRises(pGame, pGame->nGameId, (const char*)pRecord))   // the row starts with its Name
++        for (int i = 0; i < 128 && nWait == 8; ++i)
++            for (D2UnitStrc* pPlayer = pGame->pUnitList[UNIT_PLAYER][i]; pPlayer; pPlayer = SUNIT_GetNextUnitFromList(pPlayer))
++                if (UNITS_GetRoom(pPlayer) && UNITS_GetRoom(pPlayer)->pAct == UNITS_GetRoom(pObject)->pAct
++                    && (int)UNITS_GetDistanceToOtherUnit(pPlayer, pObject) < nNear)
++                {
++                    UNITS_ChangeAnimMode(pObject, OBJMODE_OPERATING);
++                    nWait = pRecord->dwFrameCnt[1] >> 8;
++                    break;
++                }
++    EVENT_SetEvent(pGame, pObject, EVENTTYPE_QUESTFN, pGame->dwGameFrame + (nWait > 0 ? nWait : 1), 0, 0);
++}
++
++static void IBLIS_RiseInit(D2ObjInitFnStrc* pOp)
++{
++    if (!pOp->pObject)
++        return;
++    if (IBLIS_ModRisen(pOp->pGame, pOp->pGame->nGameId, CLIENTS_GetUnitX(pOp->pObject), CLIENTS_GetUnitY(pOp->pObject), 0))
++    {
++        UNITS_ChangeAnimMode(pOp->pObject, OBJMODE_OPENED);   // it rose before everyone left
++        UNITS_FreeCollisionPath(pOp->pObject);
++        return;
++    }
++    UNITS_ChangeAnimMode(pOp->pObject, OBJMODE_NEUTRAL);
++    EVENT_SetEvent(pOp->pGame, pOp->pObject, EVENTTYPE_QUESTFN, pOp->pGame->dwGameFrame + 8, 0, 0);
++}
+ void __fastcall IBLIS_ObjectInitFunction(int nInitFn, D2ObjInitFnStrc* pOp)
+ {
+     switch (nInitFn)
+@@ -2705,5 +2752,8 @@
+     case 80:   // D2R's colossal statues: they register with the Colossal Ancients fight
+         IBLIS_ColossalStatueInit(pOp->pGame, pOp->pObject);
+         break;
++    case 200:   // rises when a quest says so (0523)
++        IBLIS_RiseInit(pOp);
++        break;
+     }
+ }
+diff -ruN a/Source/D2Game/Quests/QUESTS.CPP b/Source/D2Game/Quests/QUESTS.CPP
+--- a/Source/D2Game/Quests/QUESTS.CPP	2026-12-24 16:07:10.385564123 -0800
++++ b/Source/D2Game/Quests/QUESTS.CPP	2026-12-24 16:07:10.021377342 -0800
+@@ -1383,9 +1383,16 @@
+ 
+ struct D2UnitStrc;
+ 
++extern "C" void IBLIS_RiseTick(D2GameStrc* pGame, D2UnitStrc* pObject);   // Iblis Engine: OBJECTS/Objects.cpp (0523)
++
+ // 0x005449E0
+ void __fastcall QUESTS_ObjectEvents(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
++    if (pUnit && DATATBLS_GetObjectsTxtRecord(pUnit->dwClassId)->nInitFn == 200)   // Iblis Engine (0523)
++    {
++        IBLIS_RiseTick(pGame, pUnit);
++        return;
++    }
+     const int nClassId = !pUnit ? -1 : pUnit->dwClassId;
+     D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
+ 
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-24 16:07:12.407290164 -0800
++++ b/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-24 16:07:10.013170150 -0800
+@@ -975,6 +975,7 @@
+     const char* szState;   // 0509: a state its monster has
+     int bFarthest;         // 0509: the piece farthest from the level's middle, not the nth
+     int nNear;             // 0513: the piece nearest the level's first of this lvlprest.txt Def, or 0
++    int bExact;            // 0523: its object goes on the spot itself, whatever is there
+ };
+ unsigned short __stdcall COLLISION_CheckMask(D2ActiveRoomStrc* pRoom, int nX, int nY, unsigned short nMask); // 0x0064CB30
+ extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut);
+@@ -1165,7 +1166,7 @@
+         if (tFixture.szObject)
+         {
+             const int nObject = D2GAME_ObjectRowByName(tFixture.szObject);
+-            if (nObject >= 0 && D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot))
++            if (nObject >= 0 && (tFixture.bExact || D2GAME_FixtureSpot(pRoom, &tRoom, nX, nY, &tSpot)))   // 0523
+             {
+                 if (D2UnitStrc* pObject = SUNIT_CreatePresetUnit(pGame, pRoom, UNIT_OBJECT, nObject, tSpot.nX, tSpot.nY, 0, 0))
+                 {

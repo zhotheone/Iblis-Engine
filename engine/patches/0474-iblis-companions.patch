@@ -1,0 +1,237 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-24 21:42:51.625623252 -0800
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-24 21:42:51.812874025 -0800
+@@ -7984,6 +7984,7 @@
+ }
+ 
+ // 0x005ECC10
++extern "C" D2UnitStrc* IBLIS_MarkedNear(D2GameStrc* pGame, D2UnitStrc* pPet, int nRange);   // SKILLS/SkillNec.cpp
+ void __fastcall AITHINK_Fn107_Raven(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
+     D2AiControlStrc* pAiControl = pAiTickParam->pAiControl;
+@@ -8008,6 +8009,8 @@
+         {
+             const int nSkillLevel = SKILLS_GetSkillLevel(pOwner, SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, pMonStatsTxt->nSkill[0]), 1);
+             pAiControl->dwAiParam[0] = SKILLDESC_GetSummonLevel(pMonStatsTxt->nSkill[0], nSkillLevel);
++            if (!pAiControl->dwAiParam[0])
++                pAiControl->dwAiParam[0] = 0x7FFFFFFF;   // Iblis Engine (0474): a skill that gives none (Param5 and 6): it stays
+         }
+     }
+     else if (pAiControl->dwAiParam[0] == 0)
+@@ -8052,8 +8055,14 @@
+     }
+ 
+     D2UnitStrc* pTarget = pAiTickParam->pTarget;
+-    const int bCombat = pAiTickParam->bCombat;
+-    const int nTargetDistance = pAiTickParam->nTargetDistance;
++    int bCombat = pAiTickParam->bCombat;
++    int nTargetDistance = pAiTickParam->nTargetDistance;
++    if (D2UnitStrc* pMarked = IBLIS_MarkedNear(pGame, pUnit, 25))   // Iblis Engine (0474): its owner's mark first
++    {
++        pTarget = pMarked;
++        nTargetDistance = DRLG_UnitEdgeDistance(pUnit, pMarked);
++        bCombat = UNITS_IsInMeleeRange(pUnit, pMarked, 0);
++    }
+     const int nAverageDistance = (AI_PARAM(pGame, pMonStatsTxt, 1) + AI_PARAM(pGame, pMonStatsTxt, 0)) / 2;
+ 
+     if (pTarget && pAiControl->dwAiParam[1] < pGame->dwGameFrame)
+@@ -8526,6 +8535,48 @@
+ }
+ 
+ // 0x005ED9E0
++// Iblis Engine: a spirit that fetches gold (engine/patches/0474; Iblis: Scions' ferret): with monstats.txt `fetchgold` N, it runs to the nearest gold
++// on the ground within N sub-tiles of its owner, a player, and picks it up for him; not gold that a player dropped
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++void __fastcall IBLIS_TakeGold(D2GameStrc* pGame, D2UnitStrc* pGoldPile, D2UnitStrc* pUnit);   // ITEMS/ItemMode.cpp
++static int AITHINK_IblisFetchGold(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner)
++{
++    static const int nFetch = IBLIS_ModColumnId("monstats", "fetchgold");
++    const int nRange = IBLIS_ModColumnInt(nFetch, pUnit->dwClassId, 0);
++    if (nRange <= 0 || pOwner->dwUnitType != UNIT_PLAYER || !UNITS_GetRoom(pOwner)
++        || STATLIST_UnitGetStatValue(pOwner, STAT_GOLD, 0) >= (int)UNITS_GetInventoryGoldLimit(pOwner))
++        return 0;
++    D2ActiveRoomStrc** ppRooms = 0;
++    int nRooms = 0;
++    DUNGEON_GetAdjacentRoomsListFromRoom(UNITS_GetRoom(pOwner), &ppRooms, &nRooms);
++    D2UnitStrc* pBest = 0;
++    int nBest = 0;
++    for (int i = 0; i < nRooms; ++i)
++        for (D2UnitStrc* pItem = ppRooms[i]->pUnitFirst; pItem; pItem = pItem->ptRoomNext)
++        {
++            if (pItem->dwUnitType != UNIT_ITEM || pItem->dwAnimMode != 3 || ITEMS_GetItemType(pItem) != 4)
++                continue;
++            D2UnitStrc* pDropper = SUNIT_GetOwner(pGame, pItem);
++            if ((pDropper && pDropper->dwUnitType == UNIT_PLAYER) || DRLG_UnitEdgeDistance(pOwner, pItem) > nRange)
++                continue;
++            const int nFar = DRLG_UnitEdgeDistance(pUnit, pItem);
++            if (pBest && nFar >= nBest)
++                continue;
++            pBest = pItem;
++            nBest = nFar;
++        }
++    if (!pBest)
++        return 0;
++    if (nBest <= 3)
++    {
++        IBLIS_TakeGold(pGame, pBest, pOwner);
++        AITACTICS_IdleInNeutralMode(pGame, pUnit, 5);
++        return 1;
++    }
++    return AITACTICS_WalkToTargetCoordinates(pGame, pUnit, CLIENTS_GetUnitX(pBest), CLIENTS_GetUnitY(pBest)) != 0;
++}
++
+ void __fastcall AITHINK_Fn109_Totem(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
+     D2UnitStrc* pOwner = AIGENERAL_GetMinionOwner(pUnit);
+@@ -8535,6 +8586,11 @@
+         return;
+     }
+ 
++    if (AITHINK_IblisFetchGold(pGame, pUnit, pOwner))   // Iblis Engine (0474)
++    {
++        return;
++    }
++
+     D2AiControlStrc* pAiControl = pAiTickParam->pAiControl;
+     D2MonStatsTxt* pMonStatsTxt = pAiTickParam->pMonstatsTxt;
+     int nDistance;
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 21:42:51.637052650 -0800
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 21:42:51.808248427 -0800
+@@ -6642,3 +6642,9 @@
+     }
+     return 1;
+ }
++
++// Iblis Engine: gold a pet brings its owner (engine/patches/0474)
++void __fastcall IBLIS_TakeGold(D2GameStrc* pGame, D2UnitStrc* pGoldPile, D2UnitStrc* pUnit)
++{
++    D2GAME_PickupGold(pGame, pGoldPile, pUnit);
++}
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 21:42:51.640357361 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 21:42:51.803651568 -0800
+@@ -1142,6 +1142,13 @@
+     summonArg.nPetType = nPetType;
+     summonArg.nPetMax = SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwPetMax, nSkillId, nSkillLevel);
+ 
++    if (pUnit && pSkillsTxtRecord->wSrvStartFunc == 40)   // Iblis Engine (engine/patches/0474): one that a leap leaves stands where he leapt from
++    {
++        summonArg.dwFlags |= 1;
++        summonArg.pPosition.nX = CLIENTS_GetUnitX(pUnit);
++        summonArg.pPosition.nY = CLIENTS_GetUnitY(pUnit);
++    }
++
+     D2UnitStrc* pPet = D2GAME_SummonPet(pGame, &summonArg);
+     if (!pPet)
+     {
+diff -ruN a/Source/D2Game/SKILLS/SkillBar.cpp b/Source/D2Game/SKILLS/SkillBar.cpp
+--- a/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-24 21:42:51.640178403 -0800
++++ b/Source/D2Game/SKILLS/SkillBar.cpp	2026-12-24 21:42:51.802875867 -0800
+@@ -1788,6 +1788,7 @@
+ }
+ 
+ // 0x005D9D50
++int __fastcall SKILLS_SrvDo015_Dopplezon(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
+ int __fastcall SKILLS_SrvSt40_Leap(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     if (!SKILLS_GetSkillsTxtRecord(nSkillId))
+@@ -1883,6 +1884,7 @@
+         }
+     }
+ 
++
+     D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pUnit), nX, nY);
+     COLLISION_SetMaskWithPattern(pRoom, nX, nY, PATH_GetUnitCollisionPattern(pUnit), 0x80);
+     SUNIT_SetUninterruptable(pUnit, 1);
+@@ -1951,6 +1953,15 @@
+ 
+     PATH_SetVelocity(pPath, nVelocity, ".\\SKILLS\\SkillBar.cpp", 0x6C2);
+     PATH_CalculatePath(pPath, pUnit, 0);
++
++    // Iblis Engine (engine/patches/0474): a leap whose row has a summon leaves it where he leaps from, as Decoy's (Iblis: Scions' Vault)
++    const int nSkillId = SKILLS_GetSkillIdFromSkill(pSkill, ".\\SKILLS\\SkillBar.cpp", 0x6C2);
++    if (pUnit->dwUnitType == UNIT_PLAYER && SKILLS_GetSkillsTxtRecord(nSkillId)->wSummon >= 0)
++    {
++        const unsigned int dwFlags = pUnit->dwFlags;
++        SKILLS_SrvDo015_Dopplezon(pGame, pUnit, nSkillId, SKILLS_GetSkillLevel(pUnit, pSkill, 1));
++        pUnit->dwFlags = dwFlags;
++    }
+     return 1;
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 21:42:51.639544268 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 21:42:51.814997026 -0800
+@@ -6114,3 +6114,48 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo191 = (SKILLS_RegisterSrvDoFunction(191, &SKILLS_IblisSrvDo191_Field), 1);
++
++// Iblis Engine: the nearest enemy that a pet's owner marked (0464), within nRange sub-tiles of the pet (engine/patches/0474); 0 for none
++extern "C" D2UnitStrc* IBLIS_MarkedNear(D2GameStrc* pGame, D2UnitStrc* pPet, int nRange)
++{
++    if (IBLIS_MarkStat() < 0 || !pPet || !UNITS_GetRoom(pPet))
++        return 0;
++    int nPrev = -1, nBest = 0;
++    D2UnitStrc* pBest = 0;
++    for (int i = 0; i < 128; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pPet, CLIENTS_GetUnitX(pPet), CLIENTS_GetUnitY(pPet), nRange, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget) || IBLIS_MarkPercent(pGame, pPet, pTarget) <= 0)
++            continue;
++        const int nDX = CLIENTS_GetUnitX(pTarget) - CLIENTS_GetUnitX(pPet), nDY = CLIENTS_GetUnitY(pTarget) - CLIENTS_GetUnitY(pPet);
++        const int nFar = nDX * nDX + nDY * nDY;
++        if (!pBest || nFar < nBest)
++        {
++            pBest = pTarget;
++            nBest = nFar;
++        }
++    }
++    return pBest;
++}
++
++// Iblis Engine: a companion, and more of them, skill server do 192 (engine/patches/0474; Iblis: Scions' Companion): the skill's summon as Raven's,
++// and then that of each of its sumskills whose sumskcalc is above 0, at that level.
++int __fastcall SKILLS_SrvDo114_Raven(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
++int __fastcall SKILLS_IblisSrvDo192_Companions(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || !SKILLS_SrvDo114_Raven(pGame, pUnit, nSkillId, nSkillLevel))
++        return 0;
++    for (int i = 0; i < 5; ++i)
++    {
++        const int nOther = pTxt->wSumSkill[i];
++        const int nLevel = nOther > 0 && nOther != nSkillId ? SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwSumSkCalc[i], nSkillId, nSkillLevel) : 0;
++        if (nLevel > 0)
++            SKILLS_SrvDo114_Raven(pGame, pUnit, nOther, nLevel);
++    }
++    return 1;
++}
++static const int gbIblisSrvDo192 = (SKILLS_RegisterSrvDoFunction(192, &SKILLS_IblisSrvDo192_Companions), 1);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 21:42:51.638822204 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 21:42:51.806299099 -0800
+@@ -1882,7 +1882,17 @@
+ static void IBLIS_StartLocalDelay(D2UnitStrc* pUnit, int nSkillId)
+ {
+     static const int nLocalDelay = IBLIS_ModColumnId("skills", "localdelay");
+-    const int nDelay = IBLIS_ModColumnInt(nLocalDelay, nSkillId, 0);
++    int nDelay = IBLIS_ModColumnInt(nLocalDelay, nSkillId, 0);
++    // the engine's own localdelaylevel: so many frames less for each level after the first, one frame at least (engine/patches/0474)
++    static const int nLocalDelayLevel = IBLIS_ModColumnId("skills", "localdelaylevel");
++    const int nLess = nDelay > 0 && pUnit ? IBLIS_ModColumnInt(nLocalDelayLevel, nSkillId, 0) : 0;
++    if (nLess > 0)
++    {
++        D2SkillStrc* pOwn = SKILLS_GetHighestLevelSkillFromUnitAndId(pUnit, nSkillId);
++        const int nLevel = pOwn ? SKILLS_GetSkillLevel(pUnit, pOwn, 1) : 1;
++        nDelay -= nLess * (nLevel > 1 ? nLevel - 1 : 0);
++        nDelay = nDelay < 1 ? 1 : nDelay;
++    }
+     if (nDelay > 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER)
+         IBLIS_SkillCooldownStart(pUnit->dwUnitType, pUnit->dwUnitId, nSkillId, IBLIS_RaiseToMinimumDelay(pUnit, nDelay));
+ }

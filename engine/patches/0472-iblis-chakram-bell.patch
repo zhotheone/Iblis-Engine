@@ -1,0 +1,275 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc.cpp b/Source/D2Client/UI/SkillDesc.cpp
+--- a/Source/D2Client/UI/SkillDesc.cpp	2026-12-24 19:44:24.632842868 -0800
++++ b/Source/D2Client/UI/SkillDesc.cpp	2026-12-24 19:44:24.798224793 -0800
+@@ -6652,3 +6652,32 @@
+         break;
+     }
+ }
++
++#include "IblisLoop.h"
++static void __fastcall SKILLDESC_IblisInitLoop(D2UnitStrc* pMissile, D2_INTPTR)
++{
++    if (pMissile && pMissile->pDynamicPath)
++        IBLIS_LoopPath(pMissile, CLIENTS_GetUnitXInline(pMissile), CLIENTS_GetUnitYInline(pMissile));
++}
++
++// Iblis Engine: skill client do 121, server do 190's half (engine/patches/0472)
++int __fastcall SKILLDESC_IblisCltDo121_Loop(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    const int nMissile = SKILLDESC_GetCltMissileId(pUnit, nSkillId);
++    D2MissileStrc tParams;
++    memset(&tParams, 0, sizeof(tParams));
++    if (!pUnit || nMissile < 0 || !ITEM_GetTargetPosition(pUnit, &tParams.nTargetX, &tParams.nTargetY))
++        return 0;
++    pUnit->dwFlags |= 0x40;
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pUnit;
++    tParams.nX = CLIENTS_GetUnitXInline(pUnit);
++    tParams.nY = CLIENTS_GetUnitYInline(pUnit);
++    tParams.nMissile = nMissile;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    tParams.pInitFunc = SKILLDESC_IblisInitLoop;
++    return MISSILE_CreateClientMissile(&tParams) != 0;
++}
++void __fastcall SKILLS_RegisterCltDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
++static const int gbIblisCltDo121 = (SKILLS_RegisterCltDoFunction(121, &SKILLDESC_IblisCltDo121_Loop), 1);
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 19:44:24.590149916 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 19:44:24.801287821 -0800
+@@ -7395,7 +7395,7 @@
+ // stays where it was put; every 10 frames it slows each enemy within the skill's aurarangecalc and draws it in (SKILLS/SkillNec.cpp).
+ // With Param1 above 0 it is spikes on the ground (engine/patches/0469; Iblis: Scions' Caltrops): nobody is moved, and every
+ // Param1 frames each in it takes the missile's damage, as from a storm (do 52, below).
+-void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay);
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay, int bPull);
+ static int __fastcall MISSMODE_IblisSrvDo51_Quicksand(D2GameStrc* pGame, D2UnitStrc* pMissile)
+ {
+     D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
+@@ -7404,7 +7404,8 @@
+     if (!pOwner || !pSkill)
+         return 2;
+     const int nHurt = sgptDataTables->pMissilesTxt[pMissile->dwClassId].dwParam[0];
+-    if (!(IBLIS_WaveFramesElapsed(pMissile) % 10))
++    const int nEvery = sgptDataTables->pMissilesTxt[pMissile->dwClassId].dwParam[1];   // how often it draws them in (0472)
++    if (!(IBLIS_WaveFramesElapsed(pMissile) % (nEvery > 0 ? nEvery : 10)))
+     {
+         const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
+         const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwAuraRangeCalc, nSkill, nLevel);
+@@ -7418,8 +7419,15 @@
+             nPrev = pTarget->dwUnitId;
+             apHeld[nHeld++] = pTarget;
+         }
++        for (int i = 1; i < nHeld && nEvery > 0; ++i)   // a bell's: the nearest first, to make room for the others
++            for (int j = i; j > 0 && PATH_ComputeSquaredDistance(nX, nY, CLIENTS_GetUnitX(apHeld[j]), CLIENTS_GetUnitY(apHeld[j])) < PATH_ComputeSquaredDistance(nX, nY, CLIENTS_GetUnitX(apHeld[j - 1]), CLIENTS_GetUnitY(apHeld[j - 1])); --j)
++            {
++                D2UnitStrc* pSwap = apHeld[j];
++                apHeld[j] = apHeld[j - 1];
++                apHeld[j - 1] = pSwap;
++            }
+         for (int i = 0; i < nHeld; ++i)
+-            IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel, nHurt > 0);
++            IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel, nHurt > 0, nEvery > 0);
+     }
+     if (nHurt > 0 && !(IBLIS_WaveFramesElapsed(pMissile) % nHurt))
+     {
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 19:44:24.613895077 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 19:44:24.795148408 -0800
+@@ -1513,7 +1513,7 @@
+     {
+         const int nOther = pSkillsTxtRecord->wSumSkill[i];
+         D2SkillsTxt* pOther = nOther >= 0 ? SKILLS_GetSkillsTxtRecord(nOther) : 0;
+-        if (!pOther || nOther == nSkillId || pOther->wSrvDoFunc <= 0 || pOther->wSrvDoFunc == 174 || pOther->wSrvDoFunc >= 192
++        if (!pOther || nOther == nSkillId || pOther->wSrvDoFunc <= 0 || pOther->wSrvDoFunc == 174 || pOther->wSrvDoFunc >= 256
+             || !gpfnSkillSrvDoFunctions[pOther->wSrvDoFunc])
+             continue;
+         int nLevel = (int)pSkillsTxtRecord->dwSumSkCalc[i] >= 0 ? SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwSumSkCalc[i], nSkillId, nSkillLevel) : 0;
+diff -ruN a/Source/D2Game/SKILLS/SkillAss.cpp b/Source/D2Game/SKILLS/SkillAss.cpp
+--- a/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 19:44:24.613414506 -0800
++++ b/Source/D2Game/SKILLS/SkillAss.cpp	2026-12-24 19:44:24.796370938 -0800
+@@ -3992,3 +3992,32 @@
+ #else
+ #pragma comment(linker, "/alternatename:?gnSkillSrvDoFnCount@@3HB=_gData_006E1274")
+ #endif
++
++#include "IblisLoop.h"
++static void __fastcall SKILLS_IblisInitLoop(D2UnitStrc* pMissile, D2_INTPTR)
++{
++    if (pMissile && pMissile->pDynamicPath)
++        IBLIS_LoopPath(pMissile, CLIENTS_GetUnitXInline(pMissile), CLIENTS_GetUnitYInline(pMissile));
++}
++
++// Iblis Engine: a blade that flies out and back round, skill server do 190 (engine/patches/0472): its srvmissilea, thrown at the target spot
++int __fastcall SKILLS_IblisSrvDo190_Loop(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    D2MissileStrc tParams = {};
++    if (pTxt->wSrvMissileA < 0 || !D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &tParams.nTargetX, &tParams.nTargetY))
++        return 0;
++    tParams.dwFlags = 0x20;
++    tParams.pOwner = pUnit;
++    tParams.pOrigin = pUnit;
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    tParams.pInitFunc = SKILLS_IblisInitLoop;
++    return MISSILES_CreateMissileFromParams(pGame, &tParams) != 0;
++}
++void __fastcall SKILLS_RegisterSrvDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
++static const int gbIblisSrvDo190 = (SKILLS_RegisterSrvDoFunction(190, &SKILLS_IblisSrvDo190_Loop), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 19:44:24.611872635 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 19:44:24.803813529 -0800
+@@ -5420,7 +5420,7 @@
+     return bBoss ? 2 : 1;
+ }
+ 
+-void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay)
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay, int bPull)
+ {
+     const int nHeld = IBLIS_SlowFor(pGame, pOwner, pTarget, nSkillId, nSkillLevel, 15);   // frames, past the next time round
+     if (!nHeld)
+@@ -5428,18 +5428,27 @@
+     const int bBoss = nHeld == 2;
+     if (bStay || pTarget->dwUnitType != UNIT_MONSTER || bBoss || !pTarget->pDynamicPath)
+         return;
+-    if (pTarget->dwAnimMode != 1 && pTarget->dwAnimMode != 2 && pTarget->dwAnimMode != 15)
++    const int nMode = pTarget->dwAnimMode;
++    if (bPull && (nMode == 0 || nMode >= 12) && nMode != 15)
++        return;   // a bell (0472): whatever it does, but for one dying, thrown back or in a sequence
++    if (!bPull && nMode != 1 && nMode != 2 && nMode != 15)
+         return;   // standing, walking or running (monmode.txt), not in the middle of a blow or a skill
+     const int nTX = CLIENTS_GetUnitX(pTarget), nTY = CLIENTS_GetUnitY(pTarget);
+     const int nDX = nX - nTX, nDY = nY - nTY, nAX = nDX < 0 ? -nDX : nDX, nAY = nDY < 0 ? -nDY : nDY;
+     if ((nAX > nAY ? nAX : nAY) <= 2)
+         return;
+-    const int nToX = nTX + (2 * nAX >= nAY ? (nDX > 0 ? 1 : nDX < 0 ? -1 : 0) : 0), nToY = nTY + (2 * nAY >= nAX ? (nDY > 0 ? 1 : nDY < 0 ? -1 : 0) : 0);
+-    D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pTarget), nToX, nToY);
+-    if (!pRoom || DUNGEON_IsRoomInTown(pRoom))
+-        return;
++    const int nSX = nDX > 0 ? 1 : nDX < 0 ? -1 : 0, nSY = nDY > 0 ? 1 : nDY < 0 ? -1 : 0;
++    const int nStepX = 2 * nAX >= nAY ? nSX : 0, nStepY = 2 * nAY >= nAX ? nSY : 0;
+     const int nOwn = PATH_RemoveCollisionFootprintForUnit(pTarget, 0);   // its own place doesn't stand in its way
+-    const int bFree = !COLLISION_CheckMaskWithSize(pRoom, nToX, nToY, UNITS_GetUnitSizeX(pTarget), 0x1C09);
++    int bFree = 0, nToX = nTX, nToY = nTY;
++    D2ActiveRoomStrc* pRoom = 0;
++    for (int i = 0; i < (bPull ? 3 : 1) && !bFree; ++i)   // straight on, or for a bell also the ways past what is there
++    {
++        nToX = nTX + (i == 0 ? nStepX : i == 1 ? (nAX >= nAY ? nSX : 0) : nStepX && nStepY ? (nAX >= nAY ? 0 : nSX) : nSX);
++        nToY = nTY + (i == 0 ? nStepY : i == 1 ? (nAX >= nAY ? 0 : nSY) : nStepX && nStepY ? (nAX >= nAY ? nSY : 0) : nSY);
++        pRoom = nToX == nTX && nToY == nTY ? 0 : COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pTarget), nToX, nToY);
++        bFree = pRoom && !DUNGEON_IsRoomInTown(pRoom) && !COLLISION_CheckMaskWithSize(pRoom, nToX, nToY, UNITS_GetUnitSizeX(pTarget), 0x1C09);
++    }
+     if (nOwn)
+         PATH_AddCollisionFootprintForUnit(pTarget);
+     if (bFree)
+@@ -6002,3 +6011,29 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo188 = (SKILLS_RegisterSrvDoFunction(188, &SKILLS_IblisSrvDo188_Snare), 1);
++
++// Iblis Engine: a trap that leaves a missile where it stands, skill server do 189 (engine/patches/0472; Iblis: Scions' Bell Trap): the
++// skill's srvmissilea, the player's whose trap it is, so that it lasts when the trap is gone; sent to the clients.
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++int __fastcall SKILLS_IblisSrvDo189_Leave(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pTxt->wSrvMissileA < 0)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    D2UnitStrc* pOwner = pUnit->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pUnit) : 0;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = tParams.pOrigin = pOwner ? pOwner : pUnit;
++    tParams.nX = tParams.nTargetX = CLIENTS_GetUnitX(pUnit);
++    tParams.nY = tParams.nTargetY = CLIENTS_GetUnitY(pUnit);
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams);
++    if (!pMissile)
++        return 0;
++    IBLIS_MissileSendToClients(pGame, pMissile);
++    return 1;
++}
++static const int gbIblisSrvDo189 = (SKILLS_RegisterSrvDoFunction(189, &SKILLS_IblisSrvDo189_Leave), 1);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 19:44:24.614288967 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 19:44:24.793826903 -0800
+@@ -301,7 +301,7 @@
+ static int __stdcall SKILLS_CheckUsedSkillTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId);
+ 
+ 
+-#define SKILLSRVDOFN_COUNT 191
++#define SKILLSRVDOFN_COUNT 256   // Iblis Engine (0472)
+ 
+ #define EVENTFN_COUNT 50
+ #define IBLIS_EVENTFN_COUNT 64   // Iblis Engine (engine/patches/0464): the engine's own go on past 1.14d's list
+@@ -4176,7 +4176,7 @@
+         bLivingUnit = 0;
+     }
+ 
+-    if (pSkillsTxtRecord->wSrvDoFunc < 0 || pSkillsTxtRecord->wSrvDoFunc >= 191
++    if (pSkillsTxtRecord->wSrvDoFunc < 0 || pSkillsTxtRecord->wSrvDoFunc >= SKILLSRVDOFN_COUNT
+         || bLivingUnit && SKILLS_CHECK_FLAG(pSkillsTxtRecord, SKILLSFLAGINDEX2_USEMANAONDO) && !SKILLS_HasManaOrChargesForUsedSkill(pUnit))
+     {
+         return 0;
+@@ -6332,7 +6332,7 @@
+     0, (SkillStartFunc)&SKILLS_IblisSrvSt67_Frenzy
+ }; // 0x00732140
+ 
+-extern SkillDoFunc gpfnSkillSrvDoFunctions[192] = {
++extern SkillDoFunc gpfnSkillSrvDoFunctions[256] = {
+     0, (SkillDoFunc)&SKILLS_SrvDo001_Attack_LeftHandSwing, (SkillDoFunc)&SKILLS_SrvDo002_Kick_PowerStrike_MonIceSpear_Impale_Bash_Stun_Concentrate_BearSmite_Vengeance_Berserk_FireClaws, (SkillDoFunc)&SKILLS_SrvDo003_Throw, (SkillDoFunc)&SKILLS_SrvDo004_Unsummon, (SkillDoFunc)&SKILLS_SrvDo005_LeftHandThrow, (SkillDoFunc)&SKILLS_SrvDo006_InnerSight_SlowMissiles, (SkillDoFunc)&SKILLS_SrvDo007_Jab, (SkillDoFunc)&SKILLS_SrvDo008_MultipleShot_Teeth_ShockWave, (SkillDoFunc)&SKILLS_SrvDo009_Frenzy, (SkillDoFunc)&SKILLS_SrvDo010_GuidedArrow_BoneSpirit, (SkillDoFunc)&SKILLS_SrvDo011_ChargedStrike, (SkillDoFunc)&SKILLS_SrvDo012_Strafe, (SkillDoFunc)&SKILLS_SrvDo013_Fend_Zeal_Fury, (SkillDoFunc)&SKILLS_SrvDo014_LightningStrike, (SkillDoFunc)&SKILLS_SrvDo015_Dopplezon,
+     (SkillDoFunc)&SKILLS_SrvDo016_Valkyrie, (SkillDoFunc)&SKILLS_SrvDo017_ChargedBolt_BoltSentry, (SkillDoFunc)&SKILLS_SrvDo018_DefensiveBuff, (SkillDoFunc)&SKILLS_SrvDo019_Inferno_ArcticBlast, (SkillDoFunc)&SKILLS_SrvDo020_StaticField, (SkillDoFunc)&SKILLS_SrvDo021_Telekinesis, (SkillDoFunc)&SKILLS_SrvDo022_NovaAttack, (SkillDoFunc)&SKILLS_SrvDo023_Blaze_EnergyShield_SpiderLay, (SkillDoFunc)&SKILLS_SrvDo024_FireWall, (SkillDoFunc)&SKILLS_SrvDo025_Enchant, (SkillDoFunc)&SKILLS_SrvDo026_ChainLightning, (SkillDoFunc)&SKILLS_SrvDo027_Teleport, (SkillDoFunc)&SKILLS_SrvDo028_Meteor_Blizzard_Eruption_BaalTaunt_Catapult, (SkillDoFunc)&SKILLS_SrvDo029_ThunderStorm, (SkillDoFunc)&SKILLS_SrvDo030_Curse, (SkillDoFunc)&SKILLS_SrvDo031_RaiseSkeleton_Mage,
+     (SkillDoFunc)&SKILLS_SrvDo032_PoisonDagger, (SkillDoFunc)&SKILLS_SrvDo033_PsychicHammer, (SkillDoFunc)&SKILLS_SrvDo034_TigerStrike_CobraStrike_RoyalStrike, (SkillDoFunc)&SKILLS_SrvDo035_FistsOfFire_ClawsOfThunder_BladesOfIce, (SkillDoFunc)&SKILLS_SrvDo036_ClawsOfThunder_ProgressiveFn2, (SkillDoFunc)&SKILLS_SrvDo037_ClawsOfThunder_ProgressiveFn3, (SkillDoFunc)&SKILLS_SrvDo038_FistsOfFire_BladesOfIce_ProgressiveFn2, (SkillDoFunc)&SKILLS_SrvDo039_FistsOfFire_BladesOfIce_ProgressiveFn3, (SkillDoFunc)&SKILLS_SrvDo040_RoyalStrike_ProgressiveFn1, (SkillDoFunc)&SKILLS_SrvDo041_RoyalStrike_ProgressiveFn3, (SkillDoFunc)&SKILLS_SrvDo042_DragonTalon, (SkillDoFunc)&SKILLS_SrvDo043_ShockField, (SkillDoFunc)&SKILLS_SrvDo044_BladeSentinel, (SkillDoFunc)&SKILLS_SrvDo045_Sentry, (SkillDoFunc)&SKILLS_SrvDo046_DragonClaw, (SkillDoFunc)&SKILLS_SrvDo047_CloakOfShadows,
+@@ -6357,7 +6357,7 @@
+ 
+ void __fastcall SKILLS_RegisterSrvDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel))
+ {
+-    if (nDoFunc > 152 && nDoFunc < 192)
++    if (nDoFunc > 152 && nDoFunc < 256)
+     {
+         gpfnSkillSrvDoFunctions[nDoFunc] = (SkillDoFunc)pfnDo;
+     }
+diff -ruN a/Source/Include/IblisLoop.h b/Source/Include/IblisLoop.h
+--- a/Source/Include/IblisLoop.h	1969-12-31 16:00:00.000000000 -0800
++++ b/Source/Include/IblisLoop.h	2026-12-24 19:44:24.787527055 -0800
+@@ -0,0 +1,33 @@
++// Iblis Engine: a missile that flies out and round to where it was thrown from (engine/patches/0472; Iblis: Scions' Chakram): skill
++// server do 190 and client do 121 lay the same path on each side. The farthest point of the loop is the spot thrown at, between
++// 6 and 18 sub-tiles away; it goes out to the right of the straight line and comes back on the left, a third of that at the widest.
++#pragma once
++
++static inline void IBLIS_LoopPath(D2UnitStrc* pMissile, int nX, int nY)
++{
++    static const short anOut[33] = { 0, 25, 50, 74, 98, 121, 142, 162, 181, 198, 213, 226, 237, 245, 251, 255, 256, 255, 251, 245, 237, 226, 213, 198, 181, 162, 142, 121, 98, 74, 50, 25, 0 };
++    static const short anSide[33] = { 0, 50, 98, 142, 181, 213, 237, 251, 256, 251, 237, 213, 181, 142, 98, 50, 0, -50, -98, -142, -181, -213, -237, -251, -256, -251, -237, -213, -181, -142, -98, -50, 0 };
++    D2DynamicPathStrc* pPath = pMissile->pDynamicPath;
++    int nDX = D2COMMON_10175_PathGetFirstPointX(pPath) - nX, nDY = D2COMMON_10176_PathGetFirstPointY(pPath) - nY;
++    if (!nDX && !nDY)
++        nDX = 1;
++    const int nAX = nDX < 0 ? -nDX : nDX, nAY = nDY < 0 ? -nDY : nDY, nLong = nAX > nAY ? nAX + nAY / 2 : nAY + nAX / 2;
++    const int nFar = nLong < 6 ? 6 : nLong > 18 ? 18 : nLong;
++    nDX = nDX * nFar * 16 / nLong;   // sixteenths of a sub-tile
++    nDY = nDY * nFar * 16 / nLong;
++    PATH_SetType(pPath, 10);
++    PATH_SetNewDistance(pPath, 77);
++    D2PathPointStrc* pPoints;
++    PATH_GetPathPoints(pPath, &pPoints);
++    int nPoints = 0, nLastX = nX, nLastY = nY;
++    for (int i = 1; i < 33; ++i)
++    {
++        const int nAtX = nX + (nDX * anOut[i] - nDY * anSide[i] / 3) / 4096, nAtY = nY + (nDY * anOut[i] + nDX * anSide[i] / 3) / 4096;
++        if (nAtX == nLastX && nAtY == nLastY)
++            continue;
++        pPoints[nPoints].X = nLastX = nAtX;
++        pPoints[nPoints].Y = nLastY = nAtY;
++        ++nPoints;
++    }
++    PATH_SetNumberOfPathPoints(pPath, nPoints);
++}

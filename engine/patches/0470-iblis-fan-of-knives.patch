@@ -1,0 +1,62 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 17:43:50.378809370 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 17:43:50.572352016 -0800
+@@ -7645,3 +7645,22 @@
+     return 1;
+ }
+ static const int gbIblisSrvHit66 = ((gpfMissileSrvHitFn[66] = &MISSMODE_IblisSrvHit66_Bounce), 1);
++
++// Iblis Engine: a missile that slows what it hits, missile server hit 67 (engine/patches/0470; Iblis: Scions' Fan of Knives): by the
++// skill's calc1 percent for its auralencalc frames, in its auratargetstate (SKILLS/SkillNec.cpp). CollideKill says whether it ends.
++int __fastcall IBLIS_SlowFor(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nHold);
++static int __fastcall MISSMODE_IblisSrvHit67_Slow(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pUnit)
++        return 1;
++    if (pOwner && pSkill)
++    {
++        const int nHold = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwAuraLenCalc, nSkill, nLevel);
++        IBLIS_SlowFor(pGame, pOwner, pUnit, nSkill, nLevel, nHold > 0 ? nHold : 25);
++    }
++    return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
++}
++static const int gbIblisSrvHit67 = ((gpfMissileSrvHitFn[67] = &MISSMODE_IblisSrvHit67_Slow), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 17:43:50.399538826 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 17:43:50.569614433 -0800
+@@ -5387,12 +5387,13 @@
+ // 51 (MISSILES/MissMode.cpp), every 10 frames: the skill's auratargetstate slows it by calc1 percent (at most 90, and 50
+ // for champions, uniques and bosses, as Slows Target is capped), for as long as it stays, and a monster that is no boss is
+ // moved a sub-tile toward (nX, nY) when the spot there is free.
+-void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay)
++// A skill's slow on one enemy (its calc1 percent, SMALL_CAP at most on a boss or a player) in its auratargetstate for nHold frames;
++// one it has already lasts anew. 0 for one that can't have it.
++int __fastcall IBLIS_SlowFor(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nHold)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+     if (!pTxt || !pOwner || !pTarget || SUNIT_IsDead(pTarget) || pTxt->wAuraTargetState < 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
+-        return;
+-    const int nHold = 15;   // frames, past the next time round
++        return 0;
+     const int bBoss = pTarget->dwUnitType == UNIT_MONSTER && (MONSTERS_IsBoss(0, pTarget) || MONSTERUNIQUE_CheckMonTypeFlag(pTarget, UNITMASK_MONSTER) || MONSTERUNIQUE_CheckMonTypeFlag(pTarget, 2));
+     if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState))
+     {
+@@ -5416,6 +5417,15 @@
+         if (nSlow > 0 && SKILLS_ApplyStateEffect(&tCurse))
+             UnitUpdateAnimRateAndVel(pTarget, __FILE__, __LINE__);
+     }
++    return bBoss ? 2 : 1;
++}
++
++void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay)
++{
++    const int nHeld = IBLIS_SlowFor(pGame, pOwner, pTarget, nSkillId, nSkillLevel, 15);   // frames, past the next time round
++    if (!nHeld)
++        return;
++    const int bBoss = nHeld == 2;
+     if (bStay || pTarget->dwUnitType != UNIT_MONSTER || bBoss || !pTarget->pDynamicPath)
+         return;
+     if (pTarget->dwAnimMode != 1 && pTarget->dwAnimMode != 2 && pTarget->dwAnimMode != 15)

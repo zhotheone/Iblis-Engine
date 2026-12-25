@@ -1,0 +1,124 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 15:59:27.457810109 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 15:59:27.482148703 -0800
+@@ -7542,3 +7542,48 @@
+     return pUnit ? 3 : 1;
+ }
+ static const int gbIblisSrvHit63 = ((gpfMissileSrvHitFn[63] = &MISSMODE_IblisSrvHit63_Ring), 1);
++
++// Iblis Engine: a missile whose skill makes it stronger as it hits, missile server hit 64 (engine/patches/0468; Iblis: Scions' Rain of
++// Vengeance): the skill's calc3 percent more damage, for one that no do function made (Blizzard's falling pieces, whose skill's
++// calc1 and calc2 are its radius and its frequency).
++static void MISSMODE_IblisMoreDamage(D2UnitStrc* pMissile, int nPercent)
++{
++    STATLIST_SetUnitStat(pMissile, STAT_DAMAGEPERCENT, STATLIST_UnitGetStatValue(pMissile, STAT_DAMAGEPERCENT, 0) + nPercent, 0);
++}
++static int __fastcall MISSMODE_IblisSrvHit64_Rain(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile);
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pUnit)
++        return 1;
++    if (pOwner && pTxt && !MISSILE_GetTargetX(pMissile))   // once, however many it hits
++    {
++        MISSILE_SetTargetX(pMissile, 1);
++        MISSMODE_IblisMoreDamage(pMissile, SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[2], nSkill, MISSILE_GetLevel(pMissile)));
++    }
++    return 3;
++}
++static const int gbIblisSrvHit64 = ((gpfMissileSrvHitFn[64] = &MISSMODE_IblisSrvHit64_Rain), 1);
++
++// Iblis Engine: an execution, missile server hit 65 (engine/patches/0468; Iblis: Scions' Execution Shot; SKILLS/SkillNec.cpp): the
++// skill's calc2 percent more of all its damage to a monster its shooter marked (0464), and if the monster dies of it he marks the nearest one.
++// For a missile that does not pierce.
++void __fastcall IBLIS_Execution(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel);
++static int __fastcall MISSMODE_IblisSrvHit65_Execution(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pUnit)
++        return 1;
++    if (!pOwner || !pTxt)
++        return 3;
++    const int bMarked = IBLIS_MarkPercent(pGame, pOwner, pUnit) > 0;
++    const int nMore = bMarked ? SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[1], nSkill, nLevel) : 0;
++    if (nMore)   // of all it does, his dexterity's and weapon's percents too
++        MISSMODE_IblisMoreDamage(pMissile, (100 + STATLIST_UnitGetStatValue(pMissile, STAT_DAMAGEPERCENT, 0)) * nMore / 100);
++    IBLIS_Execution(pGame, pOwner, pUnit, nSkill, nLevel);
++    return 3;
++}
++static const int gbIblisSrvHit65 = ((gpfMissileSrvHitFn[65] = &MISSMODE_IblisSrvHit65_Execution), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 15:59:27.448781446 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 15:59:27.490893860 -0800
+@@ -5471,6 +5471,7 @@
+     int nX, nY, nDamage;   // a burst
+     int nEnemyGUID;        // or, 0 and up, who he springs back from (server do 186)
+     int nFar;
++    int nPreyGUID;         // or, 0 and up, whose death marks another (0468)
+     int nBolaGUID;         // or, 0 and up, whom a bola is wrapped round (0465); its place is kept in nX, nY
+ };
+ static const int gnIblisHunts = 128;
+@@ -5491,6 +5492,7 @@
+         t.nSkillLevel = nSkillLevel;
+         t.nEnemyGUID = -1;
+         t.nBolaGUID = -1;
++        t.nPreyGUID = -1;
+         return &t;
+     }
+     return 0;
+@@ -5863,6 +5865,41 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0468): an execution (missile server hit 65; Iblis: Scions' Execution Shot): a frame after the hit, if the
++// monster is dead, its hunter marks the nearest enemy within the skill's aurarangecalc of where it was, by his skill that
++// gives `skill_markdamage` (0464) at its level, 1 at least
++void __fastcall IBLIS_Execution(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel)
++{
++    if (!pOwner || pOwner->dwUnitType != UNIT_PLAYER || !pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget))
++        return;
++    if (IblisHunt* p = IBLIS_HuntNew(pGame, pOwner, 1, nSkillId, nSkillLevel))
++    {
++        p->nPreyGUID = pTarget->dwUnitId;
++        p->nX = CLIENTS_GetUnitX(pTarget);
++        p->nY = CLIENTS_GetUnitY(pTarget);
++    }
++}
++
++static void IBLIS_PreyDone(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
++{
++    D2UnitStrc* pPrey = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPreyGUID);
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(t.nSkill);
++    if (!pTxt || (pPrey && !SUNIT_IsDead(pPrey)) || IBLIS_MarkStat() < 0)
++        return;
++    int nMark = -1;
++    for (int i = 0; nMark < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++        if (D2SkillsTxt* pMark = SKILLS_GetSkillsTxtRecord(i))
++            if (pMark->wAuraStat[0] == IBLIS_MarkStat())
++                nMark = i;
++    const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, t.nSkill, t.nSkillLevel);
++    D2UnitStrc* pNext = nMark >= 0 ? IBLIS_HuntNearest(pGame, pOwner, 0, t.nX, t.nY, nRange > 0 ? nRange : 13) : 0;
++    if (!pNext)
++        return;
++    D2SkillStrc* pMarkSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nMark);
++    const int nLevel = pMarkSkill ? SKILLS_GetSkillLevel(pOwner, pMarkSkill, 1) : 0;
++    IBLIS_MarkUnit(pGame, pOwner, pNext, nMark, nLevel > 0 ? nLevel : 1);
++}
++
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+     for (int i = 0; i < gnIblisHunts; ++i)
+@@ -5884,7 +5921,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nBolaGUID >= 0)
++        if (tNow.nPreyGUID >= 0)
++            IBLIS_PreyDone(pGame, pOwner, tNow);
++        else if (tNow.nBolaGUID >= 0)
+             IBLIS_BolaBurst(pGame, pOwner, tNow);
+         else if (tNow.nEnemyGUID < 0)
+             IBLIS_MarkBurst(pGame, pOwner, tNow);

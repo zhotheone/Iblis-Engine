@@ -1,0 +1,153 @@
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 13:28:45.878212706 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 13:28:45.932993785 -0800
+@@ -856,6 +856,26 @@
+     return nCost - (int)((long long)nCost * nLess / 100);
+ }
+ 
++// Iblis Engine (engine/patches/0605): the weapon a passive skill's nIndex-th stat (0 to 5) counts with, from a mod's skills.txt
++// PassiveItype1 to PassiveItype6 (an itemtypes.txt code), as passiveitype gives one for them all: 0 without it
++extern "C" int IBLIS_SkillPassiveStatIType(int nSkillId, int nIndex)
++{
++    static const char* const aszColumns[6] = { "passiveitype1", "passiveitype2", "passiveitype3", "passiveitype4", "passiveitype5", "passiveitype6" };
++    static int aColumns[6] = { -2, -2, -2, -2, -2, -2 };
++    if (nIndex < 0 || nIndex >= 6 || nSkillId < 0)
++        return 0;
++    if (aColumns[nIndex] == -2)
++        aColumns[nIndex] = IBLIS_ModTextColumnId("skills", aszColumns[nIndex]);
++    const char* szCode = aColumns[nIndex] < 0 ? 0 : IBLIS_ModColumnText(aColumns[nIndex], nSkillId);
++    if (!szCode || !szCode[0] || !sgtDataTables.pItemTypesLinker)
++        return 0;
++    unsigned int nCode = 0x20202020;
++    for (int i = 0; i < 4 && szCode[i]; ++i)
++        ((char*)&nCode)[i] = szCode[i];
++    const int nType = FOG_GetLinkIndexByCode(sgtDataTables.pItemTypesLinker, nCode, 0);
++    return nType > 0 ? nType : 0;
++}
++
+ // Iblis Engine (engine/patches/0604): how far past his target a charge of a mod's skills.txt ThroughStat (an itemstatcost.txt row's
+ // name) runs, striking all in its way: that stat of its user, in sub-tiles, 0 for Charge as it was
+ extern "C" int IBLIS_ChargeThrough(D2UnitStrc* pUnit, int nSkillId)
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-24 13:28:45.879063131 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-24 13:28:45.933745396 -0800
+@@ -3026,6 +3026,7 @@
+     return DATATBLS_CalcEvaluateExpression(&sgptDataTables->pSkillDescCode[nCalc], sgptDataTables->nSkillDescCodeSize - nCalc, SKILLS_CalcSpecialParamCallback, gpSkillsCalcFunctions, gnSkillsCalcFunctions, &pSkillCalc);
+ }
+ 
++extern "C" int IBLIS_SkillPassiveStatIType(int nSkillId, int nIndex);   // Iblis Engine: DATATBLS/DataTbls.cpp (0605)
+ // 0x00646D60
+ void __stdcall SKILLS_RefreshSkill(D2UnitStrc* pUnit, int nSkillId)
+ {
+@@ -3085,13 +3086,14 @@
+         // Iblis Engine (engine/patches/0157): D2R's passivereqweaponcount in the layer's bits 14-15 over the item type
+         // (D2R 0x140337BE4), read back by SKILLS_GetWeaponMasteryBonus; 0 without the column, as 1.14d's layer
+         const int nCount = IBLIS_SkillPassiveReqWeaponCount(nSkillId);
+-        if (pSkillsTxtRecord->nPassiveIType <= 0 && !nCount)
++        const int nOwnIType = IBLIS_SkillPassiveStatIType(nSkillId, i);   // Iblis Engine (0605)
++        if (pSkillsTxtRecord->nPassiveIType <= 0 && !nCount && !nOwnIType)
+         {
+             STATLIST_SetStat(pStatList, nPassiveStat, nValue, 0);
+         }
+         else
+         {
+-            const int nIType = pSkillsTxtRecord->nPassiveIType > 0 ? (pSkillsTxtRecord->nPassiveIType & 0x3FFF) : 0;
++            const int nIType = nOwnIType ? (nOwnIType & 0x3FFF) : pSkillsTxtRecord->nPassiveIType > 0 ? (pSkillsTxtRecord->nPassiveIType & 0x3FFF) : 0;
+             STATLIST_SetStat(pStatList, nPassiveStat, nValue, nIType | (nCount << 14));
+         }
+     }
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 13:28:45.884960164 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-24 13:28:45.934756281 -0800
+@@ -995,6 +995,7 @@
+ extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp (0218)
+ extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ extern D2UnitStrc* gpIblisChargeHitUnit;   // UNIT/SUnitDmg.cpp (0240)
++extern "C" int IBLIS_SkillExtraCalc(int nSkillId, int nCalc);   // Iblis Engine: D2Common DATATBLS/DataTbls.cpp
+ // 0x005DBC60
+ int __fastcall SKILLS_SrvDo013_Fend_Zeal_Fury(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -1047,6 +1048,7 @@
+         }
+     }
+ 
++    const int nIblisLevel = nSkillLevel;   // Iblis Engine (0605): the byte below is written over the parameter
+     unsigned char& nSrcDam = *(unsigned char*)&nSkillLevel;
+     nSrcDam = pSkillsTxtRecord->nSrcDam;
+     if (!nSrcDam)
+@@ -1057,6 +1059,19 @@
+     SUNITDMG_AllocCombat(pGame, pUnit, pTarget, &damage, nSrcDam);
+     SUNITDMG_DrainItemDurability(pGame, pUnit, pTarget, 4);
+ 
++    // Iblis Engine (engine/patches/0605): skills.txt `hitheals` 1: each of the blows that lands gives him calc6 percent of his life
++    static const int nIblisHeals = IBLIS_ModColumnId("skills", "hitheals");
++    if ((damage.wResultFlags & 1) && IBLIS_ModColumnInt(nIblisHeals, nSkillId, 0) == 1 && !SUNIT_IsDead(pUnit))
++    {
++        const int nPercent = SKILLS_EvaluateSkillFormula(pUnit, IBLIS_SkillExtraCalc(nSkillId, 6), nSkillId, nIblisLevel);
++        const int nMax = STATLIST_GetMaxLifeFromUnit(pUnit), nLife = STATLIST_UnitGetStatValue(pUnit, STAT_HITPOINTS, 0);
++        if (nPercent > 0 && nLife > 0 && nLife < nMax)
++        {
++            const int nNew = nLife + (int)((long long)nMax * (nPercent < 100 ? nPercent : 100) / 100);
++            STATLIST_SetUnitStat(pUnit, STAT_HITPOINTS, nNew < nMax ? nNew : nMax, 0);
++        }
++    }
++
+     const int nAttacksRemaining = SKILLS_GetParam1(pSkill) - 1;
+     SKILLS_SetParam1(pSkill, nAttacksRemaining);
+     if (nAttacksRemaining <= 0)
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-24 13:28:45.885299149 -0800
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-24 13:28:45.934196963 -0800
+@@ -960,6 +960,7 @@
+     return 1;
+ }
+ 
++int __fastcall SKILLITEM_EventFunc15_OpenWounds(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel);
+ // Iblis Engine (engine/patches/0451): event function 44, for a stat a skill's state gives its owner (its `aurastat`) with
+ // itemevent1 domeleedamage: each melee blow the player lands with a weapon of the skill's `itypea1` (any, without one)
+ // adds a stack to that state, up to the stat's value, and starts its time again (`auralencalc`), as Feral Rage's own
+@@ -1014,7 +1015,44 @@
+     return bDone;
+ }
+ 
++static inline unsigned int ITEMS_RollRandomNumber(D2SeedStrc* pSeed);
++// Iblis Engine (engine/patches/0605): event functions 60 and 61, for a passive skill's stat bound to a kind of weapon (its layer the
++// item type, as the masteries keep theirs: skills.txt passiveitype or PassiveItype1 to 6) with itemevent1 domeleedamage: with such a
++// weapon in either hand, the stat's percent chance to open the wounds of what he struck (function 15's, as an item's), or to stun
++// it for a second
++static int SKILLITEM_IblisHoldsType(D2UnitStrc* pUnit, int nType)
++{
++    if (!pUnit || pUnit->dwUnitType != UNIT_PLAYER || !pUnit->pInventory || nType <= 0)
++        return 0;
++    for (int nLoc = 4; nLoc <= 5; ++nLoc)
++    {
++        D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, nLoc);
++        if (pItem && ITEMSIsA(pItem, nType) && ITEMS_CanBeEquipped(pItem))
++            return 1;
++    }
++    return 0;
++}
++
++int __fastcall SKILLITEM_IblisEventFunc60_WeaponOpenWounds(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    return SKILLITEM_IblisHoldsType(pAttacker, nSkillId & 0x3FFF) ? SKILLITEM_EventFunc15_OpenWounds(pGame, nEvent, pAttacker, pUnit, pDamage, nSkillId, nSkillLevel) : 0;
++}
++
++int __fastcall SKILLITEM_IblisEventFunc61_WeaponStun(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    if (!pUnit || !pDamage || !SKILLITEM_IblisHoldsType(pAttacker, nSkillId & 0x3FFF))
++        return 0;
++    const int nChance = STATLIST_UnitGetItemStatOrSkillStatValue(pAttacker, (unsigned int)nSkillId >> 16, nSkillId);
++    if (nChance <= 0 || (int)(ITEMS_RollRandomNumber(&pAttacker->pSeed) % 100) >= nChance)
++        return 0;
++    if ((int)pDamage->dwStunLen < 25)
++        pDamage->dwStunLen = 25;
++    return 1;
++}
++
+ void __fastcall SKILLS_RegisterEventFunction(int nEventFunc, D2UnitEventCallbackFunction pfnEvent);   // SKILLS/Skills.cpp
++static const int gbIblisEventFunc60 = (SKILLS_RegisterEventFunction(60, &SKILLITEM_IblisEventFunc60_WeaponOpenWounds), 1);   // 0605
++static const int gbIblisEventFunc61 = (SKILLS_RegisterEventFunction(61, &SKILLITEM_IblisEventFunc61_WeaponStun), 1);   // 0605
+ static const int gbIblisEventFunc48 = (SKILLS_RegisterEventFunction(48, &SKILLITEM_IblisEventFunc48_LifePercentAfterKill), 1);
+ static const int gbIblisEventFunc47 = (SKILLS_RegisterEventFunction(47, &SKILLITEM_IblisEventFunc47_ManaPercentAfterKill), 1);
+ static const int gbIblisEventFunc46 = (SKILLS_RegisterEventFunction(46, &SKILLITEM_IblisEventFunc46_ShapeLongerAfterKill), 1);

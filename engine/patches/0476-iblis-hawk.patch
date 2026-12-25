@@ -1,0 +1,117 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 23:43:51.292597082 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 23:43:51.508313070 -0800
+@@ -5493,6 +5493,7 @@
+     int nPreyGUID;         // or, 0 and up, whose death marks another (0468)
+     int nBolaGUID;         // or, 0 and up, whom a bola is wrapped round (0465); its place is kept in nX, nY
+     int nVolleys;          // or, above 0, how often more all his traps go off (0473)
++    int nDiveGUID;         // or, 0 and up, whom a hawk strikes (0476)
+ };
+ static const int gnIblisHunts = 128;
+ static IblisHunt gIblisHunts[gnIblisHunts];
+@@ -5513,6 +5514,7 @@
+         t.nEnemyGUID = -1;
+         t.nBolaGUID = -1;
+         t.nPreyGUID = -1;
++        t.nDiveGUID = -1;
+         return &t;
+     }
+     return 0;
+@@ -6009,6 +6011,24 @@
+ 
+ static void IBLIS_FieldFire(D2GameStrc* pGame, D2UnitStrc* pOwner, int nSkillId, int nSkillLevel, int nVolleys);   // 0473
+ 
++// Iblis Engine (engine/patches/0476): the hawk's strike: the skill's own physical damage, and a stun for auralencalc frames
++static void IBLIS_DiveStrike(D2GameStrc* pGame, D2UnitStrc* pOwner, const IblisHunt& t)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(t.nSkill);
++    D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nDiveGUID);
++    if (!pTxt || !pTarget || SUNIT_IsDead(pTarget) || !UNITS_GetRoom(pTarget) || !SUNIT_AreUnitsHostile(pGame, pOwner, pTarget))
++        return;
++    D2DamageStrc tDamage = {};
++    D2GAME_RollPhysicalDamage(pOwner, &tDamage, t.nSkill, t.nSkillLevel);
++    tDamage.wResultFlags = 1 | 4 | pTxt->wResultFlags;
++    tDamage.dwHitFlags = pTxt->dwHitFlags;
++    tDamage.dwHitClass = pTxt->dwHitClass;
++    const int nStun = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraLenCalc, t.nSkill, t.nSkillLevel);
++    tDamage.dwStunLen = nStun > 0 ? nStun : 0;
++    SUNITDMG_ExecuteEvents(pGame, pOwner, pTarget, 1, &tDamage);
++    SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
++}
++
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+     for (int i = 0; i < gnIblisHunts; ++i)
+@@ -6030,7 +6050,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nVolleys > 0)
++        if (tNow.nDiveGUID >= 0)
++            IBLIS_DiveStrike(pGame, pOwner, tNow);
++        else if (tNow.nVolleys > 0)
+             IBLIS_FieldFire(pGame, pOwner, tNow.nSkill, tNow.nSkillLevel, tNow.nVolleys);
+         else if (tNow.nPreyGUID >= 0)
+             IBLIS_PreyDone(pGame, pOwner, tNow);
+@@ -6225,3 +6247,61 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo192 = (SKILLS_RegisterSrvDoFunction(192, &SKILLS_IblisSrvDo192_Companions), 1);
++
++// Iblis Engine: a hawk that dives, skill server do 193 (engine/patches/0476; Iblis: Scions' Carrion Hawk): at the nearest enemy the player has marked
++// (0464) within aurarangecalc sub-tiles of him, or else the one he points at, or the nearest within 5 sub-tiles of the place. srvmissilea is its
++// picture, which touches nothing: it sets out calc1 sub-tiles from the enemy, on the player's side, and strikes calc2 frames later.
++static int __fastcall SKILLS_IblisSrvDo193_Hawk(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    nRange = nRange < 1 ? 25 : nRange;
++    D2UnitStrc* pTarget = IBLIS_MarkedNear(pGame, pUnit, nRange);
++    if (!pTarget)
++    {
++        int nX = 0, nY = 0;
++        if (D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY) && nX && nY)
++            pTarget = IBLIS_HuntNearest(pGame, pUnit, SUNIT_GetTargetUnit(pGame, pUnit), nX, nY, 5);
++    }
++    if (!pTarget)
++        return 0;
++    int nWait = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    nWait = nWait < 1 ? 1 : nWait > 90 ? 90 : nWait;
++    IblisHunt* p = IBLIS_HuntNew(pGame, pUnit, nWait, nSkillId, nSkillLevel);
++    if (!p)
++        return 0;
++    p->nDiveGUID = pTarget->dwUnitId;
++    if (pTxt->wSrvMissileA < 0)
++        return 1;
++    const int nX = CLIENTS_GetUnitX(pTarget), nY = CLIENTS_GetUnitY(pTarget);
++    int nDX = CLIENTS_GetUnitX(pUnit) - nX, nDY = CLIENTS_GetUnitY(pUnit) - nY;
++    if (!nDX && !nDY)
++        nDX = nDY = 1;
++    int nFar = 1;
++    while (nFar * nFar < nDX * nDX + nDY * nDY)
++        ++nFar;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pUnit;
++    tParams.pOrigin = pUnit;
++    tParams.nMissile = pTxt->wSrvMissileA;
++    tParams.nSkill = nSkillId;
++    tParams.nSkillLevel = nSkillLevel;
++    tParams.nTargetX = nX;
++    tParams.nTargetY = nY;
++    const int nOff = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    D2UnitStrc* pHawk = 0;
++    for (int n = nOff; n > 1 && !pHawk; n -= 3)   // nearer where the place has no such spot
++    {
++        tParams.nX = nX + nDX * n / nFar;
++        tParams.nY = nY + nDY * n / nFar;
++        pHawk = MISSILES_CreateMissileFromParams(pGame, &tParams);
++    }
++    if (pHawk)
++        IBLIS_MissileSendToClients(pGame, pHawk);
++    return 1;
++}
++static const int gbIblisSrvDo193 = (SKILLS_RegisterSrvDoFunction(193, &SKILLS_IblisSrvDo193_Hawk), 1);

@@ -1,0 +1,302 @@
+diff -ruN a/Source/D2Client/SKILLS/SkillsPal.cpp b/Source/D2Client/SKILLS/SkillsPal.cpp
+--- a/Source/D2Client/SKILLS/SkillsPal.cpp	2026-12-24 02:07:12.599185593 -0800
++++ b/Source/D2Client/SKILLS/SkillsPal.cpp	2026-12-24 02:07:12.685713403 -0800
+@@ -6,6 +6,7 @@
+ #include "D2Client.h"
+ #include "D2ClientFuncs.h"
+ #include "D2Structs.h"
++#include "D2Path.h"   // Iblis Engine (0604)
+ #include "D2DataTbls.h"
+ #include "D2Txt.h"
+ #include "D2CommonApi.h"
+@@ -132,6 +133,46 @@
+     pUnit->nSeqCurrentFramePrecise = nStartFrame << 8;
+ }
+ 
++// Iblis Engine (engine/patches/0604): the charge that runs through the whole line, as the server starts it (D2Game SkilPal.cpp)
++extern "C" int IBLIS_ChargeThrough(D2UnitStrc* pUnit, int nSkillId);   // D2Common/DATATBLS/DataTbls.cpp
++extern "C" void IBLIS_ChargeThroughEnd(int nFromX, int nFromY, int nPast, int* pnX, int* pnY);
++static int SKILLSPAL_StartChargeThrough(D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2SkillsTxt* pSkillsTxt, D2DynamicPathStrc* pPath, int nSkillId, int nPast)
++{
++    int nX, nY;
++    if (!ITEM_GetTargetPosition(pUnit, &nX, &nY))
++        return 0;
++    IBLIS_ChargeThroughEnd(CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nPast, &nX, &nY);
++    PATH_SetTargetPos(pPath, (unsigned short)nX, (unsigned short)nY);
++    PATH_SetMoveTestCollisionMask(pPath, 0xC01);
++    PATH_SetType(pPath, 7);
++    D2PathPointStrc* pPoints = 0;
++    int nPoints = 0;
++    if (PATH_CalculatePath(pPath, pUnit, 0))
++        nPoints = PATH_GetPathPoints(pPath, &pPoints);
++    if (nPoints <= 0)
++    {
++        PATH_SetMoveTestCollisionMask(pPath, 0x1C09);
++        return 0;
++    }
++    D2CharStatsTxt* pRecord = INV_GetCharStatsTxtRecord(pUnit->dwClassId);
++    const int nBonus = STATLIST_UnitGetStatValue(pUnit, STAT_VELOCITYPERCENT, 0);
++    PATH_SetVelocity(pPath, DATATBLS_ApplyRatio(pRecord ? pRecord->nRunSpeed << 8 : 256, SKILLS_GetFirstSkillParam(nSkillId) + (nBonus > 50 ? nBonus : 50), 100),
++        __FILE__, __LINE__);
++    PATH_SetMoveTestCollisionMask(pPath, 0x401);
++    nX = pPoints[nPoints - 1].X;
++    nY = pPoints[nPoints - 1].Y;
++    COLLISION_SetMaskWithPattern(UNITS_GetRoom(pUnit), nX, nY, PATH_GetUnitCollisionPattern(pUnit), 0x80);
++    if (pSkillsTxt->wDoSoundA > 0)
++        SOUNDINST_PlaySound(pSkillsTxt->wDoSoundA, pUnit, 0, 0, 0);
++    SKILLS_SetFlags(pSkill, 0x5001);   // 0x1000: the first round at the run's own pace, as Charge's
++    SKILLS_SetParam1(pSkill, nX);
++    SKILLS_SetParam2(pSkill, nY);
++    SKILLS_SetParam3(pSkill, 0);
++    SKILLS_SetParam4(pSkill, 7);
++    SKILLS_AttachMoveSkillEndList(pUnit);
++    return 1;
++}
++
+ // 0x004C9B40
+ int __fastcall SKILLSPAL_StartCharge(D2UnitStrc* pUnit,int nSkillId,int nSkillLevel)
+ {
+@@ -142,6 +183,7 @@
+  if(SKILLS_GetSkillIdFromSkill(pSkill,".\\SKILLS\\SkillsPal.cpp",0x176)==nSkillId && pUnit==CUNIT_GetPlayerUnit() && (SKILLS_GetFlags(pSkill)&1))return 0;
+  D2DynamicPathStrc* pPath=pUnit->pDynamicPath;
+  if(!pPath)return 0;
++ if(const int nPast=IBLIS_ChargeThrough(pUnit,nSkillId))return SKILLSPAL_StartChargeThrough(pUnit,pSkill,pRecord,pPath,nSkillId,nPast);   // Iblis Engine (0604)
+  D2UnitStrc* pTarget=CUNIT_GetPathTargetUnit(pUnit);
+  if(UNITS_GetUnitTypeChecked(pUnit)==0 && pTarget && UNITS_IsInMeleeRange(pUnit,pTarget,0))return SKILLS_RaiseTargetUnitEvent(pUnit,pTarget);
+  if(UNITS_GetUnitTypeChecked(pUnit)==0){
+diff -ruN a/Source/D2Client/Unknown_004C9D50.cpp b/Source/D2Client/Unknown_004C9D50.cpp
+--- a/Source/D2Client/Unknown_004C9D50.cpp	2026-12-24 02:07:12.587457770 -0800
++++ b/Source/D2Client/Unknown_004C9D50.cpp	2026-12-24 02:07:12.685790119 -0800
+@@ -149,6 +149,29 @@
+     }
+ 
+     const int nEventFrame = SKILLS_FindEventFrame(pUnit);
++    if (nFlags & 0x4000)   // Iblis Engine (0604): the charge that runs through the whole line
++    {
++        if ((nFlags & 3) == 3)
++        {
++            COLLISION_ResetMaskWithPattern(UNITS_GetRoom(pUnit), SKILLS_GetParam1(pSkill), SKILLS_GetParam2(pSkill), PATH_GetUnitCollisionPattern(pUnit), 0x80);
++            PATH_SetFootprintCollisionMask(pUnit->pDynamicPath, 0x80);
++            PATH_SetMoveTestCollisionMask(pUnit->pDynamicPath, 0x1C09);
++            SKILLS_SetFlags(pSkill, 0);
++            SKILLS_SetParam1(pSkill, 6);
++            SKILLS_SetParam2(pSkill, 0);
++            pUnit->dwFrameCountPrecise = 0x100;
++            return 1;
++        }
++        if ((pUnit->dwSeqFrame >> 8) >= nEventFrame)
++        {
++            UNITS_SetAnimationFrame(pUnit, 0);
++            pUnit->dwFrameCountPrecise = nFrameCount << 8;
++            SKILLS_SetFlags(pSkill, 0x4001);
++        }
++        pUnit->dwFlags &= ~0x40;
++        SKILLS_SetParam3(pSkill, SKILLS_GetParam3(pSkill) < 2 ? SKILLS_GetParam3(pSkill) + 1 : 2);
++        return 1;
++    }
+     if (pUnit && (pUnit->dwUnitType == UNIT_PLAYER || pUnit->dwUnitType == UNIT_MONSTER) && pUnit->nActionFrame == 3)
+     {
+         UNITSND_PlayAttackSound(pUnit, pUnit->dwAnimMode, 0);
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 02:07:12.546653202 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-24 02:07:12.685260051 -0800
+@@ -856,6 +856,31 @@
+     return nCost - (int)((long long)nCost * nLess / 100);
+ }
+ 
++// Iblis Engine (engine/patches/0604): how far past his target a charge of a mod's skills.txt ThroughStat (an itemstatcost.txt row's
++// name) runs, striking all in its way: that stat of its user, in sub-tiles, 0 for Charge as it was
++extern "C" int IBLIS_ChargeThrough(D2UnitStrc* pUnit, int nSkillId)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("skills", "throughstat");
++    if (nColumn < 0 || !pUnit || pUnit->dwUnitType != 0 || nSkillId < 0)
++        return 0;
++    const int nStat = IBLIS_StatIdByName(IBLIS_ModColumnText(nColumn, nSkillId));
++    const int nPast = nStat < 0 ? 0 : STATLIST_UnitGetStatValue(pUnit, nStat, 0);
++    return nPast < 0 ? 0 : nPast > 40 ? 40 : nPast;
++}
++
++// where such a charge at nX, nY from nFromX, nFromY ends when nothing stops it: that far past it on the same line
++extern "C" void IBLIS_ChargeThroughEnd(int nFromX, int nFromY, int nPast, int* pnX, int* pnY)
++{
++    const int dx = *pnX - nFromX, dy = *pnY - nFromY;
++    int nLength = 0;
++    while ((nLength + 1) * (nLength + 1) <= dx * dx + dy * dy)
++        ++nLength;
++    if (!nLength)
++        return;
++    *pnX += (dx * nPast * 2 + (dx < 0 ? -nLength : nLength)) / (2 * nLength);
++    *pnY += (dy * nPast * 2 + (dy < 0 ? -nLength : nLength)) / (2 * nLength);
++}
++
+ // Iblis Engine (engine/patches/0299): a skill of a mod's skills.txt SureStat (an itemstatcost.txt row's name) makes sure missiles
+ // while its user has any of that stat (charges he holds, for one): critical, hitting without a roll, and going through all they
+ // hit. A sure missile's stat 328 (what it may still pierce) is past IBLIS_SURE_PIERCE, which nothing of Diablo II's reaches
+diff -ruN a/Source/D2Game/SKILLS/SkilPal.cpp b/Source/D2Game/SKILLS/SkilPal.cpp
+--- a/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-24 02:07:12.576626073 -0800
++++ b/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-24 02:07:12.685615563 -0800
+@@ -828,6 +828,129 @@
+     return -1;
+ }
+ 
++// Iblis Engine (engine/patches/0604): a charge that runs through the whole line: straight to a point past the target, over
++// everything but walls as Whirlwind moves, each enemy in reach struck once with the charge's own blow and thrown back, no swing at
++// the end. Flag 0x4000 marks it; parameters 1 and 2 are the place it ends at, held as Whirlwind holds its own
++extern "C" int IBLIS_ChargeThrough(D2UnitStrc* pUnit, int nSkillId);   // D2Common/DATATBLS/DataTbls.cpp
++extern "C" void IBLIS_ChargeThroughEnd(int nFromX, int nFromY, int nPast, int* pnX, int* pnY);
++int __fastcall SKILLS_RemoveWhirlwindStats(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillStrc* pSkill, int nSkillId, int nX, int nY);   // SkillBar.cpp
++int __fastcall SKILLS_GetSequenceEventFrame(D2UnitStrc* pUnit);   // below
++struct IblisChargeStruck
++{
++    D2GameStrc* pGame;
++    unsigned int dwUnitId;
++    int nCount;
++    unsigned int aIds[64];
++};
++static IblisChargeStruck gaIblisStruck[8];
++static IblisChargeStruck* IBLIS_ChargeStruck(D2GameStrc* pGame, D2UnitStrc* pUnit, int bNew)
++{
++    static unsigned int nNext;
++    IblisChargeStruck* p = 0;
++    for (int i = 0; i < 8 && !p; ++i)
++        if (gaIblisStruck[i].pGame == pGame && gaIblisStruck[i].dwUnitId == pUnit->dwUnitId)
++            p = &gaIblisStruck[i];
++    if (!p && bNew)
++        p = &gaIblisStruck[nNext++ % 8];
++    if (p && bNew)
++    {
++        p->pGame = pGame;
++        p->dwUnitId = pUnit->dwUnitId;
++        p->nCount = 0;
++    }
++    return p;
++}
++
++static int IBLIS_StartChargeThrough(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2DynamicPathStrc* pPath, int nSkillId, int nPast)
++{
++    int nX, nY;
++    if (!D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY))
++        return 0;
++    IBLIS_ChargeThroughEnd(CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nPast, &nX, &nY);
++    PATH_SetTargetPos(pPath, (unsigned short)nX, (unsigned short)nY);
++    PATH_SetMoveTestCollisionMask(pPath, 0xC01);
++    PATH_SetType(pPath, 7);
++    D2PathPointStrc* pPoints = 0;
++    int nPoints = 0;
++    if (PATH_CalculatePath(pPath, pUnit, 0))
++        nPoints = PATH_GetPathPoints(pPath, &pPoints);
++    if (nPoints <= 0)
++    {
++        PATH_SetMoveTestCollisionMask(pPath, 0x1C09);
++        SUNITMSG_QueueSkillStop(pUnit, nSkillId);
++        return 0;
++    }
++    D2CharStatsTxt* pRecord = INV_GetCharStatsTxtRecord(pUnit->dwClassId);
++    const int nBonus = STATLIST_UnitGetStatValue(pUnit, STAT_VELOCITYPERCENT, 0);
++    PATH_SetVelocity(pPath, DATATBLS_ApplyRatio(pRecord ? pRecord->nRunSpeed << 8 : 256, SKILLS_GetFirstSkillParam(nSkillId) + (nBonus > 50 ? nBonus : 50), 100),
++        __FILE__, __LINE__);
++    PATH_SetMoveTestCollisionMask(pPath, 0x401);
++    nX = pPoints[nPoints - 1].X;
++    nY = pPoints[nPoints - 1].Y;
++    COLLISION_SetMaskWithPattern(UNITS_GetRoom(pUnit), nX, nY, PATH_GetUnitCollisionPattern(pUnit), 0x80);
++    SUNIT_SetUninterruptable(pUnit, 1);
++    STATES_ToggleState(pUnit, STATE_SKILL_MOVE, 1);
++    SKILLS_SetFlags(pSkill, 0x5001);   // 0x1000: the first round at the run's own pace, as Charge's
++    SKILLS_SetParam1(pSkill, nX);
++    SKILLS_SetParam2(pSkill, nY);
++    SKILLS_SetParam4(pSkill, 7);
++    IBLIS_ChargeStruck(pGame, pUnit, 1);
++    return 1;
++}
++
++static int IBLIS_DoChargeThrough(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2SkillsTxt* pRecord, int nSkillId, int nSkillLevel)
++{
++    const int nFlags = SKILLS_GetFlags(pSkill);
++    if (SUNIT_IsDead(pUnit))
++        return 0;
++    IblisChargeStruck* pStruck = IBLIS_ChargeStruck(pGame, pUnit, 0);
++    int nLast = -1, nFirst = -1;
++    for (int i = 0; pStruck && i < 32; ++i)   // everything in reach, once round
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, 0, 0, 4, 3, nLast, 0);
++        if (!pTarget || (int)pTarget->dwUnitId == nFirst)
++            break;
++        nLast = (int)pTarget->dwUnitId;
++        if (nFirst < 0)
++            nFirst = nLast;
++        int bStruck = pStruck->nCount >= 64;
++        for (int k = 0; k < pStruck->nCount && !bStruck; ++k)
++            bStruck = pStruck->aIds[k] == pTarget->dwUnitId;
++        if (bStruck || !UNITS_IsInMeleeRange(pUnit, pTarget, 0))
++            continue;
++        pStruck->aIds[pStruck->nCount++] = pTarget->dwUnitId;
++        D2DamageStrc damage;
++        memset(&damage, 0, sizeof(damage));
++        damage.wResultFlags = SUNITDMG_GetResultFlags(pGame, pUnit, pTarget, SKILLS_GetToHitFactor(pUnit, nSkillId, nSkillLevel), 0) | 8;
++        damage.dwEnDmgPct = SKILLS_EvaluateSkillFormula(pUnit, pRecord->dwCalc[0], nSkillId, nSkillLevel);
++        D2GAME_RollElementalDamage(pUnit, &damage, nSkillId, nSkillLevel);
++        damage.dwHitClass = 0x70;
++        SUNITDMG_AllocCombat(pGame, pUnit, pTarget, &damage, pRecord->nSrcDam);
++        SUNITDMG_DrainItemDurability(pGame, pUnit, pTarget, 0);
++        UNITS_SetOverlay(pTarget, 147, 0);
++        if (SUNIT_IsDead(pUnit))
++            return 0;
++    }
++    if (nFlags & 2)   // there
++    {
++        SKILLS_RemoveWhirlwindStats(pGame, pUnit, pSkill, nSkillId, SKILLS_GetParam1(pSkill), SKILLS_GetParam2(pSkill));
++        SKILLS_SetParam1(pSkill, 6);
++        SKILLS_SetParam2(pSkill, 0);
++        D2GAME_EVENTS_Delete(pGame, pUnit, 1, 0);
++        EVENT_SetEvent(pGame, pUnit, 1, pGame->dwGameFrame + 1, 0, 0);
++        return 1;
++    }
++    if ((int)(pGame->dwGameFrame - (pUnit->nSeqCurrentFramePrecise >> 8)) >= SKILLS_GetSequenceEventFrame(pUnit))
++    {
++        D2GAME_SKILLS_RewindSkillEx(pGame, pUnit, 0);
++        SKILLS_SetFlags(pSkill, 0x4001);
++    }
++    D2GAME_EVENTS_Delete(pGame, pUnit, 0, 0);
++    EVENT_SetEvent(pGame, pUnit, 0, pGame->dwGameFrame + 1, 1, 0);
++    pUnit->dwFlags &= ~0x40;
++    return 1;
++}
++
+ // 0x005CF6B0
+ int __fastcall SKILLS_SrvSt31_Charge(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -836,6 +959,8 @@
+     if (!pSkill) return 0;
+     D2DynamicPathStrc* pPath = pUnit->pDynamicPath;
+     if (!pPath) return 0;
++    if (const int nPast = IBLIS_ChargeThrough(pUnit, nSkillId))   // Iblis Engine (0604)
++        return IBLIS_StartChargeThrough(pGame, pUnit, pSkill, pPath, nSkillId, nPast);
+     D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
+     if (pTarget) {
+         if (UNITS_IsInMeleeRange(pUnit, pTarget, 0)) {
+@@ -924,6 +1049,8 @@
+     if (!pRecord) return 0;
+     D2SkillStrc* pSkill = UNITS_GetUsedSkill(pUnit);
+     if (!pSkill) return 0;
++    if (SKILLS_GetFlags(pSkill) & 0x4000)   // Iblis Engine (0604)
++        return IBLIS_DoChargeThrough(pGame, pUnit, pSkill, pRecord, nSkillId, nSkillLevel);
+     if (DATATBLS_GetMonSeqTxtRecordFromUnit(pUnit)) DATATBLS_GetSeqFrameCount(pUnit);
+     int nFrame = SKILLS_GetSequenceEventFrame(pUnit);
+     int nTargetType = SKILLS_GetParam1(pSkill);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 02:07:12.574569921 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 02:07:12.686672787 -0800
+@@ -3977,6 +3977,13 @@
+     return 1;
+ }
+ 
++// Iblis Engine (0604): 1 while the skill he uses is skills.txt's row szSkill
++extern "C" int IBLIS_WornSkill(const char* szSkill)
++{
++    D2SkillStrc* pSkill = gpIblisItemPlayer ? UNITS_GetUsedSkill(gpIblisItemPlayer) : 0;
++    return pSkill && szSkill && SKILLS_GetSkillIdFromSkill(pSkill, __FILE__, __LINE__) == IBLIS_SkillIdByName(szSkill);
++}
++
+ // 1 with a weapon in either hand, and 2 while the skill he uses is a weapon's (Attack, or one whose row asks for a kind of item)
+ extern "C" int IBLIS_WornWeapon()
+ {

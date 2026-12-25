@@ -1,0 +1,26 @@
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2026-12-23 22:30:24.056246472 -0800
++++ b/Source/D2Client/GAME/Game.cpp	2026-12-23 22:26:55.849686735 -0800
+@@ -5839,7 +5839,7 @@
+     }
+     STRTABLE_GetLanguageInfoField(szLanguage, 0);
+     sprintf(szPath, "%s\\UI\\%s\\%s\\%s", gszDataLocal, szLanguage, szAct, pLevelsTxt->szEntryFile);
+-    int bTitle = pLevelsTxt->szEntryFile[0] != 0;   // Iblis Engine: a level with no EntryFile (a mod's) has no title picture (0367)
++    int bTitle = pLevelsTxt->szEntryFile[0] != 0 && pLevelsTxt->szEntryFile[0] != '@';   // Iblis Engine: a level with no EntryFile (a mod's) has no title picture (0367)
+     for (int i = 0; i < gnQuestScreens; ++i)
+     {
+         if (nLevelId == *(int*)gaQuestScreens[i].nLevelId && INV_GetTableByte(0, *(int*)gaQuestScreens[i].nQuest))
+@@ -5856,6 +5856,13 @@
+     }
+     if (gpLoadingCell)   // Iblis Engine: a mod's level without its own title picture shows none
+         D2Win_10134_DrawCellFile(gpLoadingCell, gnScreenWidth / 2, gnScreenHeight / 2 - 140, 1, 5, 1);
++    else if (pLevelsTxt->szEntryFile[0] == '@')   // Iblis Engine (0519): a mod's level can have its title written instead, "@" and a string's key
++    {
++        const Unicode* wszTitle = (const Unicode*)D2LANG_GetStringByReferenceString(pLevelsTxt->szEntryFile + 1);
++        const int nFont = D2Win_10127_SetFont(3);
++        D2Win_10117_DrawText(wszTitle, gnScreenWidth / 2 - D2Win_10121_GetTextWidth(wszTitle) / 2, gnScreenHeight / 2 - 140, 1, 0);
++        D2Win_10127_SetFont(nFont);
++    }
+ }
+ 
+ // 0x00456550

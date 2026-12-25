@@ -1,0 +1,233 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-24 23:00:28.327789777 -0800
++++ b/Source/D2Client/UI/inv.cpp	2026-12-24 23:00:28.329773664 -0800
+@@ -476,6 +476,8 @@
+ void __fastcall INV_DrawMercEquipHighlights(D2UnitStrc* pUnit); // 0x0048B3F0
+ 
+ int __stdcall ITEMS_CheckIfSocketable(D2UnitStrc* pItem); // 0x00629900
++extern "C" int IBLIS_HasJewelSocket(D2UnitStrc* pItem);   // Iblis Engine (0529): D2Common ITEMS/Items.cpp
++extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);   // engine/platform/Mods.cpp
+ 
+ unsigned char __stdcall ITEMS_GetMaxSockets(D2UnitStrc* pItem); // 0x0062BC20
+ 
+@@ -2523,6 +2525,10 @@
+     {
+         return 0;
+     }
++    if (IBLIS_HasJewelSocket(pItem) && !ITEMSIsA(pSocketable, 0x3A))   // Iblis Engine (0529): jewels only
++    {
++        return 0;
++    }
+     if (ITEMS_GetMaxSockets(pItem) <= 0)
+     {
+         return 0;
+@@ -2538,7 +2544,7 @@
+     D2InventoryStrc* pInventory = pItem->pInventory;
+     if (!pInventory)
+     {
+-        return 0;
++        return IBLIS_HasJewelSocket(pItem);   // Iblis Engine (0529): a belt is made without one; it gets it with the jewel
+     }
+     return INVENTORY_GetItemCount(pInventory) < ITEMS_GetSockets(pItem);
+ }
+@@ -2738,7 +2744,18 @@
+             sub_00526F20(wszLabel, ", ", 15);
+             sub_00526700(pText, wszLabel);
+         }
+-        sub_00526700(pText, D2LANG_GetStringFromTblIndex(0xD7D));
++        const wchar_t* pJewels = 0;   // Iblis Engine (0529): a mod's "ItemJewelSocket" for a socket that takes jewels only
++        if (IBLIS_HasJewelSocket(pItem) && IBLIS_ModStringByKey("ItemJewelSocket", &pJewels) && pJewels)
++        {
++            Unicode wszJewels[64];
++            int n = 0;
++            for (; pJewels[n] && n < 63; ++n)
++                wszJewels[n].wChar = pJewels[n];
++            wszJewels[n].wChar = 0;
++            sub_00526700(pText, wszJewels);
++        }
++        else
++            sub_00526700(pText, D2LANG_GetStringFromTblIndex(0xD7D));
+         Unicode wszNumber[10];
+         char szNumber[10];
+         const Unicode* pColorStart = D2LANG_GetStringFromTblIndex(0xF9B);
+@@ -8916,6 +8933,9 @@
+                 INV_AppendStringLine(wszMisc);
+             }
+ 
++            if (IBLIS_HasJewelSocket(gpHoverItem) && !ITEMSIsA(gpHoverItem, 0x32))   // Iblis Engine (0529): a ring's or an amulet's
++                INV_AppendEtherealSocketed(gpHoverItem, wszEthSock);
++
+             if (ITEMSIsA(gpHoverItem, 0x2D) || ITEMSIsA(gpHoverItem, 0x32))
+             {
+                 INV_AppendEtherealSocketed(gpHoverItem, wszEthSock);
+diff -ruN a/Source/D2Client/UNIT/Item.cpp b/Source/D2Client/UNIT/Item.cpp
+--- a/Source/D2Client/UNIT/Item.cpp	2026-12-24 23:00:28.336202414 -0800
++++ b/Source/D2Client/UNIT/Item.cpp	2026-12-24 23:00:28.338041046 -0800
+@@ -3110,6 +3110,8 @@
+         pItem = ITEM_CreateOwnedItem(0, 0, 0, pPacket, &tItemSave);
+     }
+ 
++    if (pUnit->dwUnitType == UNIT_ITEM && !pUnit->pInventory && ITEMS_CheckIfSocketable(pUnit))   // Iblis Engine (0529): it is no kind its making gives one
++        INVENTORY_AllocInventory(0, pUnit);
+     D2InventoryStrc* pInventory = pUnit->pInventory;
+     D2_ASSERT(pInventory, 0xB34);
+ 
+diff -ruN a/Source/D2Common/DATATBLS/HoradricCube.cpp b/Source/D2Common/DATATBLS/HoradricCube.cpp
+--- a/Source/D2Common/DATATBLS/HoradricCube.cpp	2026-12-24 23:00:28.343954790 -0800
++++ b/Source/D2Common/DATATBLS/HoradricCube.cpp	2026-12-24 23:00:28.345545812 -0800
+@@ -31,6 +31,15 @@
+ 
+ extern "C" __declspec(dllimport) int __cdecl wsprintfA(char* szOut, const char* szFormat, ...);             // 0x006CC468
+ 
++// Iblis Engine (0529): "param" as the name of a stat, which the ops on a stat take (3 to 6, 15 to 26). Its linker reads one, but as
++// 1.14d has the column, a plain number, it is never asked, and a name is 0: a mod's own stat could only be given by its place in a merged
++// itemstatcost.txt
++static void __fastcall DATATBLS_IblisCubeMainParam(char* pSrc, void* pRecord, int nOffset, int nPosition, int nTxtRow, int nTxtColumn)
++{
++    if (pRecord)
++        DATATBLS_CubeMainParamLinker(pSrc, (char*)pRecord + nOffset, 0, nPosition, nTxtRow, nTxtColumn);
++}
++
+ // 0x00669130
+ void __fastcall DATATBLS_LoadCubeMainTxt(void* hArchive)
+ {
+@@ -43,7 +52,7 @@
+         { "ladder", TXTFIELD_BYTE, 0, 1, 0 },
+         { "min diff", TXTFIELD_BYTE, 0, 2, 0 },
+         { "op", TXTFIELD_BYTE, 0, 4, 0 },
+-        { "param", TXTFIELD_DWORD, 0, 8, (void*)DATATBLS_CubeMainParamLinker },
++        { "param", TXTFIELD_CUSTOMLINK, 0, 8, (void*)DATATBLS_IblisCubeMainParam },
+         { "value", TXTFIELD_DWORD, 0, 12, 0 },
+         { "class", TXTFIELD_CODETOBYTE, 0, 3, &sgtDataTables.pPlayerClassLinker },
+         { "numinputs", TXTFIELD_BYTE, 0, 16, 0 },
+diff -ruN a/Source/D2Common/ITEMS/Items.cpp b/Source/D2Common/ITEMS/Items.cpp
+--- a/Source/D2Common/ITEMS/Items.cpp	2026-12-24 23:00:28.352299348 -0800
++++ b/Source/D2Common/ITEMS/Items.cpp	2026-12-24 23:00:28.354344584 -0800
+@@ -1993,12 +1993,27 @@
+     return pItemsTxtRecord->nHasInv;
+ }
+ 
++// Iblis Engine (0529): a tempered item (CubeTemper) may have a socket though its base can't hold any: a ring, an amulet, a belt. Such a
++// one takes jewels only. (A ring and an amulet have misc.txt's hasinv and one gemsockets, but their type allows none at any level)
++extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem)
++{
++    const D2ItemsTxt* pTxt = DATATBLS_GetItemsTxtRecord(pItem->dwClassId);
++    const D2ItemTypesTxt* pType = DATATBLS_GetItemTypesTxtRecord(ITEMS_GetItemType(pItem));
++    return pTxt && pType && pTxt->nHasInv && pTxt->nGemSockets && (pType->nMaxSock1 || pType->nMaxSock25 || pType->nMaxSock40);
++}
++
++extern "C" int IBLIS_HasJewelSocket(D2UnitStrc* pItem)
++{
++    return pItem && pItem->dwUnitType == UNIT_ITEM && pItem->pItemData && pItem->pItemData->dwQualityNo == ITEMQUAL_TEMPERED
++        && (pItem->pItemData->dwItemFlags & 0x800) && !IBLIS_ItemBaseHoldsSockets(pItem);
++}
++
+ // 0x00629900
+ int __stdcall ITEMS_CheckIfSocketable(D2UnitStrc* pItem)
+ {
+     if (pItem && pItem->dwUnitType == UNIT_ITEM)
+     {
+-        return ITEMS_CheckIfSocketableByItemId(pItem->dwClassId);
++        return ITEMS_CheckIfSocketableByItemId(pItem->dwClassId) || IBLIS_HasJewelSocket(pItem);   // Iblis Engine (0529)
+     }
+ 
+     return 0;
+@@ -2039,6 +2054,8 @@
+         D2ItemTypesTxt* pType = DATATBLS_GetItemTypesTxtRecord(ITEMS_GetItemType(pItem));
+         if (!pType)
+             return 0;
++        if (IBLIS_HasJewelSocket(pItem))   // Iblis Engine (0529)
++            return 1;
+         int nSockets = ITEMS_GetAllowedGemSocketsFromItemId(pItem->dwClassId);
+         int nLevel = ITEMS_GetItemLevel(pItem);
+         int nTypeSockets;
+@@ -2811,7 +2828,7 @@
+ {
+     if (pItem && pItem->dwUnitType == UNIT_ITEM)
+     {
+-        return ITEMS_CheckIfSocketableByItemIdForceInl(pItem->dwClassId);
++        return ITEMS_CheckIfSocketableByItemIdForceInl(pItem->dwClassId) || IBLIS_HasJewelSocket(pItem);   // Iblis Engine (0529)
+     }
+ 
+     return 0;
+@@ -4373,7 +4390,7 @@
+     *pValue = 0;
+     if (pItem && pItem->dwUnitType == UNIT_ITEM)
+     {
+-        if (ITEMS_CheckIfSocketableByItemIdInl(pItem->dwClassId))
++        if (ITEMS_CheckIfSocketableByItemIdInl(pItem->dwClassId) || IBLIS_HasJewelSocket(pItem))   // Iblis Engine (0529)
+         {
+                 D2InventoryStrc* pInventory = pItem->pInventory;
+             for (D2UnitStrc* i = INVENTORY_GetFirstItem(pInventory); i; i = INVENTORY_GetNextItem(i))
+@@ -8265,6 +8282,7 @@
+     D2StatStrc pStat[64];
+     const int nQuality = ITEMS_GetItemQuality_Inl(pItem);
+     int nRequiredLevel = 0;
++    int nFillers = 0;   // Iblis Engine (0529)
+     switch (nQuality)
+     {
+     case ITEMQUAL_MAGIC:
+@@ -8373,6 +8391,11 @@
+                 break;
+             }
+             const int nLevel = ITEMS_GetRequiredLevel(pSocketable, pPlayer);
++            if (nQuality == ITEMQUAL_TEMPERED)   // Iblis Engine (0529): its affixes' level is in item_levelreq, added below; a filler's isn't added to that
++            {
++                nFillers = nFillers < nLevel ? nLevel : nFillers;
++                continue;
++            }
+             if (nRequiredLevel <= nLevel)
+             {
+                 nRequiredLevel = nLevel;
+@@ -8429,6 +8452,7 @@
+     }
+ 
+     nRequiredLevel += STATLIST_UnitGetStatValue(pItem, 92, 0);
++    nRequiredLevel = nRequiredLevel < nFillers ? nFillers : nRequiredLevel;   // Iblis Engine (0529)
+     return nRequiredLevel > 0 ? nRequiredLevel : 0;
+ }
+ 
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 23:00:28.361180098 -0800
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-24 23:00:28.363520241 -0800
+@@ -192,6 +192,7 @@
+ 
+ 
+ int __stdcall ITEMS_CheckIfSocketable(D2UnitStrc* pItem); // 0x00629900
++extern "C" int IBLIS_HasJewelSocket(D2UnitStrc* pItem);   // Iblis Engine (0529): D2Common ITEMS/Items.cpp
+ 
+ unsigned int __stdcall INVENTORY_GetItemCount(D2InventoryStrc* pInventory); // 0x0063CD60
+ 
+@@ -4395,6 +4396,7 @@
+     if (pFiller->dwUnitType != UNIT_ITEM || pItem->dwUnitType != UNIT_ITEM || !ITEMS_IsSocketFiller(pFiller)
+         || !ITEMS_CheckItemFlag(pFiller, 0x10, 0x13EA, ".\\ITEMS\\ItemMode.cpp")
+         || !ITEMS_CheckItemFlag(pItem, 0x800, 0x13EB, ".\\ITEMS\\ItemMode.cpp") || !ITEMS_CheckIfSocketable(pItem)) return 0;
++    if (IBLIS_HasJewelSocket(pItem) && !ITEMSIsA(pFiller, ITEMTYPE_JEWEL)) return 0;   // Iblis Engine (0529)
+     D2InventoryStrc* pInventory = pItem->pInventory;
+     if (!pInventory)
+     {
+diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-24 23:00:28.368872116 -0800
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-24 23:00:28.373353700 -0800
+@@ -1387,6 +1387,7 @@
+ void __stdcall D2COMMON_11292_ItemAssignProperty(int nType, D2UnitStrc* pUnit, D2UnitStrc* pItem, const void* pMods, int nIndex, int nPropSet, const D2PropertyStrc* pProperty, int nState, int fStatlist, D2UnitStrc* pTargetUnit);
+ int __stdcall ITEMS_GetLevelRequirement(D2UnitStrc* pItem, D2UnitStrc* pUnit);
+ void __stdcall ITEMS_SetItemLevel(D2UnitStrc* pItem, int nItemLevel);
++extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem);   // D2Common ITEMS/Items.cpp (0529)
+ static D2GameStrc* gpIblisCubeGame;   // while the behaviours run
+ static D2UnitStrc* gpIblisCubePlayer;
+ 
+@@ -1578,6 +1579,13 @@
+     if (nMaxDurability > 0)
+         STATLIST_SetUnitStat(pItem, STAT_DURABILITY, nMaxDurability, 0);
+ 
++    // 0529: a socket for a jewel, on what has none and can't have Diablo II's own
++    if (pTemper->nSize >= (int)sizeof(IblisTemper) && pTemper->bJewelSocket && !IBLIS_ItemBaseHoldsSockets(pItem) && !ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__))
++    {
++        ITEMS_SetItemFlag(pItem, 0x800, 1);
++        STATLIST_SetUnitStat(pItem, STAT_ITEM_NUMSOCKETS, 1, 0);
++    }
++
+     PLRTRADE_RemoveCubeInputs(pGame, pPlayer, UnitGetClient(pPlayer, __FILE__, __LINE__));
+     SUNIT_AttachSound(pPlayer, 4, pPlayer);
+     ITEMS_SetInvPage(pItem, INVPAGE_CUBE);

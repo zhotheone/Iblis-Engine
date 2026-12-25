@@ -1,0 +1,179 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 20:16:01.562413259 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-24 20:16:01.688180033 -0800
+@@ -7672,3 +7672,48 @@
+     return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
+ }
+ static const int gbIblisSrvHit67 = ((gpfMissileSrvHitFn[67] = &MISSMODE_IblisSrvHit67_Slow), 1);
++
++// Iblis Engine: a crush, missile server hit 68 (engine/patches/0473; Iblis: Scions' Deadfall): a missile that ends where it is (AlwaysExplode)
++// does its damage to each enemy within the skill's aurarangecalc, the skill's calc2 percent more to one that is held or slowed.
++extern "C" int IBLIS_IsHindered(D2UnitStrc* pUnit);   // SKILLS/SkillNec.cpp
++static int __fastcall MISSMODE_IblisSrvHit68_Crush(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    if (pUnit)
++        return 0;
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    D2MissilesTxt* pTxt = &sgptDataTables->pMissilesTxt[pMissile->dwClassId];
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pOwner || !pSkill)
++        return 1;
++    const int nX = CLIENTS_GetUnitX(pMissile), nY = CLIENTS_GetUnitY(pMissile);
++    const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwAuraRangeCalc, nSkill, nLevel);
++    const int nMore = SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[1], nSkill, nLevel);
++    int anHit[64], anType[64];
++    int nHit = 0, nPrev = -1;
++    while (nHit < 64)   // gathered first, by id: a hit can kill, and what it sets off can kill others
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange > 0 ? nRange : 4, 3, nPrev, 0);
++        if (!pTarget || (nHit && (int)pTarget->dwUnitId == anHit[0] && (int)pTarget->dwUnitType == anType[0]))
++            break;
++        nPrev = pTarget->dwUnitId;
++        anType[nHit] = pTarget->dwUnitType;
++        anHit[nHit++] = nPrev;
++    }
++    for (int i = 0; i < nHit; ++i)
++    {
++        D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, anType[i], anHit[i]);
++        if (!pTarget || SUNIT_IsDead(pTarget))
++            continue;
++        D2DamageStrc tDamage;
++        MISSMODE_FillDamageParams(pGame, pOwner, pMissile, pTarget, &tDamage);
++        tDamage.wResultFlags |= pTxt->wResultFlags;
++        tDamage.dwHitFlags |= pTxt->dwHitFlags;
++        if (nMore > 0 && IBLIS_IsHindered(pTarget))
++            tDamage.dwPhysDamage += tDamage.dwPhysDamage / 100 * nMore;
++        SUNITDMG_ExecuteEvents(pGame, pOwner, pTarget, 1, &tDamage);
++        SUNITDMG_ExecuteMissileDamage(pGame, pOwner, pTarget, &tDamage);
++    }
++    return 1;
++}
++static const int gbIblisSrvHit68 = ((gpfMissileSrvHitFn[68] = &MISSMODE_IblisSrvHit68_Crush), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 20:16:01.572735061 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 20:16:01.685815904 -0800
+@@ -5492,6 +5492,7 @@
+     int nFar;
+     int nPreyGUID;         // or, 0 and up, whose death marks another (0468)
+     int nBolaGUID;         // or, 0 and up, whom a bola is wrapped round (0465); its place is kept in nX, nY
++    int nVolleys;          // or, above 0, how often more all his traps go off (0473)
+ };
+ static const int gnIblisHunts = 128;
+ static IblisHunt gIblisHunts[gnIblisHunts];
+@@ -5867,6 +5868,13 @@
+ 
+ // Iblis Engine (engine/patches/0466): the percent more damage a player with the itemstatcost.txt stat `skill_cull` (Iblis:
+ // Scions' Cull the Weak) does himself to a monster that is slowed, held (stunned or frozen) or marked by him
++// held or slowed: frozen, stunned, chilled, or slower than it is by itself
++extern "C" int IBLIS_IsHindered(D2UnitStrc* pUnit)
++{
++    return pUnit && (STATES_CheckState(pUnit, STATE_FREEZE) || STATES_CheckState(pUnit, STATE_STUNNED) || STATES_CheckState(pUnit, STATE_COLD)
++        || STATLIST_UnitGetStatValue(pUnit, STAT_VELOCITYPERCENT, 0) < STATLIST_GetUnitBaseStat(pUnit, STAT_VELOCITYPERCENT, 0));
++}
++
+ extern "C" int IBLIS_CullPercent(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender)
+ {
+     static int nStat = -2;
+@@ -5877,9 +5885,7 @@
+     const int nPercent = STATLIST_UnitGetStatValue(pAttacker, nStat, 0);
+     if (nPercent <= 0)
+         return 0;
+-    if (STATES_CheckState(pDefender, STATE_FREEZE) || STATES_CheckState(pDefender, STATE_STUNNED) || STATES_CheckState(pDefender, STATE_COLD)
+-        || STATLIST_UnitGetStatValue(pDefender, STAT_VELOCITYPERCENT, 0) < STATLIST_GetUnitBaseStat(pDefender, STAT_VELOCITYPERCENT, 0)
+-        || IBLIS_MarkPercent(pGame, pAttacker, pDefender) > 0)
++    if (IBLIS_IsHindered(pDefender) || IBLIS_MarkPercent(pGame, pAttacker, pDefender) > 0)
+         return nPercent;
+     return 0;
+ }
+@@ -5935,6 +5941,8 @@
+     IBLIS_MarkAsOwn(pGame, pOwner, pNext);
+ }
+ 
++static void IBLIS_FieldFire(D2GameStrc* pGame, D2UnitStrc* pOwner, int nSkillId, int nSkillLevel, int nVolleys);   // 0473
++
+ extern "C" void IBLIS_HuntUpdate(D2GameStrc* pGame)
+ {
+     for (int i = 0; i < gnIblisHunts; ++i)
+@@ -5956,7 +5964,9 @@
+         D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, tNow.nOwnerGUID);
+         if (nWait >= 100 || nWait < -100 || !pOwner || !UNITS_GetRoom(pOwner))   // one of a game that is gone
+             continue;
+-        if (tNow.nPreyGUID >= 0)
++        if (tNow.nVolleys > 0)
++            IBLIS_FieldFire(pGame, pOwner, tNow.nSkill, tNow.nSkillLevel, tNow.nVolleys);
++        else if (tNow.nPreyGUID >= 0)
+             IBLIS_PreyDone(pGame, pOwner, tNow);
+         else if (tNow.nBolaGUID >= 0)
+             IBLIS_BolaBurst(pGame, pOwner, tNow);
+@@ -6037,3 +6047,70 @@
+     return 1;
+ }
+ static const int gbIblisSrvDo189 = (SKILLS_RegisterSrvDoFunction(189, &SKILLS_IblisSrvDo189_Leave), 1);
++
++// Iblis Engine: every trap at once, skill server do 191 (engine/patches/0473; Iblis: Scions' Killing Field). Each pet of the player's that thinks as
++// the Assassin's sentries do uses its monstats Skill1 now, at the enemy nearest it within 4 sub-tiles or where it stands, and keeps the
++// shots it has. The skill's calc1 is how many times, 20 frames apart. With no trap down, calc2 of the skill's own srvmissilea go
++// off round the player each time, in a ring aurarangecalc sub-tiles out.
++int __fastcall AITACTICS_UseSkill(D2GameStrc* pGame, D2UnitStrc* pUnit, unsigned char nMode, int nSkillId, D2UnitStrc* pTarget, int nX, int nY); // 0x005DD440
++typedef void(__fastcall* IblisFieldCallback)(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pPet, void* pArg);
++void __fastcall PLAYERPETS_IteratePets(D2GameStrc* pGame, D2UnitStrc* pPlayer, IblisFieldCallback pCallback, void* pArg);
++
++static void __fastcall IBLIS_FieldTrap(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pPet, void* pArg)
++{
++    const int nSentry = 410;   // wakeofdestruction, whose AI is the sentries'
++    D2MonStatsTxt* pTxt = pPet && pPet->dwUnitType == UNIT_MONSTER ? DATATBLS_GetMonStatsTxtRecord(pPet->dwClassId) : 0;
++    D2MonStatsTxt* pSentry = DATATBLS_GetMonStatsTxtRecord(nSentry);
++    if (!pTxt || !pSentry || pTxt->wAI != pSentry->wAI || pTxt->nSkill[0] < 0 || SUNIT_IsDead(pPet) || !UNITS_GetRoom(pPet))
++        return;
++    D2SkillStrc* pSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pPet, pTxt->nSkill[0]);
++    if (!pSkill)
++        return;
++    const int nX = CLIENTS_GetUnitX(pPet), nY = CLIENTS_GetUnitY(pPet);
++    D2UnitStrc* pTarget = IBLIS_HuntNearest(pGame, pPet, 0, nX, nY, 4);
++    D2GAME_EVENTS_Delete(pGame, pPet, 2, 0);   // its own next thought; the skill's end brings another
++    AITACTICS_UseSkill(pGame, pPet, SKILLS_GetSkillMode(pSkill), pTxt->nSkill[0], pTarget, pTarget ? 0 : nX, pTarget ? 0 : nY);
++    ++*(int*)pArg;
++}
++
++static void IBLIS_FieldFire(D2GameStrc* pGame, D2UnitStrc* pOwner, int nSkillId, int nSkillLevel, int nVolleys)
++{
++    static const signed char anRing[8][2] = { { 64, 0 }, { 45, 45 }, { 0, 64 }, { -45, 45 }, { -64, 0 }, { -45, -45 }, { 0, -64 }, { 45, -45 } };
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || SUNIT_IsDead(pOwner) || !UNITS_GetRoom(pOwner) || DUNGEON_IsRoomInTown(UNITS_GetRoom(pOwner)))
++        return;
++    int nFired = 0;
++    PLAYERPETS_IteratePets(pGame, pOwner, &IBLIS_FieldTrap, &nFired);
++    int nBlasts = nFired || pTxt->wSrvMissileA < 0 ? 0 : SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    nBlasts = nBlasts > 8 ? 8 : nBlasts;
++    const int nOut = nBlasts > 0 ? SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel) : 0;
++    for (int i = 0; i < nBlasts; ++i)
++    {
++        const int n = (i * 8 / nBlasts + nVolleys) & 7;
++        D2MissileStrc tParams = {};
++        tParams.dwFlags = 0x21;
++        tParams.pOwner = tParams.pOrigin = pOwner;
++        tParams.nX = tParams.nTargetX = CLIENTS_GetUnitX(pOwner) + anRing[n][0] * nOut / 64;
++        tParams.nY = tParams.nTargetY = CLIENTS_GetUnitY(pOwner) + anRing[n][1] * nOut / 64;
++        tParams.nMissile = pTxt->wSrvMissileA;
++        tParams.nSkill = nSkillId;
++        tParams.nSkillLevel = nSkillLevel;
++        if (D2UnitStrc* pMissile = MISSILES_CreateMissileFromParams(pGame, &tParams))
++            IBLIS_MissileSendToClients(pGame, pMissile);
++    }
++    if (nVolleys > 1)
++        if (IblisHunt* p = IBLIS_HuntNew(pGame, pOwner, 20, nSkillId, nSkillLevel))
++            p->nVolleys = nVolleys - 1;
++}
++
++int __fastcall SKILLS_IblisSrvDo191_Field(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    const int nVolleys = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    IBLIS_FieldFire(pGame, pUnit, nSkillId, nSkillLevel, nVolleys < 1 ? 1 : nVolleys > 10 ? 10 : nVolleys);
++    return 1;
++}
++static const int gbIblisSrvDo191 = (SKILLS_RegisterSrvDoFunction(191, &SKILLS_IblisSrvDo191_Field), 1);

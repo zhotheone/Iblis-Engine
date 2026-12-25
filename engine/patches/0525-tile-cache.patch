@@ -1,0 +1,18 @@
+diff -ruN a/Source/D2CMP/SRC/CelCmp.cpp b/Source/D2CMP/SRC/CelCmp.cpp
+--- a/Source/D2CMP/SRC/CelCmp.cpp	2026-12-24 19:06:09.375103807 -0800
++++ b/Source/D2CMP/SRC/CelCmp.cpp	2026-12-24 19:06:09.375282918 -0800
+@@ -1619,8 +1619,12 @@
+         gpfnTileFreeCallback(pTile);
+     }
+ 
+-    pTile->nCount = 0;
+-    pTile->pNext = 0;
++    // Iblis Engine (0525): the owner is the tile's library entry. 1.14d clears it through this other view of it, whose nCount and
++    // pNext are its pBlocks and pNode only with 4-byte pointers: on x64 they are padding and its file's name, so the entry kept the
++    // freed block, and the game crashed once the cache had been full
++    D2TileLibraryEntryStrc* pEntry = (D2TileLibraryEntryStrc*)pNode->pOwner;
++    pEntry->pBlocks = 0;
++    pEntry->pNode = 0;
+ }
+ 
+ // 0x00601650

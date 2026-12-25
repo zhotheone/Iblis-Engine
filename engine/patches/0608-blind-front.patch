@@ -1,0 +1,89 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 17:50:10.698810186 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-24 17:50:11.224787851 -0800
+@@ -1018,6 +1018,68 @@
+     return SKILLS_IterateTargetsAroundTarget(pGame, pSkillsTxtRecord->dwAuraFilter, pUnit, nRange, SKILLS_AuraCallback_ApplyCurse, &args);
+ }
+ 
++// Iblis Engine (engine/patches/0608): from a skill.cast behaviour (SkillBlindFront): the monsters hostile to the caster within nRange
++// sub-tiles of him that stand in nParts of the 64 parts of a circle, its middle towards nX, nY, with no wall between, are blinded for
++// nFrames as Dim Vision blinds, by its rules (its state and behaviour; what can't be blinded is left alone, the difficulty shortens it)
++int __stdcall SKILLS_TestLineToUnit(int nX, int nY, D2UnitStrc* pUnit, int nColMask); // 0x00645950
++struct IblisBlindFront
++{
++    D2UnkNecSkillStrc tCurse;
++    int nX, nY, nToX, nToY, nParts, nCount;
++};
++static int __fastcall SKILLS_AuraCallback_IblisBlindFront(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pTarget)
++{
++    IblisBlindFront* pFront = (IblisBlindFront*)pAuraCallback->pArgs;
++    if (!pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget))
++        return 0;
++    // the angle to it from the cast's direction, by the cosine of half the arc in 1024ths (0 to 32 parts either way)
++    static const int anCos[33] = { 1024, 1019, 1004, 980, 946, 903, 851, 792, 724, 650, 569, 483, 392, 297, 200, 100, 0, -100, -200, -297, -392,
++        -483, -569, -650, -724, -792, -851, -903, -946, -980, -1004, -1019, -1024 };
++    const long long nDx = CLIENTS_GetUnitX(pTarget) - pFront->nX, nDy = CLIENTS_GetUnitY(pTarget) - pFront->nY;
++    const long long nTx = pFront->nToX - pFront->nX, nTy = pFront->nToY - pFront->nY;
++    const long long nDot = nDx * nTx + nDy * nTy, nLengths = (nDx * nDx + nDy * nDy) * (nTx * nTx + nTy * nTy);
++    const long long nCos = anCos[pFront->nParts >= 64 ? 32 : pFront->nParts <= 0 ? 0 : pFront->nParts / 2];
++    // nDot / sqrt(nLengths) >= nCos / 1024
++    if (nLengths > 0)
++    {
++        const long long nLeft = nDot * nDot * 1024 * 1024, nRight = nCos * nCos * nLengths;
++        if (nCos >= 0 ? nDot < 0 || nLeft < nRight : nDot < 0 && nLeft > nRight)
++            return 0;
++    }
++    if (!SKILLS_TestLineToUnit(pFront->nX, pFront->nY, pTarget, 4))
++        return 0;
++    if (!SKILLS_AuraCallback_ApplyCurse(pTarget, &pFront->tCurse))
++        return 0;
++    ++pFront->nCount;
++    return 1;
++}
++
++int __fastcall SKILLS_IblisBlindFront(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nRange, int nParts, int nFrames, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(SKILL_DIMVISION);
++    if (!pGame || !pUnit || !pTxt || nRange <= 0 || nFrames <= 0)
++        return 0;
++    IblisBlindFront tFront = {};
++    tFront.tCurse.pGame = pGame;
++    tFront.tCurse.pUnit = pUnit;
++    tFront.tCurse.bResetAi = 1;
++    tFront.tCurse.nSkillId = SKILL_DIMVISION;
++    tFront.tCurse.nSkillLevel = nSkillLevel;
++    tFront.tCurse.nDuration = SKILLS_ApplyAiCurseDivisor(pGame->nDifficulty, nFrames);
++    tFront.tCurse.nAuraTargetState = pTxt->wAuraTargetState;
++    for (int i = 0; i < 6; ++i)
++        tFront.tCurse.nAuraStat[i] = -1;
++    for (int i = 0; i < 3; ++i)
++        tFront.tCurse.nAuraEvent[i] = -1;
++    tFront.nX = CLIENTS_GetUnitX(pUnit);
++    tFront.nY = CLIENTS_GetUnitY(pUnit);
++    tFront.nToX = nX;
++    tFront.nToY = nY;
++    tFront.nParts = nParts;
++    SKILLS_IterateAuraTargets(pGame, pUnit, 0, 0, nRange, pTxt->dwAuraFilter, SKILLS_AuraCallback_IblisBlindFront, &tFront, 0, __FILE__, __LINE__);
++    return tFront.nCount;
++}
++
+ inline D2ItemStatCostTxt* SKILLS_GetItemStatCostTxtRecord(int nStatId)
+ {
+     if (nStatId >= 0 && nStatId < sgptDataTables->nItemStatCostTxtRecordCount)
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 17:50:10.698724499 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-24 17:50:11.226118712 -0800
+@@ -3057,6 +3057,13 @@
+     return nResult;
+ }
+ 
++// Iblis Engine (engine/patches/0608): SkillNec.cpp
++int __fastcall SKILLS_IblisBlindFront(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nRange, int nParts, int nFrames, int nSkillLevel);
++extern "C" int IBLIS_SkillBlindFront(int nX, int nY, int nRange, int nParts, int nFrames)
++{
++    return gpIblisSkillGame && gpIblisSkillUnit ? SKILLS_IblisBlindFront(gpIblisSkillGame, gpIblisSkillUnit, nX, nY, nRange, nParts, nFrames, gnIblisSkillLevel) : 0;
++}
++
+ extern "C" int IBLIS_SkillMove(int nX, int nY)
+ {
+     if (!gpIblisSkillUnit)

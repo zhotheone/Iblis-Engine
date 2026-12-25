@@ -1,0 +1,171 @@
+diff -ruN a/Source/D2Client/Unknown_004DC7B0.cpp b/Source/D2Client/Unknown_004DC7B0.cpp
+--- a/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 22:24:22.415398230 -0800
++++ b/Source/D2Client/Unknown_004DC7B0.cpp	2026-12-23 22:24:22.463494857 -0800
+@@ -110,6 +110,44 @@
+     PATH_SetDirection(pOwner->pDynamicPath, nDirection);
+     *pOwner = tSaved;
+ }
++// Iblis Engine (engine/patches/0600): the missiles.txt row whose picture a player's shot (a missile that carries his weapon's damage)
++// is drawn with while he is in a state whose states.txt ArrowMissile names it; -1 for its own
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++static int IBLIS_ArrowPicture(D2UnitStrc* pMissile, D2MissilesTxt* pTxt)
++{
++    static int nStates = -1, anStates[16], anPictures[16];
++    if (nStates < 0)
++    {
++        nStates = 0;
++        const int nColumn = IBLIS_ModTextColumnId("states", "arrowmissile");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nStates < 16; ++i)
++        {
++            const char* szMissile = IBLIS_ModColumnText(nColumn, i);
++            if (!szMissile || !*szMissile)
++                continue;
++            for (int n = 0; n < sgptDataTables->nMissilesTxtRecordCount; ++n)
++            {
++                const char* szRow = FOG_GetLinkNodeText(sgptDataTables->pMissilesLinker, n, 0);
++                if (szRow && !_stricmp(szRow, szMissile))
++                {
++                    anStates[nStates] = i;
++                    anPictures[nStates++] = n;
++                    break;
++                }
++            }
++        }
++    }
++    if (!nStates || !pMissile || !pTxt->nSrcDamage || (unsigned char)pTxt->nSrcDamage == 255)
++        return -1;
++    D2UnitStrc* pOwner = CUNIT_GetOwnerUnit(pMissile);
++    if (!pOwner || pOwner->dwUnitType != UNIT_PLAYER)
++        return -1;
++    for (int i = 0; i < nStates; ++i)
++        if (STATES_CheckState(pOwner, anStates[i]))
++            return anPictures[i];
++    return -1;
++}
+ int __fastcall CLIENTS_GetUnitY(D2UnitStrc* pUnit); // 0x0045AE20
+ void __fastcall sub_004DC7B0_DrawUnitByType(D2UnitStrc* pUnit, int nColor, int bForce)
+ {
+@@ -196,7 +234,18 @@
+         }
+         if (IBLIS_MissileUnlit(pUnit))   // Iblis Engine: at its art's own brightness (0352)
+             nColor = -1;
+-        if (GFX_DrawUnit(pUnit, nColor, nX + pMisTxt->nXOffset, nY + pMisTxt->nZOffset + pMisTxt->nYOffset, 0, 1) && pUnit)
++        const int nIblisPicture = IBLIS_ArrowPicture(pUnit, pMisTxt);   // Iblis Engine (0600)
++        const unsigned int nIblisClass = pUnit->dwClassId, nIblisFrame = pUnit->nSeqCurrentFramePrecise;
++        if (nIblisPicture >= 0)
++        {
++            const int nFrames = sgptDataTables->pMissilesTxt[nIblisPicture].nAnimLen;
++            pUnit->dwClassId = nIblisPicture;
++            pUnit->nSeqCurrentFramePrecise = nFrames > 1 ? (MISSILE_GetTotalFrames(pUnit) - MISSILE_GetCurrentFrame(pUnit)) % nFrames << 8 : 0;
++        }
++        const int bIblisDrawn = GFX_DrawUnit(pUnit, nColor, nX + pMisTxt->nXOffset, nY + pMisTxt->nZOffset + pMisTxt->nYOffset, 0, 1);
++        pUnit->dwClassId = nIblisClass;
++        pUnit->nSeqCurrentFramePrecise = nIblisFrame;
++        if (bIblisDrawn)
+             pUnit->dwFlags |= 0x10000000;
+         break;
+     }
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 22:24:22.411196206 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-23 22:24:22.462319052 -0800
+@@ -4174,6 +4174,8 @@
+ 
+     if (bIblisHit)
+     {   // Iblis Engine (0296): a mod's missile.hit behaviour
++        extern void IBLIS_SrvArrowLand(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget);
++        IBLIS_SrvArrowLand(pGame, pMissile, pOwner, pDefender);   // Iblis Engine (0600)
+         extern void IBLIS_SrvMissileHitNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nDamage);
+         IBLIS_SrvMissileHitNative(pGame, pMissile, pOwner, pDefender, pDamage->dwDmgTotal);
+     }
+@@ -4516,6 +4518,49 @@
+     return bEnded;
+ }
+ 
++// Iblis Engine (engine/patches/0600): where a player's shot lands (a missile that carries his weapon's damage: on each unit it hits,
++// and where it ends when that hit nothing), each arrow.land behaviour registered under the name of a state he is in, its Skill
++// commands acting for him (SkillAs names the skill)
++extern "C" int IBLIS_ModArrowLandCount(void);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModArrowLandState(int nWhich);
++extern "C" void IBLIS_ModArrowLand(int nWhich, const char* szMissile, int nX, int nY, unsigned int nOwnerId, int nTargetType, unsigned int nTargetId);
++extern "C" int IBLIS_StateIdByName(const char* szState);   // SKILLS/Skills.cpp
++void IBLIS_SrvArrowLand(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, D2UnitStrc* pTarget)
++{
++    if (!pOwner || pOwner->dwUnitType != UNIT_PLAYER || !pMissile || SUNIT_IsDead(pOwner))
++        return;
++    const int nCount = IBLIS_ModArrowLandCount();
++    if (nCount <= 0)
++        return;
++    D2MissilesTxt* pTxt = SKILLS_GetMissilesTxtRecord(pMissile->dwClassId);
++    if (!pTxt || !pTxt->nSrcDamage || (unsigned char)pTxt->nSrcDamage == 255)
++        return;
++    static __declspec(thread) unsigned int nLastMissile, nLastFrame;   // it hit something this frame: its end is no other landing
++    static __declspec(thread) D2GameStrc* pLastGame;
++    if (!pTarget && pLastGame == pGame && nLastMissile == pMissile->dwUnitId && nLastFrame == (unsigned int)pGame->dwGameFrame)
++        return;
++    if (pTarget)
++    {
++        pLastGame = pGame;
++        nLastMissile = pMissile->dwUnitId;
++        nLastFrame = pGame->dwGameFrame;
++    }
++    for (int i = 0; i < nCount; ++i)
++    {
++        const int nState = IBLIS_StateIdByName(IBLIS_ModArrowLandState(i));
++        if (nState < 0 || !STATES_CheckState(pOwner, nState))
++            continue;
++        D2GameStrc* pSkillGame = pGame;
++        D2UnitStrc* pSkillUnit = pOwner;
++        int nSkillId = MISSILE_GetSkill(pMissile), nSkillLevel = MISSILE_GetLevel(pMissile);
++        IBLIS_SkillContextSwap(&pSkillGame, &pSkillUnit, &nSkillId, &nSkillLevel);
++        IBLIS_ModArrowLand(i, FOG_GetLinkNodeText(sgptDataTables->pMissilesLinker, pMissile->dwClassId, 0),
++            CLIENTS_GetUnitX(pTarget ? pTarget : pMissile), CLIENTS_GetUnitY(pTarget ? pTarget : pMissile), pOwner->dwUnitId,
++            pTarget ? (int)pTarget->dwUnitType : -1, pTarget ? pTarget->dwUnitId : 0);
++        IBLIS_SkillContextSwap(&pSkillGame, &pSkillUnit, &nSkillId, &nSkillLevel);
++    }
++}
++
+ // 0x005ADBB0
+ static void __stdcall MISSMODE_SrvDoHandler(D2GameStrc* pGame, D2UnitStrc* pMissile)
+ {
+@@ -4544,6 +4589,7 @@
+             && (IBLIS_SrvMissileNative(pGame, pMissile, pOwner, 1), 1)   // Iblis Engine (0298): a mod's missile.stop behaviour
+         || IBLIS_SrvMissileNative(pGame, pMissile, pOwner, 0))   // Iblis Engine: a mod's missile.move behaviour
+     {
++        IBLIS_SrvArrowLand(pGame, pMissile, pOwner, 0);   // Iblis Engine (0600)
+         SUNIT_RemoveUnit(pGame, pMissile);
+     }
+ }
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 22:24:22.413668017 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-23 22:24:22.463291613 -0800
+@@ -4043,6 +4043,29 @@
+ // added, up to nMost and down to none; the count then, or -1 without such a state or without the skill szSkill (when named)
+ void __fastcall SKILLS_StatRemoveCallback_ProgressiveStrike(D2UnitStrc* pUnit, int nState, D2StatListStrc* pStatList);   // SkillAss.cpp
+ void __stdcall STATES_ToggleGfxStateFlag(D2UnitStrc* pUnit, int nState, int bSet); // 0x00639E30
++// Iblis Engine (engine/patches/0600): a state's number by its states.txt name; and the skill the Skill commands use from here to the end
++// of the behaviour that asks, at a level (0: the acting unit's own)
++extern "C" int IBLIS_StateIdByName(const char* szState)
++{
++    return IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
++}
++extern "C" int IBLIS_SkillAs(const char* szSkill, int nLevel)
++{
++    const int nSkill = IBLIS_SkillIdByName(szSkill);
++    if (nSkill < 0 || !gpIblisSkillUnit)
++        return 0;
++    if (nLevel <= 0)
++    {
++        D2SkillStrc* pSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(gpIblisSkillUnit, nSkill);
++        nLevel = pSkill ? SKILLS_GetSkillLevel(gpIblisSkillUnit, pSkill, 1) : 0;
++    }
++    if (nLevel <= 0)
++        return 0;
++    gnIblisSkillId = nSkill;
++    gnIblisSkillLevel = nLevel;
++    return nLevel;
++}
++
+ extern "C" int IBLIS_SkillCharges(const char* szState, const char* szSkill, int nAdd, int nMost, int nFrames)
+ {
+     D2UnitStrc* pUnit = gpIblisSkillUnit;
