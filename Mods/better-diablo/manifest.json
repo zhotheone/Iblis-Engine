@@ -1,7 +1,7 @@
 {
   "id": "better-diablo",
   "name": "BetterDiablo",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "engine": ">=0.1 <0.2",
   "kind": "gameplay",
   "author": "Iblis Engine",

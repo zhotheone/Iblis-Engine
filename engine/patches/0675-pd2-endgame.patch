@@ -176,13 +176,13 @@
  }
  
  // 0x005FD200
-+int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber);   // AiThink4.cpp (0675)
++int __fastcall AITHINK_IblisUberCalls(D2UnitStrc* pUnit, D2AiControlStrc* pAiControl);   // AiThink4.cpp (0675)
 +
  void __fastcall AITHINK_Fn145_UberBaal(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
  {
 +    if (!IBLIS_OfflineContent(pGame))
 +        return;
-+    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 2))
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pUnit, pAiTickParam->pAiControl))
 +        AIBAAL_SpawnUberBaalMinion(pGame, pUnit);
 +    AITHINK_Fn135_BaalCrab(pGame, pUnit, pAiTickParam);
  }
@@ -204,12 +204,12 @@
  // 0x005E9DF0
 +// Iblis Engine (0675): 1.14d's own game leaves the three of Uber Tristram without a mind (their AI ran on Battle.net's
 +// servers); with the offline ladder content on they fight as the bosses they copy, and each calls up to 40 of the
-+// minions 1.14d has for it (nUberFields[5-7] count them).
++// minions 1.14d has for it (pad0x0A counts them; nUberFields[5-7] are 1.14d's flags of the dead, which drop the torch).
 +void __fastcall AITHINK_Fn051_Diablo(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pTick);
 +
-+int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber)
++int __fastcall AITHINK_IblisUberCalls(D2UnitStrc* pUnit, D2AiControlStrc* pAiControl)
 +{
-+    int& nCalled = pGame->nUberFields[5 + nUber];
++    unsigned short& nCalled = pAiControl->pad0x0A;
 +    if (nCalled >= 40 || AI_RollPercentage(pUnit) >= 6)
 +        return 0;
 +    ++nCalled;
@@ -220,7 +220,7 @@
  {
 +    if (!IBLIS_OfflineContent(pGame))
 +        return;
-+    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 1))
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pUnit, pAiTickParam->pAiControl))
 +        AITHINK_SpawnUberDiabloMinion(pGame, pUnit, pAiTickParam->pTarget);
 +    AITHINK_Fn051_Diablo(pGame, pUnit, pAiTickParam);
  }
@@ -310,13 +310,13 @@
  // 0x005F81C0
 +void __fastcall AITHINK_Fn050_Mephisto(D2GameStrc* game,D2UnitStrc* unit,D2AiTickParamStrc* tick);
 +void __fastcall AITHINK_SpawnUberMephistoMinion(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner);
-+int __fastcall AITHINK_IblisUberCalls(D2GameStrc* pGame, D2UnitStrc* pUnit, int nUber);   // AiThink4.cpp (0675)
++int __fastcall AITHINK_IblisUberCalls(D2UnitStrc* pUnit, D2AiControlStrc* pAiControl);   // AiThink4.cpp (0675)
 +
  void __fastcall AITHINK_Fn146_UberMephisto(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
  {
 +    if (!IBLIS_OfflineContent(pGame))
 +        return;
-+    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pGame, pUnit, 0))
++    if (pAiTickParam->pTarget && AITHINK_IblisUberCalls(pUnit, pAiTickParam->pAiControl))
 +        AITHINK_SpawnUberMephistoMinion(pGame, pUnit, 0);
 +    AITHINK_Fn050_Mephisto(pGame, pUnit, pAiTickParam);
  }
