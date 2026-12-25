@@ -139,6 +139,7 @@ Flags for `IblisEngine.ini`, all off unless listed (docs/DIFFERENCES.md):
 -autogold         # gold within reach is picked up on its own
 -levelinfo        # item levels in tooltips; area level, loaded mod count and /players setting under the automap version
 -monstercounter   # remaining hostile monster count for the current location in the automap top-right info block
+-hudinfo         # life and mana, experience % and gain per second, and the belt's filled rows on the control panel
 -players 8        # every single-player or hosted game starts with /players 8 (1 to 8)
 -showitemstoggle  # Alt toggles the item labels; Ctrl+Alt shows them only while held
 ```

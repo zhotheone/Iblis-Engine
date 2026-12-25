@@ -23,6 +23,7 @@
 
 extern "C" void* IBLIS_TouchReadFile(const char* szPath, unsigned int* pnSize);   // the game's (0652)
 extern "C" void IBLIS_TouchFreeFile(void* pData);
+extern "C" void IBLIS_TouchToCompendium();   // D2Client UI/inv.cpp (0661)
 extern "C" const char* IBLIS_TouchFontFolder();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
 extern "C" void IBLIS_PadMouseButton(int bRight, int bDown);
@@ -477,6 +478,8 @@ std::vector<Action> Actions(Screen e)
             a.push_back({ "Sell", kDanger, [] { Carry("shop.drop"); } });
         return a;
     }
+    if (e == Screen::Stash && bBag && Int("hover.compendium"))
+        a.push_back({ "To Compendium", kWarm, [] { IBLIS_TouchToCompendium(); gsSelected.clear(); } });
     if (e == Screen::Stash)
         a.push_back(bBag ? Action{ "To Stash", kWarm, [] { Carry("free.stash"); } } : Action{ "To Bag", kWarm, [] { Carry("free.bag"); } });
     if (e == Screen::Cube)
@@ -842,7 +845,7 @@ void DrawTwoGrids(Screen e, float x, float w)
     if (!Has(szGrid))
     {
         // a mod's tab without a plain grid (gems, runes): its whole panel, larger
-        // the framed stash's compendium (0664) is 526 high, its tabs with it, and has side tabs 80 wide
+        // the framed stash's compendium (0661) is 526 high, its tabs with it, and has side tabs 80 wide
         const bool bSide = bStash && Int("stash.side");
         const float pw = bSide ? 400.f : 320.f, ph = bSide ? 526.f : 432.f, k = std::min((lw - U(20)) / pw, (r.h - U(20)) / ph);
         AddLens({ left.x + (lw - pw * k) / 2, left.y + (r.h - ph * k) / 2, pw * k, ph * k }, px - (Int("stash.side") == 2 ? 0 : pw - 320), bStash ? float(Int("stash.top")) : py + 0x20, pw, ph, false, "panel");
@@ -851,11 +854,12 @@ void DrawTwoGrids(Screen e, float x, float w)
     {
         float fTop = U(12), fBottom = U(12);
         const float ks = (lw - U(24)) / 320;
-        if (bStash && Int("stash.side"))   // the side tabs (0664), in a row
+        if (bStash && Int("stash.side"))   // the side tabs (0661), in a row
         {
-            for (int i = 0; i < 3; ++i)
-                AddLens({ left.x + U(12) + i * 107 * ks, left.y + fTop, 80 * ks, 24 * ks }, px + (Int("stash.side") == 2 ? 320 : -80), float(Int("stash.top") + 24 + 32 + i * 24), 80, 24, false, "panel");
-            fTop += 24 * ks + U(12);
+            const int nSides = Int("stash.sides"), nRow = nSides > 3 ? 4 : 3;   // more than three in rows of four (0661)
+            for (int i = 0; i < nSides; ++i)
+                AddLens({ left.x + U(12) + i % nRow * (320 / nRow) * ks, left.y + fTop + i / nRow * 28 * ks, 80 * ks, 24 * ks }, px + (Int("stash.side") == 2 ? 320 : -80), float(Int("stash.top") + 24 + 32 + i * 24), 80, 24, false, "panel");
+            fTop += (24 + (nSides - 1) / nRow * 28) * ks + U(12);
         }
         if (bStash && Int("stash.pages"))
         {

@@ -130,16 +130,24 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 - `sharedStashPages` (0 to 16) gives the stash D2R's Personal and Shared tabs, with that many shared pages (see
   "Shared stash" under "Saves per profile"). The most any mod in the profile asks for wins.
 - `stashPageTabs` (true or false) draws the stash in the mods' frame with a tab for each page (see "Framed stash" under
-  "Saves per profile"; engine/patches/0662-stash-page-tabs.patch, `Mods/better-diablo` has it).
-- `stashCompendium` gives the framed stash side tabs that show every unique and set item, found or not (see "Stash
-  compendium" under "Saves per profile"; engine/patches/0664-stash-compendium.patch, `Mods/better-diablo` has it).
+  "Saves per profile"; engine/patches/0661-better-diablo.patch, `Mods/better-diablo` has it).
+- `stashCompendium` gives the framed stash side tabs with a slot for every unique and set item (see "Stash
+  compendium" under "Saves per profile"; engine/patches/0661-better-diablo.patch, `Mods/better-diablo` has it).
 - `advancedStash` gives the stash D2R's Gems, Materials and Runes tabs after its Shared one (see "Advanced stash"
   under "Saves per profile"; it needs `sharedStashPages`). It holds `slots`: per slot `[code, tab, x, y, width,
   height]`, where tab 0 is gems, 1 materials and 2 runes, and the square is on the stash panel. It also holds `limit`
-  (the most a slot keeps, 99 if not given) and `cube` (`[x, y]`, where the cube cover goes). The first mod in the
-  profile that has it wins.
+  (the most a slot keeps, 99 if not given) and `cube` (`[x, y]`, where the cube cover goes). With `stashPageTabs`,
+  `tabs` (1 to 8 names) replaces those three tabs with the mod's own. The first mod in the profile that has it wins.
 - `charmInventory` (true or false) gives charms an inventory tab of their own (see "Charm inventory" under "Saves per
   profile").
+- `advancedStats` (true or false) adds a stats panel beside the character sheet (see "Stats panel" under "Saves per
+  profile").
+- `statistics` (true or false) counts playtime, runs and kills by character, on a page of their own (see "Statistics" under
+  "Saves per profile").
+- `affixRanges` (true or false) shows what each affix can roll in an item's popup (see "Affix ranges" under "Saves per
+  profile").
+- `hudInfo` (true or false) turns the HUD Info option on by default: life and mana above the orbs, experience above its
+  bar and the belt's filled rows above its slots (docs/DIFFERENCES.md).
 - `mercenaryGear` (true or false) lets mercenaries wear gloves, boots and a belt (see "Mercenary gear" under "Saves per
   profile").
 - `damageNumbers` (true or false) shows the life monsters lose as numbers that rise over them, in single player
@@ -156,7 +164,7 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 
   Either is on when any mod in the profile turns it on.
 - `itemCounts` lists item codes (`["tbk", "ibk"]`) whose quantity is drawn at the bottom left of their picture, in the
-  inventory, stash and cube (engine/patches/0661-item-hotkeys.patch). The lists of every mod in the profile are joined.
+  inventory, stash and cube (engine/patches/0661-better-diablo.patch). The lists of every mod in the profile are joined.
 - `itemHotkeys` lists clicks with Ctrl or Shift on an item, each `[keys, action]`: `["ctrl+shift+right", "cubeStack"]`
   (engine/patches/0661; `Mods/better-diablo` has it). The keys are `ctrl`, `shift` or both, then `left` or `right`. The
   first mod in the profile that has the list gives all of it. The actions:
@@ -174,7 +182,7 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   trader or a trade open they are all off. An item's popup lists the clicks that work on it. Their words can be changed
   in the mod's strings: `ItemHotkeyCtrl`, `ItemHotkeyShift`, `ItemHotkeyLeft`, `ItemHotkeyRight`, `ItemHotkeyIdentify`,
   `ItemHotkeyDrop`, `ItemHotkeyTransfer`, `ItemHotkeyTransferOne`, `ItemHotkeyTransferStack`, `ItemHotkeyToInventory`,
-  `ItemHotkeyToStash` and `ItemHotkeyToCube`.
+  `ItemHotkeyToStash`, `ItemHotkeyToCube` and `ItemHotkeyToCompendium`.
 - A cube wider than 3 columns needs only inventory.txt's `Transmogrify Box Page 1` and `Transmogrify Box2` rows (`gridX`,
   `gridLeft`, `gridRight`): the engine draws the extra columns from the cube panel's own picture (0661). Its rows stay 4.
 - `identifiedTypes` lists itemtypes.txt codes (at most 4 letters each) whose items are made identified whatever
@@ -1899,7 +1907,7 @@ profiles and characters' `.mods` files that name the old ids load the new ones (
 
 ### Framed stash
 
-With a mod's `stashPageTabs`, the Expansion's stash is drawn in the frame of `ui.panel` (engine/patches/0662-stash-page-tabs.patch;
+With a mod's `stashPageTabs`, the Expansion's stash is drawn in the frame of `ui.panel` (engine/patches/0661-better-diablo.patch;
 `Mods/better-diablo` has it). Its picture comes from the player's own archives, so the mod brings no art.
 
 - **The grid** is the size inventory.txt gives `Big Bank Page 1` and `Big Bank Page2` (`gridX`, `gridY`), up to 10 wide and
@@ -1909,14 +1917,14 @@ With a mod's `stashPageTabs`, the Expansion's stash is drawn in the frame of `ui
   there is no tab row.
 - It needs a HUD at least 600 rows high, which `-sdl` always gives. With less, the control panel covers the lowest rows.
 - A mod's `maps` adds its page as the last tab, `M`.
-- With a mod that has `advancedStash` in the same profile, the stash keeps the look and the tabs that gives it. That
-  panel holds 10 rows, so a taller grid runs over its foot: don't combine them.
+- A mod's `advancedStash` tabs are side tabs of the frame (see "Advanced stash").
 - Taking the mod out, or making the grid smaller, leaves items without a place. Empty the cells that go first.
 
 ### Stash compendium
 
-With a mod's `stashCompendium` the framed stash (`stashPageTabs`) has three tabs at its left: Stash, Uniques and Set Items
-(engine/patches/0664-stash-compendium.patch; `Mods/better-diablo` has it).
+With a mod's `stashCompendium` the framed stash (`stashPageTabs`) has tabs at its left: Stash, Uniques and Set Items.
+The last two hold one of each unique and set item, in a slot of its own
+(engine/patches/0661-better-diablo.patch; `Mods/better-diablo` has it).
 
 ```json
 "stashCompendium": { "types": [ ["Helms", ["helm"]], ["Daggers and Claws", ["knif", "h2h"]] ] }
@@ -1925,14 +1933,22 @@ With a mod's `stashCompendium` the framed stash (`stashPageTabs`) has three tabs
 - **`types`**, 1 to 16 of them, are the tabs A, B, C and so on over the uniques. Each is a name and the itemtypes.txt codes it
   takes, with the types under them (`helm` takes circlets and pelts too). An item goes in the first that takes it. One that
   none takes is counted, and only the search finds it.
-- **The list** is every enabled row of uniqueitems.txt, or every row of setitems.txt, but for quest items. A found item's card
-  is lit. The button beside the progress goes through All, Found and Not found; the search goes through every type.
+- **The list** is every enabled row of uniqueitems.txt, or every row of setitems.txt, but for quest items. A card is
+  lit while its item is in it. The button beside the progress goes through All, Owned and Missing; the search goes through
+  every type.
 - **The set items** have no types: each set of sets.txt has a page of its own, with all its items (more pages past six).
-  Found leaves the sets with a found item, Not found those with one missing; the search takes a set's name or an item's.
-- **Found** is an identified item a character of the profile has carried, worn or had in a stash page he opened. It is kept in
-  `Chronicle.json` beside the saves, the record a mod's `chronicle` keeps, and stays when the item is gone.
+  Owned leaves the sets with an item in its slot, Missing those with an empty one; the search takes a set's name or an item's.
+- **Putting in**: the item hotkeys' `transfer` and `transferStack`, and a double tap on touch, put an identified unique or
+  set item from the inventory in its slot. If the slot is taken it goes to the stash. An item on the cursor goes in with a click on the
+  cards. What the compendium doesn't take (unidentified, a second one, another quality) stays on the cursor, with the line
+  `CompendiumRefuses` of the mod's strings.
+- **Taking out**: a click on a lit card puts the item in the inventory, if it has room. The pointer over a lit card shows the
+  item itself, with its own rolls and what is in its sockets.
+- **The file** is `CompendiumSoftCoreV2.d2i` or `CompendiumHardCoreV2.d2i` in the shared stash's folder, so the profile's
+  characters share it. It starts empty: nothing is put in for the player, and `Chronicle.json` isn't read or written for it.
+  Take the items out before removing the mod. TCP/IP games have no compendium items.
 - The side tabs are at the stash's left, or at its right where it is at the screen's edge (the Native HUD).
-- **Drop chances**: the pointer over a card shows the ten monsters likeliest to drop it in one kill, with their area and
+- **Drop chances**: the pointer over an empty card shows the ten monsters likeliest to drop it in one kill, with their area and
   difficulty, for the player's magic find and the players setting. They are worked out from the merged tables each time, so
   what a mod adds is in them without more:
   - every monster in a levels.txt row's `mon`, `nmon` and `umon` columns, at that level's own monster level. A level a mod's
@@ -1948,7 +1964,7 @@ With a mod's `stashCompendium` the framed stash (`stashPageTabs`) has three tabs
 ### Charm inventory
 
 With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
-Charms (engine/patches/0648-charm-inventory.patch; `Mods/projectd2` has it). The Charms tab is a second
+Charms (engine/patches/0648-charm-inventory.patch; `Mods/projectd2` and `Mods/better-diablo` have it). The Charms tab is a second
 grid of the same size (10x4 with 1.14d's inventory.txt) that takes charms alone, and charms work only from there: one in
 the Items tab, the stash or the cube does nothing.
 
@@ -1960,6 +1976,52 @@ the Items tab, the stash or the cube does nothing.
   the mod is on again or there is room as the character is loaded (`IBLIS_CharmSettle`).
 - 1.14d itself doesn't know the page: turn the mod off and save once before taking such a character to it.
 - The tabs' names are the strings `CharmTabItems` and `CharmTabCharms`, "Items" and "Charms" without them.
+- The tabs are drawn from the panels' own stone, black and gold (0661), so a mod needs no art for them.
+
+### Stats panel
+
+With a mod's `advancedStats` (true) the character sheet has an "Advanced Stats" button, and the 8 key opens the same
+panel when nothing is bound to 8 (engine/patches/0661-better-diablo.patch; `Mods/better-diablo` has it). It stands at the
+right, or over the sheet when a right-hand panel is open. The key, the button, its close button and Escape close it.
+With the mercenary's inventory open, the key shows the mercenary.
+
+- It needs no art and no table. The numbers are what 1.14d's own damage and speed code reads, so a mod's changes count.
+- Resistances are after the difficulty's penalty and before the cap, which is beside them. The lengths are what is left
+  of a chill (cold resistance shortens it, too), a poison (the difficulty's penalty counts) and a curse.
+- Base AR, defense and damage are before percent bonuses; the sheet has the final ones.
+- Breakpoints go up to 200%, the one reached in orange and the frames it gives in brackets. IAS is for the right skill, else
+  the left, when it is a plain swing, throw or kick: one swing of it, so not Zeal's or Dragon Talon's faster later blows.
+  For any other skill it is the normal attack. FCR is the normal cast, not the slower one of Lightning and Chain Lightning.
+- It needs a HUD at least 600 rows high, as the framed stash does.
+
+### Affix ranges
+
+With a mod's `affixRanges` (true) an item's popup shows, in grey after each value that was rolled, the least and the most it
+could have been: `All Resistances +28 [20-35]` (engine/patches/0661-better-diablo.patch; `Mods/better-diablo` has it). A line
+with two rolled numbers has both ranges: `Adds 1-20 lightning damage [1 to 11-23]`.
+
+- The ranges are read from the item's own unique, set, affix, superior, runeword or crafting record, so a mod's tables count.
+  When several affixes give the same stat, the range is their sum. A value that can't vary has no range.
+- What is in an item's sockets counts as it is: the range is the item's own, moved by what the jewel or rune adds.
+- Sockets rolled by an affix have a range too. The bonuses for wearing a whole set, a staff's own skills, charges and chances
+  to cast have none, nor does the base's defense.
+- A crafted item doesn't record its recipe. It is found from the item's kind and stats; when that isn't certain, or a value
+  lies outside the range (the item was changed since), nothing is shown.
+
+### Statistics
+
+With a mod's `statistics` (true) Ctrl+T opens a page with the playtime, games, deaths and kills, and the runs of each boss
+and super unique (engine/patches/0661-better-diablo.patch; `Mods/better-diablo` has it). The boxes at its top choose this
+character or all of them, and the difficulty. A mod's own `ui.screen` or `ui.panel` on T takes the key instead.
+
+- **A run** is a game the monster died in, however often it did. Its time is the time played from entering the game to the
+  first kill, so one game can be a run of several bosses, each timed from the start.
+- **Playtime** is counted as the Chronicle's (0649): loading and time away from the window don't count, a paused game does.
+- **Kills** are the bestiary's: the player's, his hireling's and summons', and his party's; monsters with treasure alone.
+  Uniques lists the super uniques (superuniques.txt). Bosses are the ones monstats.txt marks as such.
+- They are in `Statistics.json` beside the saves, by character name and by row of `monstats.txt` and `superuniques.txt`,
+  written every 30 seconds and on leaving a game. Nothing from before the first start with this patch is counted. A damaged
+  file is kept as `Statistics.json.damaged`. A deleted character's numbers stay in "All characters".
 
 ### Maps
 
@@ -2019,9 +2081,11 @@ happens. An item with the stat `item_corrupted` is refused by the cube afterward
 ### Mercenary gear
 
 With a mod's `mercenaryGear` in a single-player Expansion game, a mercenary wears gloves, boots and a belt as well
-(engine/patches/0653-portable-and-mercenary-gear.patch; `Mods/projectd2` has it). Their places are in the strip under
-his statistics; a mod whose inventory.txt gives the hireling's record its own places for them keeps those. The items
-need his level, strength and dexterity as his other gear does, and are saved with him in the `.d2s` as that is.
+(engine/patches/0653-portable-and-mercenary-gear.patch; `Mods/projectd2` and `Mods/better-diablo` have it). His panel is
+laid out as Project Diablo 2's (engine/patches/0661-better-diablo.patch): the gloves under the weapon, the belt under
+the body armour and the boots under the shield, which move up to make room. Its art is cut from the player's own
+panels, so the mod brings none. A mod whose inventory.txt gives the hireling's record a place for the belt keeps its
+own places for all three, and must draw them in its own panel. The items need his level, strength and dexterity as his other gear does, and are saved with him in the `.d2s` as that is.
 
 - With the mod off, or in a TCP/IP game, the three places aren't shown and take nothing. What he wears there stays on
   him, works and is saved; to take it off, turn the mod on again.
@@ -2061,7 +2125,8 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
 - **Messages:** message 0x4F uses 0x65 for cursor deposits, 0x66 and 0x67 for one or all (item ID),
   and 0x63 for withdrawals (slot in the low word, high word 1 for a stack). 0x62 belongs to ground drops. The
   server sends the counts with event 0x5A type 112 (the slot << 16 | the count; 0xFFFFFFFF first, to clear them).
-  1.14d uses none of these.
+  1.14d uses none of these. Event type 121 is the tab the server shows, sent after its items; the client turns the page
+  only then, so no frame has one tab's items on another (0661).
 - **Gold:** these tabs have no gold.
 - **Art:** the mod's `ui\panel\AdvStashTabs` (five tabs, 63x31: active frames 0-4, inactive 5-9),
   `AdvStashGems`, `AdvStashMats` and `AdvStashRunes` (the pages, in the stash panel's four pieces) and `AdvStashCube`
@@ -2078,6 +2143,14 @@ five tabs: Personal, Shared, Gems, Materials and Runes (engine/patches/0210-adva
     `StashCubeHint1` to `StashCubeHint3`, "Keep the Cube / in your backpack / or Personal tab" in English.
   - The server tells the client with event 0x5A type 113 (1 or 0), and Transmute is button 0x64 of message 0x4F,
     which runs the cube's own transmute.
+- **In the framed stash** (0661, with `stashPageTabs`; `Mods/better-diablo` has it): these tabs are side tabs under Stash,
+  before a compendium's. `tabs` names them, `["Gems", "Runes", "Bossing", "Misc"]`, and a slot's tab is its place in that
+  list. The row of page tabs stays above, and Stash goes back to the page last shown.
+  - The frame needs no art: each slot is drawn in the stash's own cells, so squares are best 29x29 for each cell of the
+    item. `y` counts from the page tabs' top, 24 above the frame; the room inside is x 18 to 302 and y 48 to 478.
+  - With `cube` 24 or more under a tab's last slot, the cube has a pane of its own. The cube is as large as inventory.txt
+    makes it, the Transmute button in the middle under it.
+  - The shared gold is shown, put in and taken out here as on a shared page.
 - **Left out:** D2R's Withdraw button on these pages takes items out of the previous season's stash (D2R's
   `AdvancedStashWithdrawTooltip`), which has no offline meaning, so it is not ported (Claude, 2026-12-10).
 

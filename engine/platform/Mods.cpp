@@ -386,6 +386,7 @@ struct Mod
     struct AdvStashSlot { char szCode[5]; int nTab, nX, nY, nWidth, nHeight; };
     std::vector<AdvStashSlot> aAdvStash;   // "advancedStash": D2R's gem, material and rune tabs (IBLIS_ModAdvStash...)
     int nAdvStashLimit = 99, nAdvCubeX = -1, nAdvCubeY = -1;
+    std::vector<std::string> aAdvStashTabs = { "Gems", "Materials", "Runes" };   // the framed stash's (0661)
     struct Map { char szCode[5]; std::vector<std::string> aLevels; std::string sBoss; int nNoImmune; };
     std::vector<Map> aMaps;             // "maps" "list": items that open a level of their own (IBLIS_ModMap..., 0654)
     std::string sMapTreasure;           // its "treasureClass", with "chance" in ten thousandths: a monster's, a champion's,
@@ -394,14 +395,18 @@ struct Mod
     std::string sMapEndless, sMapEndlessTreasure;   // its "endless": the "item" that goes on a depth at each boss, its boss's
     int aMapPerDepth[4] = {};           // "treasureClass" from depth 1, and what a depth adds: "life", "damage", "resist", "drop"
     bool bShowLevelInfo = false;
+    bool bAdvancedStats = false;        // "advancedStats": the stats panel beside the character sheet (IBLIS_ModAdvancedStats, 0661)
+    bool bAffixRanges = false;          // "affixRanges": what an affix can roll, in item popups (IBLIS_ModAffixRanges, 0661)
+    bool bStatistics = false;           // "statistics": playtime, runs and kills by character (IBLIS_ModStatistics, 0661)
+    bool bHudInfo = false;              // "hudInfo": life, mana and experience text and belt squares on the control panel (0669)
     bool bMonsterCounter = false;       // "monsterCounter": top-right location monster counter default when mod is active
     bool bQuickCast = false;            // "quickCast": D2R Quick Cast default when mod is active
     bool bAutoGold = false;             // "autoGold": D2R auto gold pickup default when mod is active
     bool bShowItemsToggle = false;      // "showItemsToggle": D2R toggle Show Items default when mod is active
     bool bAutosave = false;             // "autosave": 1-minute single-player autosave default when mod is active
     bool bCharmInventory = false;       // "charmInventory": charms in a tab of their own (IBLIS_ModCharmInventory, 0648)
-    bool bStashPageTabs = false;        // "stashPageTabs": the framed stash, a tab for each page (IBLIS_ModStashPageTabs, 0662)
-    std::vector<std::pair<std::string, std::vector<std::string>>> aCompendiumTypes;   // "stashCompendium" "types": a name, its itemtypes.txt codes (0664)
+    bool bStashPageTabs = false;        // "stashPageTabs": the framed stash, a tab for each page (IBLIS_ModStashPageTabs, 0661)
+    std::vector<std::pair<std::string, std::vector<std::string>>> aCompendiumTypes;   // "stashCompendium" "types": a name, its itemtypes.txt codes (0661)
     bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
     bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
@@ -1174,7 +1179,7 @@ void ReadManifest(Mod& tMod)
             tMod.aItemCounts.push_back(tItem.sValue);
         }
     }
-    if (const Json* pCompendium = tManifest.Get("stashCompendium"))   // 0664
+    if (const Json* pCompendium = tManifest.Get("stashCompendium"))   // 0661
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"stashCompendium\" in manifest.json is {\"types\": [[name, [itemtypes.txt code, ...]], ...]}, 1 to 16 of them.";
         const Json* pTypes = pCompendium->eType == Json::Object ? pCompendium->Get("types") : nullptr;
@@ -1326,10 +1331,24 @@ void ReadManifest(Mod& tMod)
     if (const Json* pAdv = tManifest.Get("advancedStash"))
     {
         const std::string sBad = "The mod \"" + tMod.sId + "\": \"advancedStash\" in manifest.json is {\"limit\": N, "
-            "\"slots\": [[code, tab 0-2, x, y, width, height], ...], \"cube\": [x, y]}.";
+            "\"slots\": [[code, tab, x, y, width, height], ...], \"cube\": [x, y]}, with tabs 0 to 2, or with \"stashPageTabs\" "
+            "those \"tabs\": [name, ...] names, 1 to 8.";
         const Json* pSlots = pAdv->eType == Json::Object ? pAdv->Get("slots") : 0;
         if (!pSlots || pSlots->eType != Json::Array || pSlots->aItems.size() > 256)
             Fail(sBad);
+        if (const Json* pTabs = pAdv->Get("tabs"))
+        {
+            const Json* pFramed = tManifest.Get("stashPageTabs");
+            if (!pFramed || !pFramed->bValue || pTabs->eType != Json::Array || pTabs->aItems.empty() || pTabs->aItems.size() > 8)
+                Fail(sBad);
+            tMod.aAdvStashTabs.clear();
+            for (const Json& tName : pTabs->aItems)
+            {
+                if (tName.eType != Json::String || tName.sValue.empty() || tName.sValue.size() > 31)
+                    Fail(sBad);
+                tMod.aAdvStashTabs.push_back(tName.sValue);
+            }
+        }
         for (const Json& tSlot : pSlots->aItems)
         {
             if (tSlot.eType != Json::Array || tSlot.aItems.size() != 6 || tSlot.aItems[0].eType != Json::String
@@ -1345,7 +1364,7 @@ void ReadManifest(Mod& tMod)
                     Fail(sBad);
                 *aOut[i] = (int)tSlot.aItems[i + 1].fValue;
             }
-            if (tOut.nTab < 0 || tOut.nTab > 2)
+            if (tOut.nTab < 0 || tOut.nTab >= (int)tMod.aAdvStashTabs.size())
                 Fail(sBad);
             tMod.aAdvStash.push_back(tOut);
         }
@@ -1467,7 +1486,11 @@ void ReadManifest(Mod& tMod)
         { "mercenaryGear", &tMod.bMercenaryGear },
         { "stashPageTabs", &tMod.bStashPageTabs },
         { "damageNumbers", &tMod.bDamageNumbers },
+        { "advancedStats", &tMod.bAdvancedStats },
+        { "statistics", &tMod.bStatistics },
+        { "affixRanges", &tMod.bAffixRanges },
         { "monsterCounter", &tMod.bMonsterCounter },
+        { "hudInfo", &tMod.bHudInfo },
     };
     for (const auto& tFlag : aGameplayFlags)
     {
@@ -4226,11 +4249,29 @@ extern "C" int IBLIS_ModMercenaryGear()
     return 0;
 }
 
-// Whether a mod in the profile has the stash in the mods' frame, a tab for each page ("stashPageTabs"; engine/patches/0662).
+// Whether a mod in the profile has the stash in the mods' frame, a tab for each page ("stashPageTabs"; engine/patches/0661).
 extern "C" int IBLIS_ModStashPageTabs()
 {
     for (const auto& pMod : State().aMods)
         if (pMod->bStashPageTabs)
+            return 1;
+    return 0;
+}
+
+// Whether a mod in the profile has the stats panel beside the character sheet ("advancedStats"; engine/patches/0661).
+extern "C" int IBLIS_ModAdvancedStats()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bAdvancedStats)
+            return 1;
+    return 0;
+}
+
+// Whether a mod in the profile shows what an item's affixes can roll in its popup ("affixRanges"; engine/patches/0661).
+extern "C" int IBLIS_ModAffixRanges()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bAffixRanges)
             return 1;
     return 0;
 }
@@ -4424,6 +4465,17 @@ extern "C" int IBLIS_ModAdvStashSlot(int nSlot, char* szCode, int* pTab, int* aR
     aRect[2] = tSlot.nWidth;
     aRect[3] = tSlot.nHeight;
     return 1;
+}
+
+// How many slot tabs there are, and one's name for the framed stash's side tab (0661); nTab -1: only how many.
+extern "C" int IBLIS_ModAdvStashTab(int nTab, char* szName, int nSize)
+{
+    const Mod* pMod = AdvStashMod();
+    if (!pMod || nTab >= (int)pMod->aAdvStashTabs.size())
+        return 0;
+    if (nTab >= 0)
+        snprintf(szName, nSize, "%s", pMod->aAdvStashTabs[nTab].c_str());
+    return (int)pMod->aAdvStashTabs.size();
 }
 
 extern "C" int IBLIS_ModAdvStashLimit()
@@ -6626,13 +6678,14 @@ enum GameplayOptionId
     kOptLanguage = 6,   // 0 = Auto, 1 = English
     kOptPlayers = 7,    // 0 = off, else the /players setting each game starts with
     kOptMonsterCounter = 8,
-    kOptCount = 9
+    kOptHudInfo = 9,
+    kOptCount = 10
 };
 
 struct GameplaySettings
 {
     bool bLoaded = false;
-    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 GameplaySettings& GetGameplaySettings()
@@ -6689,6 +6742,11 @@ GameplaySettings& GetGameplaySettings()
         if (pMonCounter->eType == Json::Bool)
             sSettings.aVal[kOptMonsterCounter] = pMonCounter->bValue ? 1 : 0;
     }
+    if (const Json* pHudInfo = tJson.Get("hudInfo"))
+    {
+        if (pHudInfo->eType == Json::Bool)
+            sSettings.aVal[kOptHudInfo] = pHudInfo->bValue ? 1 : 0;
+    }
     return sSettings;
 }
 
@@ -6716,6 +6774,8 @@ void SaveGameplaySettings()
     sOut += "\",\n  \"players\": " + std::to_string(IBLIS_GameplayOptionValue(kOptPlayers));
     sOut += ",\n  \"monsterCounter\": ";
     sOut += (IBLIS_GameplayOptionValue(kOptMonsterCounter) ? "true" : "false");
+    sOut += ",\n  \"hudInfo\": ";
+    sOut += (IBLIS_GameplayOptionValue(kOptHudInfo) ? "true" : "false");
     sOut += "\n}\n";
 
     const std::string sPath = ExeFolder() + "IblisSettings.json";
@@ -6741,6 +6801,7 @@ bool ModDefaultForOption(int nOption)
         case kOptOfflineContent: if (pMod->bOfflineContent) return true; break;
         case kOptLevelInfo: if (pMod->bShowLevelInfo) return true; break;
         case kOptMonsterCounter: if (pMod->bMonsterCounter) return true; break;
+        case kOptHudInfo: if (pMod->bHudInfo) return true; break;
         default: break;
         }
     }
@@ -6771,6 +6832,8 @@ extern "C" int IBLIS_GameplayOptionValue(int nOption)
             return 1;
         return ModDefaultForOption(kOptMonsterCounter) ? 1 : 0;
     }
+    if (nOption == kOptHudInfo)
+        return HasFlag("hudinfo") || ModDefaultForOption(kOptHudInfo);
     static const char* const kFlags[6] = {
         "quickcast", "autogold", "showitemstoggle", "autosave", "offlinecontent", "levelinfo"
     };
@@ -6830,6 +6893,11 @@ extern "C" int IBLIS_MonsterCounterEnabled()
     return IBLIS_GameplayOptionValue(kOptMonsterCounter);
 }
 
+extern "C" int IBLIS_HudInfoEnabled()
+{
+    return IBLIS_GameplayOptionValue(kOptHudInfo);
+}
+
 // D2R's text columns the engine keeps beside a table, by record, as kIntColumns (engine/patches/0225): monpet.txt's
 // Consume bonuses, which resurrected_tables.py writes as monstats.txt columns by the monster they belong to.
 static const char* const kStrColumns[][2] = {
@@ -6844,7 +6912,7 @@ static const char* const kStrColumns[][2] = {
     { "superuniques", "consumestat3" }, { "superuniques", "consumepar3" }, { "superuniques", "consumecalc3" },
     { "superuniques", "consumestat4" }, { "superuniques", "consumepar4" }, { "superuniques", "consumecalc4" },
     { "superuniques", "consumestat5" }, { "superuniques", "consumepar5" }, { "superuniques", "consumecalc5" },
-    { "superuniques", "iblisarea" }, { "monstats", "iblisarea" },   // 0664: the levels.txt Name of the level a boss lives in
+    { "superuniques", "iblisarea" }, { "monstats", "iblisarea" },   // 0661: the levels.txt Name of the level a boss lives in
     { "uniqueitems", "dropconditioncalc" },   // 0227: D2R's condition on a unique's random roll (the Sunder charms: Hell)
     { "charstats", "twohandedoffhandrestrictitemtype" },   // 0252: what a class may hold beside a two-handed melee weapon
     { "missiles", "ondiedsound" },   // 0254: D2R's sound when a missile ends
@@ -15154,12 +15222,6 @@ const Mod* CompendiumMod()
     return nullptr;
 }
 
-// Whether the record is kept: for a mod's Chronicle, or for the stash's compendium (0664)
-bool ChronicleKept()
-{
-    return ChronicleMod() || CompendiumMod();
-}
-
 void ChronicleLoad()
 {
     ChronicleState& tState = Chronicle();
@@ -15255,7 +15317,7 @@ extern "C" int IBLIS_ModChronicleExcluded(int nType, const char* szName)
 // Records an entry (UTF-8 texts); 1 when it is new, 0 when the Chronicle has it already.
 extern "C" int IBLIS_ChronicleRecord(int nType, const char* szKey, const char* szName, const char* szFoundBy, const char* szDroppedBy)
 {
-    if (!ChronicleKept() || !szKey)
+    if (!ChronicleMod() || !szKey)
         return 0;
     ChronicleState& tState = ChronicleLoaded();
     for (const ChronicleEntry& tEntry : tState.aEntries)
@@ -15288,7 +15350,7 @@ extern "C" void IBLIS_ChronicleSetRewardOff(int nReward, int bOff)
 // Whether the Chronicle has an entry.
 extern "C" int IBLIS_ChronicleHas(int nType, const char* szKey)
 {
-    if (!ChronicleKept() || !szKey)
+    if (!ChronicleMod() || !szKey)
         return 0;
     for (const ChronicleEntry& tEntry : ChronicleLoaded().aEntries)
         if (tEntry.nType == nType && tEntry.sKey == szKey)
@@ -15300,7 +15362,7 @@ extern "C" int IBLIS_ChronicleHas(int nType, const char* szKey)
 extern "C" int IBLIS_ChronicleFound(int nType)
 {
     int n = 0;
-    if (ChronicleKept())
+    if (ChronicleMod())
         for (const ChronicleEntry& tEntry : ChronicleLoaded().aEntries)
             n += tEntry.nType == nType;
     return n;
@@ -15468,6 +15530,239 @@ extern "C" int IBLIS_BestiaryFound()
     return (int)Bestiary().aKills.size();
 }
 
+// ---- A mod's "statistics" (engine/patches/0661) ----
+// Kept in Statistics.json beside the saves: {"<character>": {"played": [milliseconds, ...], "games": [...], "deaths": [...],
+// "monsters": {"<monstats.txt row>": [kills, as a champion, as a unique, runs, the fastest, all of them together, ...], ...},
+// "superuniques": {...}}, ...}, each list by difficulty. A run is a game the monster died in, its time the time played in
+// that game until its first kill. Written at most every 30 seconds, and on leaving a game.
+extern "C" int IBLIS_ModStatistics()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bStatistics)
+            return 1;
+    return 0;
+}
+
+namespace
+{
+struct KillStats
+{
+    int aKills[3] = {};
+    int nRuns = 0;
+    double fBest = 0, fTotal = 0;   // milliseconds
+};
+
+struct CharacterStats
+{
+    double afPlayed[3] = {}, afGames[3] = {}, afDeaths[3] = {};
+    std::map<int, std::array<KillStats, 3>> aKills;   // by row, as the bestiary's
+};
+
+struct StatisticsState
+{
+    bool bLoaded = false, bChanged = false;
+    DWORD nSaved = 0;
+    double fGame = 0;         // played in this game
+    std::set<int> aRun;       // what has died in it
+    std::map<std::string, CharacterStats> aCharacters;
+};
+
+std::string StatisticsFile()
+{
+    const std::string sFile = ChronicleFile();
+    return sFile.substr(0, sFile.size() - strlen("Chronicle.json")) + "Statistics.json";
+}
+
+double JsonCount(const Json& tList, size_t i)
+{
+    return i < tList.aItems.size() && tList.aItems[i].eType == Json::Number ? std::max(0.0, tList.aItems[i].fValue) : 0;
+}
+
+StatisticsState& Statistics()
+{
+    static StatisticsState tState;
+    if (tState.bLoaded)
+        return tState;
+    tState.bLoaded = true;
+    tState.nSaved = GetTickCount();
+    const std::string sFile = StatisticsFile();
+    if (!IsFile(sFile))
+        return tState;
+    const std::string sText = ReadDiskFile(sFile);
+    Json tFile;
+    JsonReader tReader(sText);
+    if (!tReader.Read(tFile) || tFile.eType != Json::Object)
+    {
+        IBLIS_ModKeepDamaged(sFile.c_str());   // the next save writes over it
+        return tState;
+    }
+    for (const auto& tCharacter : tFile.aMembers)
+    {
+        CharacterStats& tStats = tState.aCharacters[tCharacter.first];
+        const std::pair<const char*, double*> aLists[] = { { "played", tStats.afPlayed }, { "games", tStats.afGames }, { "deaths", tStats.afDeaths } };
+        for (const auto& tList : aLists)
+            if (const Json* pList = tCharacter.second.Get(tList.first))
+                for (size_t i = 0; i < 3; ++i)
+                    tList.second[i] = JsonCount(*pList, i);
+        for (int bSuper = 0; bSuper < 2; ++bSuper)
+        {
+            const Json* pRows = tCharacter.second.Get(bSuper ? "superuniques" : "monsters");
+            for (size_t n = 0; pRows && n < pRows->aMembers.size(); ++n)
+            {
+                const int nRow = atoi(pRows->aMembers[n].first.c_str());
+                const Json& tList = pRows->aMembers[n].second;
+                if (nRow < 0 || nRow >= kBestiarySuper)
+                    continue;
+                for (size_t i = 0; i < 3; ++i)
+                {
+                    KillStats& t = tStats.aKills[bSuper ? nRow + kBestiarySuper : nRow][i];
+                    for (size_t k = 0; k < 3; ++k)
+                        t.aKills[k] = (int)JsonCount(tList, i * 6 + k);
+                    t.nRuns = (int)JsonCount(tList, i * 6 + 3);
+                    t.fBest = JsonCount(tList, i * 6 + 4);
+                    t.fTotal = JsonCount(tList, i * 6 + 5);
+                }
+            }
+        }
+    }
+    return tState;
+}
+
+void StatisticsSave()
+{
+    StatisticsState& tState = Statistics();
+    if (!tState.bChanged)
+        return;
+    tState.nSaved = GetTickCount();
+    std::string sOut = "{";
+    const auto Number = [&sOut](double f, const char* szAfter) { sOut += std::to_string((long long)f) + szAfter; };
+    for (const auto& tCharacter : tState.aCharacters)
+    {
+        const CharacterStats& t = tCharacter.second;
+        sOut += (sOut.size() > 1 ? ",\n\"" : "\n\"") + tCharacter.first + "\": {";
+        const std::pair<const char*, const double*> aLists[] = { { "played", t.afPlayed }, { "games", t.afGames }, { "deaths", t.afDeaths } };
+        for (const auto& tList : aLists)
+        {
+            sOut += std::string("\"") + tList.first + "\": [";
+            for (int i = 0; i < 3; ++i)
+                Number(tList.second[i], i < 2 ? ", " : "], ");
+        }
+        for (int bSuper = 0; bSuper < 2; ++bSuper)
+        {
+            sOut += bSuper ? "}, \"superuniques\": {" : "\"monsters\": {";
+            const char* szComma = "";
+            for (const auto& tRow : t.aKills)
+            {
+                if ((tRow.first >= kBestiarySuper) != (bSuper != 0))
+                    continue;
+                sOut += szComma + ("\"" + std::to_string(tRow.first & (kBestiarySuper - 1))) + "\": [";
+                for (int i = 0; i < 3; ++i)
+                {
+                    const KillStats& k = tRow.second[i];
+                    for (const double f : { (double)k.aKills[0], (double)k.aKills[1], (double)k.aKills[2], (double)k.nRuns, k.fBest })
+                        Number(f, ", ");
+                    Number(k.fTotal, i < 2 ? ", " : "]");
+                }
+                szComma = ", ";
+            }
+        }
+        sOut += "}}";
+    }
+    if (WriteDiskFile(StatisticsFile(), sOut + "\n}\n"))
+        tState.bChanged = false;
+}
+}   // namespace
+
+// The game is left: the next frame played starts another.
+extern "C" void IBLIS_StatisticsLeave()
+{
+    if (!IBLIS_ModStatistics())
+        return;
+    StatisticsSave();
+    Statistics().fGame = 0;
+    Statistics().aRun.clear();
+}
+
+extern "C" void IBLIS_StatisticsPlayed(const char* szCharacter, int nDifficulty, unsigned int nMilliseconds, int bDied)
+{
+    if (!nMilliseconds || nDifficulty < 0 || nDifficulty > 2)
+        return;
+    StatisticsState& tState = Statistics();
+    CharacterStats& t = tState.aCharacters[szCharacter];
+    t.afGames[nDifficulty] += tState.fGame == 0;
+    t.afDeaths[nDifficulty] += bDied != 0;
+    t.afPlayed[nDifficulty] += nMilliseconds;
+    tState.fGame += nMilliseconds;
+    tState.bChanged = true;
+    if (GetTickCount() - tState.nSaved >= 30000)
+        StatisticsSave();
+}
+
+extern "C" void IBLIS_StatisticsKill(const char* szCharacter, int nDifficulty, int nRow, int nRank)
+{
+    if (nRow < 0 || nRank < 0 || nRank > 2 || nDifficulty < 0 || nDifficulty > 2)
+        return;
+    StatisticsState& tState = Statistics();
+    KillStats& t = tState.aCharacters[szCharacter].aKills[nRow][nDifficulty];
+    ++t.aKills[nRank];
+    tState.bChanged = true;
+    if (!tState.aRun.insert(nRow).second)
+        return;
+    t.fBest = t.nRuns++ ? std::min(t.fBest, tState.fGame) : tState.fGame;
+    t.fTotal += tState.fGame;
+}
+
+// A character's (0: all of them together) numbers in a difficulty (-1: all three): the seconds played, the games and the
+// deaths, and the seconds of the game being played.
+extern "C" void IBLIS_StatisticsTotals(const char* szCharacter, int nDifficulty, int* pTotals)
+{
+    double af[3] = {};
+    for (const auto& tCharacter : Statistics().aCharacters)
+        for (int i = 0; i < 3; ++i)
+            if ((!szCharacter || tCharacter.first == szCharacter) && (nDifficulty < 0 || nDifficulty == i))
+            {
+                af[0] += tCharacter.second.afPlayed[i] / 1000;
+                af[1] += tCharacter.second.afGames[i];
+                af[2] += tCharacter.second.afDeaths[i];
+            }
+    for (int i = 0; i < 3; ++i)
+        pTotals[i] = (int)af[i];
+    pTotals[3] = (int)(Statistics().fGame / 1000);
+}
+
+// The same for each kind killed, the most killed first: its row, kills, those as a champion and as a unique, runs, and the
+// fastest and average run in seconds. How many were written.
+extern "C" int IBLIS_StatisticsRows(const char* szCharacter, int nDifficulty, int (*paRows)[7], int nMax)
+{
+    std::map<int, KillStats> aSum;
+    for (const auto& tCharacter : Statistics().aCharacters)
+        for (const auto& tRow : tCharacter.second.aKills)
+            for (int i = 0; i < 3; ++i)
+            {
+                const KillStats& t = tRow.second[i];
+                if ((szCharacter && tCharacter.first != szCharacter) || (nDifficulty >= 0 && nDifficulty != i) || !t.nRuns)
+                    continue;
+                KillStats& tSum = aSum[tRow.first];
+                for (int k = 0; k < 3; ++k)
+                    tSum.aKills[k] += t.aKills[k];
+                tSum.fBest = tSum.nRuns ? std::min(tSum.fBest, t.fBest) : t.fBest;
+                tSum.nRuns += t.nRuns;
+                tSum.fTotal += t.fTotal;
+            }
+    std::vector<std::array<int, 7>> aRows;
+    for (const auto& tRow : aSum)
+    {
+        const KillStats& t = tRow.second;
+        aRows.push_back({ tRow.first, t.aKills[0] + t.aKills[1] + t.aKills[2], t.aKills[1], t.aKills[2], t.nRuns,
+                          (int)(t.fBest / 1000), (int)(t.fTotal / t.nRuns / 1000) });
+    }
+    std::stable_sort(aRows.begin(), aRows.end(), [](const std::array<int, 7>& a, const std::array<int, 7>& b) { return a[1] > b[1]; });
+    const int nRows = std::min((int)aRows.size(), nMax);
+    for (int i = 0; i < nRows; ++i)
+        std::copy(aRows[i].begin(), aRows[i].end(), paRows[i]);
+    return nRows;
+}
+
 // ---- D2R's Chronicle screen's lists (engine/patches/0216) ----
 namespace
 {
@@ -15481,7 +15776,7 @@ void ChronicleCopy(const std::string& sText, char* szOut, int nOut)
 }
 }   // namespace
 
-// The level a superunique's or a boss's row names in "IblisArea" (engine/patches/0664), 0 without one.
+// The level a superunique's or a boss's row names in "IblisArea" (engine/patches/0661), 0 without one.
 extern "C" int IBLIS_ModBossArea(int bSuperUnique, int nRow)
 {
     static const int anColumn[2] = { IBLIS_ModTextColumnId("monstats", "iblisarea"), IBLIS_ModTextColumnId("superuniques", "iblisarea") };
@@ -15505,7 +15800,7 @@ extern "C" int IBLIS_ModMapOfLevel(int nLevel)
     return -1;
 }
 
-// The item types of the stash's compendium, a mod's "stashCompendium" (engine/patches/0664): how many, 0 without one; and a
+// The item types of the stash's compendium, a mod's "stashCompendium" (engine/patches/0661): how many, 0 without one; and a
 // type's name (nCode -1) or its itemtypes.txt codes, 0 past the last.
 extern "C" int IBLIS_ModCompendiumTypes()
 {

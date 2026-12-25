@@ -1,0 +1,207 @@
+--- a/Source/D2Client/UI/panel.cpp
++++ b/Source/D2Client/UI/panel.cpp
+@@ -27,6 +27,10 @@
+ #include "D2GfxTypes.h"   // Iblis Engine: D2BoundsStrc for the panel filler
+ #include "D2CMPApi.h"     // Iblis Engine: CelGetWidth for the panel filler
+ #include "D2WinApi2.h"
++#include "IblisXpRate.h"
++
++extern "C" __declspec(dllimport) int __cdecl wsprintfA(char* szOut, const char* szFormat, ...); // 0x006CC468
++extern "C" int IBLIS_HudInfoEnabled();   // engine/platform/Mods.cpp (0669)
+ 
+ // Iblis Engine: Diablo's belt (engine/patches/0080). With Diablo's control panel (0079) the belt is its eight slots in
+ // the panel's top row (devilution inv.cpp InvRect: x 205 + 29 x slot, 28 square, 5 rows below the panel's top),
+@@ -1366,7 +1370,7 @@
+     Unicode wszLifeText[100];
+     Unicode wszManaText[100];
+ 
+-    if (gdwShowHpText_007BEFDC || (nMouseX >= 0x1E && nMouseX <= 0x1E + 0x50
++    if (gdwShowHpText_007BEFDC || IBLIS_HudInfoEnabled() || (nMouseX >= 0x1E && nMouseX <= 0x1E + 0x50
+         && nMouseY >= gnScreenHeight - 0x4B && nMouseY <= gnScreenHeight - 0xF))
+     {
+         int nLife = PANEL_GetSmoothedOrbValue(6) >> 8;
+@@ -1378,17 +1382,17 @@
+         UNICODE_Sprintf(100, wszLifeText, D2LANG_GetStringFromTblIndex(0x1045), nLife, nMaxLife);
+         Unicode::strcat(wszLife, wszLifeText);
+         const int nHalfWidth = D2Win_10121_GetTextWidth(wszLife) / 2;
+-        D2Win_10117_DrawText(wszLife, 0x41 - nHalfWidth, gnScreenHeight - 0x5F, 0, 0);
++        D2Win_10117_DrawText(wszLife, IBLIS_HudInfoEnabled() && nHalfWidth > 0x3F ? 2 : 0x41 - nHalfWidth, gnScreenHeight - 0x5F, 0, 0);
+     }
+ 
+-    if (gdwShowMpText_007BEFE0 || (nMouseX >= gnScreenWidth - 0x6F && nMouseX <= gnScreenWidth - 0x1F
++    if (gdwShowMpText_007BEFE0 || IBLIS_HudInfoEnabled() || (nMouseX >= gnScreenWidth - 0x6F && nMouseX <= gnScreenWidth - 0x1F
+         && nMouseY >= gnScreenHeight - 0x4B && nMouseY <= gnScreenHeight - 0xF))
+     {
+         const int nMana = PANEL_GetSmoothedOrbValue(8) >> 8;
+         UNICODE_Sprintf(100, wszManaText, D2LANG_GetStringFromTblIndex(0x1046), nMana, STATLIST_GetMaxManaFromUnit(pPlayer) >> 8);
+         Unicode::strcat(wszMana, wszManaText);
+         const int nHalfWidth = D2Win_10121_GetTextWidth(wszMana) / 2;
+-        D2Win_10117_DrawText(wszMana, gnScreenWidth - nHalfWidth - 0x50, gnScreenHeight - 0x5F, 0, 0);
++        D2Win_10117_DrawText(wszMana, gnScreenWidth - nHalfWidth - (IBLIS_HudInfoEnabled() && nHalfWidth > 0x4E ? nHalfWidth + 2 : 0x50), gnScreenHeight - 0x5F, 0, 0);
+     }
+ }
+ 
+@@ -1922,6 +1926,22 @@
+     gbUiRecordMode = 1;
+ }
+ 
++// Iblis Engine (0669): "45.20% (0.012mil)" above the experience bar: the level's progress and the experience a second
++static void IBLIS_DrawXpText(unsigned int nExperience, unsigned int nProgress, unsigned int nRange)
++{
++    static IblisXpRateStrc tRate;
++    const unsigned int nRate = IBLIS_XpRate(&tRate, GAME_GetTickCounter(), nExperience);
++    const unsigned int nPercent = nProgress >= nRange ? 10000 : (unsigned int)((unsigned long long)nProgress * 10000 / nRange);
++    char szText[64];
++    wsprintfA(szText, "%u.%02u%% (%u.%03umil)", nPercent / 100, nPercent % 100, nRate / 1000000, nRate / 1000 % 1000);
++    Unicode wszText[64];
++    Unicode::win2Unicode(wszText, szText, 63);
++    const int nOldFont = D2Win_10127_SetFont(0);
++    const int nY = gnScreenHeight - (GAME_GetUIVarState(21) ? 0x4B : 0x32);   // 21: the mini panel, over the bar
++    D2Win_10117_DrawText(wszText, gnScreenWidth / 2 - 0x54 - D2Win_10121_GetTextWidth(wszText) / 2, nY, 0, 0);
++    D2Win_10127_SetFont(nOldFont);
++}
++
+ // 0x00498EA0
+ void __cdecl PANEL_DrawExperienceBar()
+ {
+@@ -1957,6 +1977,8 @@
+         UNICODE_Sprintf(100, wszText, D2LANG_GetStringFromTblIndex(0x1043), nExperience, nNextExperience);
+         D2Win_10129_DrawFramedText(wszText, gnScreenWidth / 2 - 0x92, gnScreenHeight - 0x33, 0, 1);
+     }
++    else if (nRange && nLevel < DATATBLS_GetMaxLevel(nClass) && IBLIS_HudInfoEnabled())
++        IBLIS_DrawXpText(nExperience, nProgress, nRange);
+ 
+     if (nRange)
+     {
+@@ -1997,6 +2019,45 @@
+ 
+ extern "C" int IBLIS_ModClassBelt(int nClass);   // Iblis Engine: a class's belt while it wears none (0082)
+ 
++static unsigned char IBLIS_BeltItemColor(D2UnitStrc* pItem)
++{
++    switch (ITEMS_GetItemType(pItem))
++    {
++    case ITEMTYPE_HEALING_POTION:
++        return PALETTE_FindPaletteIndex(0xD0, 0x10, 0x10);
++    case ITEMTYPE_MANA_POTION:
++        return PALETTE_FindPaletteIndex(0x30, 0x50, 0xF0);
++    case ITEMTYPE_REJUV_POTION:
++        return PALETTE_FindPaletteIndex(0xA0, 0x30, 0xD0);
++    case ITEMTYPE_STAMINA_POTION:
++        return PALETTE_FindPaletteIndex(0xF0, 0xF0, 0xF0);
++    case ITEMTYPE_ANTIDOTE_POTION:
++        return PALETTE_FindPaletteIndex(0x20, 0xB0, 0x20);
++    case ITEMTYPE_THAWING_POTION:
++        return PALETTE_FindPaletteIndex(0xE0, 0xC0, 0x20);
++    default:   // scrolls
++        return PALETTE_FindPaletteIndex(0xB0, 0x90, 0x60);
++    }
++}
++
++// Iblis Engine (0669): above each belt slot a square for each row the belt has, as Project Diablo 2: in its potion's
++// colour, or dark when empty
++static void IBLIS_DrawBeltSquares(D2InventoryStrc* pInventory, int nBoxes)
++{
++    const unsigned char nBlack = PALETTE_FindPaletteIndex(0, 0, 0);
++    const unsigned char nEmpty = PALETTE_FindPaletteIndex(0x30, 0x30, 0x30);
++    for (int i = 0; i < nBoxes && i < 16; ++i)
++    {
++        D2InvRectStrc tRect;
++        IBLIS_BeltRectAt(i % 4, &tRect);
++        const int nX = tRect.nLeft + 1 + i / 4 * 7;
++        const int nY = tRect.nTop - 8;
++        D2UnitStrc* pItem = INVENTORY_GetItemFromBeltSlot(pInventory, i);
++        D2GFX_DrawBox(nX, nY, nX + 6, nY + 6, nBlack, 5);
++        D2GFX_DrawBox(nX + 1, nY + 1, nX + 5, nY + 5, pItem ? IBLIS_BeltItemColor(pItem) : nEmpty, 5);
++    }
++}
++
+ // 0x00499040
+ void __cdecl PANEL_DrawBelt()
+ {
+@@ -2083,6 +2144,8 @@
+     DATATBLS_GetBeltsTxtRecord(gnUiRecordIndex, gnBeltUiRecordRow, &tRecord);
+     IBLIS_ShiftBelt(&tRecord);   // Iblis Engine: the belt at the bottom centre
+     const int bIblisDiablo = IBLIS_DiabloPanelArt();   // Iblis Engine: Diablo's eight slots (0080)
++    if (!bIblisDiablo && !gbBeltRowsShown && IBLIS_HudInfoEnabled())
++        IBLIS_DrawBeltSquares(pInventory, tRecord.nBoxes);
+     for (int nSlot = 0; nSlot < tRecord.nBoxes; ++nSlot)
+     {
+         if (bIblisDiablo ? nSlot >= 8 : nSlot > 3 && !gbBeltRowsShown)
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1272,12 +1272,12 @@
+ extern "C" int IBLIS_GameplayOptionValue(int nOption);
+ extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue);
+ 
+-static D2OptionHeaderStrc gtGameplayOptionHeader = { 11, 36, 32, 46, 36 };
++static D2OptionHeaderStrc gtGameplayOptionHeader = { 12, 34, 32, 46, 34 };
+ void __fastcall sub_0047F460_ShowPage1Twin(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*);
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ 
+-static D2OptionEntryStrc gaGameplayOptionEntries[11] = {
++static D2OptionEntryStrc gaGameplayOptionEntries[12] = {
+     { -1, 0, 0, "" },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+@@ -1288,6 +1288,7 @@
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Auto", "English" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "", "" } },   // Players: Off, 1 to 8, stepped in IBLIS_GameplayChanged
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
+ };
+ 
+@@ -1309,7 +1310,7 @@
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg)
+ {
+     UI_SetUIVar(9, 0, 0);
+-    for (int i = 0; i < 9; ++i)
++    for (int i = 0; i < 10; ++i)
+     {
+         if (i == 7)
+             continue;
+@@ -1338,10 +1339,10 @@
+     static const char* const labels[] = {
+         "Quick Cast", "Auto-Gold", "Show Items Toggle", "Autosave",
+         "Offline Content", "Level Info", "Language (Restart)", "Players",
+-        "Monster Counter"
++        "Monster Counter", "HUD Info"
+     };
+     const int option = (int)(entry - &gaGameplayOptionEntries[1]);
+-    const char* label = (option >= 0 && option < 9) ? labels[option] : "";
++    const char* label = (option >= 0 && option < 10) ? labels[option] : "";
+     char players[4] = "Off";
+     if (option == 7 && IBLIS_GameplayOptionValue(option))
+         sprintf(players, "%d", IBLIS_GameplayOptionValue(option));
+--- /dev/null
++++ b/Source/Include/IblisXpRate.h
+@@ -0,0 +1,27 @@
++// Iblis Engine: experience gained per second over the last minute of play (engine/patches/0669), for the text above the
++// experience bar. The clock is the game's own ticks, 25 a second, so a paused game doesn't lower the rate.
++#pragma once
++
++struct IblisXpRateStrc
++{
++    enum { SAMPLES = 60, TICKS = 25 };
++    unsigned int anTick[SAMPLES], anExp[SAMPLES];   // one a second, the oldest at nCount % SAMPLES once full
++    unsigned int nCount, nLastTick, nLastExp;
++};
++
++inline unsigned int IBLIS_XpRate(IblisXpRateStrc* p, unsigned int nTick, unsigned int nExp)
++{
++    if (nTick < p->nLastTick || nExp < p->nLastExp)   // another game, or experience lost by dying
++        p->nCount = 0;
++    p->nLastTick = nTick;
++    p->nLastExp = nExp;
++    if (!p->nCount || nTick - p->anTick[(p->nCount - 1) % p->SAMPLES] >= p->TICKS)
++    {
++        p->anTick[p->nCount % p->SAMPLES] = nTick;
++        p->anExp[p->nCount % p->SAMPLES] = nExp;
++        ++p->nCount;
++    }
++    const unsigned int nOldest = p->nCount > p->SAMPLES ? p->nCount % p->SAMPLES : 0;
++    const unsigned int nTicks = nTick - p->anTick[nOldest];
++    return nTicks < p->TICKS ? 0 : (unsigned int)((unsigned long long)(nExp - p->anExp[nOldest]) * p->TICKS / nTicks);
++}
