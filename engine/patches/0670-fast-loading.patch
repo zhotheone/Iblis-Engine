@@ -1,0 +1,125 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -5009,7 +5009,7 @@
+         PLAYER_IblisControllerUpdate();   // Iblis Engine: -controller (UNIT/Player.cpp)
+         if (D2SOUND_IsStreamChannelPlaying())
+         {
+-            D2SOUNDSMP_FadeOutMasterVolume(0xB4);
++            D2SOUNDSMP_FadeOutMasterVolume(40);   // Iblis Engine (0670): 1.14d stops for 180 ms
+             D2SOUND_StopChannel();
+             D2SOUNDSMP_SetMasterVolume(0xFF);
+         }
+@@ -5118,7 +5118,7 @@
+     }
+     SCMD_RunMessageLoop(GAME_RunGameFrame);
+     GetTickCount();
+-    D2SOUNDSMP_FadeOutMasterVolume(180);
++    D2SOUNDSMP_FadeOutMasterVolume(40);   // Iblis Engine (0670): 1.14d stops for 180 ms
+     UNITMODE_StopAllSounds();
+     if(GAME_IsTimerRunning(&gtLoadingTimer) && !gnDifficultyDirty && !gnCinematicPlayed)SCMD_RunMessageLoop(GAME_LoadingTimerCallback);
+     if(RECORD_IsRecordingEnabled())RECORD_WriteRecordFile();
+--- a/Source/D2Lang/StrTable/strtable.cpp
++++ b/Source/D2Lang/StrTable/strtable.cpp
+@@ -302,6 +302,28 @@
+     return pNode->pText;
+ }
+ 
++// Iblis Engine (0670): the tables are full, so a key a table lacks (nearly every lookup misses the patch table) was compared
++// with every string of it. A bit for each 16-bit hash a table holds tells most of those at once.
++static D2TblHeaderStrc* gapFilterTables[3];
++static unsigned char gaFilters[3][0x2000];
++
++static int STRTABLE_MayHoldKey(D2TblHeaderStrc* pTable, unsigned int dwHash)
++{
++    const int i = pTable == sghPatchStringTable ? 0 : pTable == sghExpansionStringTable ? 1 : 2;
++    if (gapFilterTables[i] != pTable)
++    {
++        const D2TblNodeStrc* pNodes = (const D2TblNodeStrc*)((char*)pTable + sizeof(D2TblHeaderStrc) + pTable->nNumElements * sizeof(unsigned short));
++        memset(gaFilters[i], 0, sizeof(gaFilters[i]));
++        for (int n = 0; n < pTable->nHashTableSize; ++n)
++        {
++            if (pNodes[n].bUsed == 1)
++                gaFilters[i][(pNodes[n].dwHashValue & 0xFFFF) >> 3] |= 1 << (pNodes[n].dwHashValue & 7);
++        }
++        gapFilterTables[i] = pTable;
++    }
++    return gaFilters[i][(dwHash & 0xFFFF) >> 3] & (1 << (dwHash & 7));
++}
++
+ // 0x00524C60
+ static unsigned short __stdcall STRTABLE_FindKey(void** ppSlots, const char* szKey, void** ppOut, D2TblHeaderStrc* pTable)
+ {
+@@ -309,10 +331,13 @@
+ 	unsigned int nLoops = 0;
+ 	int const tArg1 = pTable->nHashTableSize;
+ 	int nHash = STRTABLE_HashKey(szKey, tArg1);
++	const unsigned int dwHash = STRTABLE_HashKey(szKey, 0xFFFFFFFF);   // Iblis Engine (0670): the whole hash
++	if (!STRTABLE_MayHoldKey(pTable, dwHash))
++		return 0xFFFF;
+ 	while (nLoops < pTable->dwNumLoops)
+ 	{
+ 		++nLoops;
+-		if ((&pHashTable[nHash])->bUsed == 1 && !strcmp((const char*)pTable + (&pHashTable[nHash])->dwStringOffset, szKey))
++		if ((&pHashTable[nHash])->bUsed == 1 && pHashTable[nHash].dwHashValue == dwHash && !strcmp((const char*)pTable + (&pHashTable[nHash])->dwStringOffset, szKey))
+ 		{
+ 			D2_ASSERT(ppSlots[nHash], 662);
+ 			*ppOut = ppSlots[nHash];
+@@ -1012,11 +1037,14 @@
+     CRC16_CalculateChecksum(&nCRC, (const unsigned char*)pHeader, pHeader->dwIndexStart, pHeader->dwFileSize);
+     D2_ASSERT(nCRC == pHeader->nCRC, 0xCE);
+ 
++    memset(gapFilterTables, 0, sizeof(gapFilterTables));   // Iblis Engine (0670): made again for the new tables
+     D2TblNodeStrc* pNode = (D2TblNodeStrc*)((char*)pHeader + sizeof(D2TblHeaderStrc) + pHeader->nNumElements * sizeof(unsigned short));
+     for (int i = 0; i < pHeader->nHashTableSize; ++i)
+     {
+         D2_ASSERT(pNode[i].dwStringOffset < pHeader->dwFileSize, 0xE0);
+         D2_ASSERT(pNode[i].dwKeyOffset < pHeader->dwFileSize, 0xE1);
++        if (pNode[i].bUsed == 1)   // Iblis Engine (0670): for STRTABLE_FindKey, whatever wrote the file
++            pNode[i].dwHashValue = STRTABLE_HashKey((const char*)pHeader + pNode[i].dwStringOffset, 0xFFFFFFFF);
+     }
+ 
+     return pHeader;
+--- a/Source/D2Launch/Src/MainMenus.cpp
++++ b/Source/D2Launch/Src/MainMenus.cpp
+@@ -5294,6 +5294,8 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_TitleScreen();   // engine/platform/SdlVideo.cpp (0670)
++
+ // 0x00435230
+ void __cdecl MAINMENUS_PlayIntroVideos()
+ {
+@@ -5330,7 +5332,10 @@
+         }
+     }
+     D2WIN_EndCutscene(1);
+-    MAINMENUS_CreateVideoScreen();
++    if (IBLIS_TitleScreen())
++        MAINMENUS_CreateVideoScreen();
++    else
++        MAINMENUS_ShowMainMenu();   // Iblis Engine (0670): no title screen waiting for a click
+ }
+ 
+ struct D2WinControlStrc;
+--- a/Source/Storm/SOURCE/SFILE.CPP
++++ b/Source/Storm/SOURCE/SFILE.CPP
+@@ -1046,7 +1046,8 @@
+         if (!pRequest || nDistance > 1000)
+         {
+             REQUEST* pNext = pDue;
+-            if (!pNext || nNow - nLastTime < nWait)
++            // Iblis Engine (0670): only sound streams keep 1.14d's CD pace (a 16 KB chunk each 62 ms); files are read at once
++            if (!pNext || (pNext->stream && nNow - nLastTime < nWait))
+             {
+                 gBasePathLock_00779068.Leave();
+                 WaitForSingleObject(ghStormEvent_00779054, pNext ? nWait - nNow + nLastTime : 0xFA);
+@@ -2983,6 +2984,8 @@
+         }
+     }
+     gBasePathLock_00779068.Leave();
++    if (bResult)   // Iblis Engine (0670): the thread signals the cancelled reads now, not when its wait (up to 250 ms) ends
++        SetEvent(ghStormEvent_00779054);
+     return bResult;
+ }
+ 

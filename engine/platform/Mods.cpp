@@ -6434,6 +6434,7 @@ const char* const kStages[] = {"base", "update", "final"};
 std::vector<std::string> SplitTabs(const std::string& sLine)
 {
     std::vector<std::string> aCells;
+    aCells.reserve(static_cast<size_t>(std::count(sLine.begin(), sLine.end(), '\t')) + 1);
     size_t nStart = 0;
     for (;;)
     {
@@ -6443,6 +6444,11 @@ std::vector<std::string> SplitTabs(const std::string& sLine)
             return aCells;
         nStart = nTab + 1;
     }
+}
+
+std::string FirstCell(const std::string& sLine)
+{
+    return sLine.substr(0, sLine.find('\t'));
 }
 
 std::vector<std::string> SplitLines(const std::string& sText)
@@ -11825,6 +11831,7 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
         return nullptr;
     std::vector<std::string> aHeader = SplitTabs(aLines[0]);
     std::vector<std::vector<std::string>> aRows;
+    aRows.reserve(aLines.size());
     for (size_t i = 1; i < aLines.size(); ++i)
         aRows.push_back(SplitTabs(aLines[i]));
     std::map<std::string, FieldSet> aSet;
@@ -11846,8 +11853,7 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
         std::vector<std::string> aBaseKeys;
         for (size_t i = 1; i < aLines.size(); ++i)
         {
-            const std::vector<std::string> aCells = SplitTabs(aLines[i]);
-            aBaseKeys.push_back(aCells.empty() ? std::string() : Lower(aCells[0]));
+            aBaseKeys.push_back(Lower(FirstCell(aLines[i])));
         }
         if (KeepRowNumbers(sTable, aBaseKeys, aHeader, aRows, sConflicts) && sApplied.empty())
             sApplied = "the profile's kept row numbers (" + RegistryPath() + ")";
@@ -11864,9 +11870,7 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
         std::set<std::string> aBaseNames;
         for (size_t i = 1; i < aLines.size(); ++i)
         {
-            const std::vector<std::string> aCells = SplitTabs(aLines[i]);
-            if (!aCells.empty())
-                aBaseNames.insert(Lower(aCells[0]));
+            aBaseNames.insert(Lower(FirstCell(aLines[i])));
         }
         int nSongColumn = -1;
         for (size_t nColumn = 0; nColumn < aHeader.size(); ++nColumn)
@@ -11916,9 +11920,7 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
         std::set<std::string> aBaseNames;
         for (size_t i = 1; i < aLines.size(); ++i)
         {
-            const std::vector<std::string> aCells = SplitTabs(aLines[i]);
-            if (!aCells.empty())
-                aBaseNames.insert(Lower(aCells[0]));
+            aBaseNames.insert(Lower(FirstCell(aLines[i])));
         }
         int nRecord = 0;
         for (const auto& aRow : aRows)

@@ -298,6 +298,12 @@ extern "C" int IBLIS_SmoothLight()
     return IBLIS_SDL_Requested() && !HasArgument("steplight");
 }
 
+// engine/patches/0670: -titlescreen keeps 1.14d's title screen, which waits for a click before the main menu
+extern "C" int IBLIS_TitleScreen()
+{
+    return HasArgument("titlescreen");
+}
+
 extern "C" void IBLIS_D1Begin(int nWidth, int nHeight, const unsigned char* pRgb, const int (*pCycle)[2], int nCycles)
 {
     if (nWidth <= 0 || nHeight <= 0 || !pRgb)
