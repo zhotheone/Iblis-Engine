@@ -155,6 +155,14 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 - `cowPortalAfterKing` (true or false) opens the cow portal for a character that has killed the Cow King, once a game as
   ever (0675; `Mods/better-diablo` has it, and the next two). 1.14d's cube recipe also refuses his leg in that difficulty:
   clear its `op` (28).
+- `combatRebalance` (true or false) has Project Diablo 2's rules for weapon attacks (0678; `Mods/better-diablo` has it). A
+  player's or a mercenary's hit with a melee weapon (no wand) also hits every monster within 4 sub-tiles of its target, 5 with
+  an exceptional or elite weapon: the same roll of damage against each one's own resistances, half the leech, its own rolls of
+  crushing blow and open wounds, no stun, freeze, knockback or other effect of a hit. Their melee attacks reach 1 sub-tile
+  farther at a moving target, their missiles leech half, and a running player defends and blocks as a standing one. The
+  skills.txt column `splashradius` adds sub-tiles to a skill's splash, again for each next blow of one with Zeal's functions.
+  The missiles.txt column `piercefade` (with or without the key) is the percent of its damage a missile loses with each
+  enemy it goes through, down to a fifth; for missiles with `pSrvDoFunc` 1.
 - `baalWaveDelay` (0 to 100) is the percent of 1.14d's pauses between the waves in the Throne of Destruction.
 - `bulkPoints` (true or false): a click on a stat's or a skill's button spends 5 points with Ctrl, 20 with Shift and all of
   them with both. A skill takes as many as its maximum and the character's level allow. Without it Shift spends all the

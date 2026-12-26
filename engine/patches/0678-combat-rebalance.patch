@@ -1,0 +1,220 @@
+--- a/Source/D2Game/MISSILES/MissMode.cpp
++++ b/Source/D2Game/MISSILES/MissMode.cpp
+@@ -831,6 +831,9 @@
+     return nStat;
+ }
+ 
++extern "C" int IBLIS_ModCombatRebalance();   // Iblis Engine (0678): engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ // 0x005A89A0
+ void __fastcall MISSMODE_FillDamageParams(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pMissile, D2UnitStrc* pTarget, D2DamageStrc* pDamage)
+ {
+@@ -939,6 +942,27 @@
+         }
+     }
+ 
++    // Iblis Engine (0678): with a mod's "combatRebalance" a missile with a weapon's damage leeches half. missiles.txt
++    // piercefade: what it loses, in percent, with each enemy it goes through, down to a fifth of its damage
++    if ((pDamage->dwLifeLeech || pDamage->dwManaLeech) && pOwner && IBLIS_ModCombatRebalance()
++        && (pOwner->dwUnitType == UNIT_PLAYER || MONSTERS_GetHirelingTypeId(pOwner)))
++    {
++        pDamage->dwLifeLeech /= 2;
++        pDamage->dwManaLeech /= 2;
++    }
++    static const int nFadeColumn = IBLIS_ModColumnId("missiles", "piercefade");
++    const int nFade = pTarget ? IBLIS_ModColumnInt(nFadeColumn, pMissile->dwClassId, 0) : 0;
++    if (nFade > 0)
++    {
++        const int nPierced = MISSILE_GetTargetX(pMissile);   // unused by a plain arrow
++        MISSILE_SetTargetX(pMissile, nPierced + 1);
++        const int nLeft = nFade * nPierced < 80 ? 100 - nFade * nPierced : 20;
++        int* const apDamage[] = { &pDamage->dwPhysDamage, &pDamage->dwFireDamage, &pDamage->dwBurnDamage, &pDamage->dwLtngDamage,
++            &pDamage->dwMagDamage, &pDamage->dwColdDamage, &pDamage->dwPoisDamage };
++        for (int i = 0; i < 7; ++i)
++            *apDamage[i] = DATATBLS_ApplyRatio(*apDamage[i], nLeft, 100);
++    }
++
+     // Iblis Engine (engine/patches/0263): D2R's damage modifier 1 (missile data +0x44, 0x1403EFDF0), set on Echoing
+     // Strike's blades after the first: the later-hit callback, bound to the missile's own skill and level
+     if (pMissile && pMissile->dwUnitType == UNIT_MISSILE && pMissile->pMissileData && pMissile->pMissileData->nIblisLaterHit == 1)
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -117,8 +117,18 @@
+     int dwDefenderId;
+     D2DamageStrc tDamage;
+     D2CombatStrc* pNext;
++    D2DamageStrc tSplash;   // Iblis Engine (0678): the blow before its target's resistances, for those around it
++    int nSplash;            // how far it splashes, in sub-tiles; 0 for a blow that doesn't
+ };
+ 
++extern "C" int IBLIS_ModCombatRebalance();   // Iblis Engine (0678): engine/platform/Mods.cpp
++extern "C" int IBLIS_IsUntouched(D2UnitStrc* pUnit);
++int __fastcall SKILLITEM_EventFunc15_OpenWounds(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel);
++int __fastcall SKILLITEM_EventFunc16_CrushingBlow(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel);
++static int SUNITDMG_IblisSplashRadius(D2UnitStrc* pAttacker);
++static int gnIblisSplash;                    // the blow being recorded (SUNITDMG_AllocCombat)
++static D2DamageStrc gtIblisSplash;
++
+ extern const unsigned int gdwBitMasks[]; // 0x006CE268
+ 
+ int __fastcall GAME_GetUnitTypeOrInvalid(D2UnitStrc* pUnit); // 0x0044BE50
+@@ -2734,6 +2744,9 @@
+     pCombat->dwDefenderType = pDefender->dwUnitType;
+     pCombat->dwDefenderId = pDefender->dwUnitId;
+     memcpy(&pCombat->tDamage, pDamage, sizeof(pCombat->tDamage));
++    pCombat->nSplash = gnIblisSplash;   // Iblis Engine (0678)
++    if (gnIblisSplash)
++        memcpy(&pCombat->tSplash, &gtIblisSplash, sizeof(pCombat->tSplash));
+     pCombat->pNext = pAttacker->pCombat;
+     pAttacker->pCombat = pCombat;
+ }
+@@ -3412,6 +3425,79 @@
+ }
+ 
+ // 0x0057D4F0
++// Iblis Engine (0678): Project Diablo 2's rules for melee, with a mod's "combatRebalance". A player's or a mercenary's blow
++// with a melee weapon (no wand) splashes 4 sub-tiles round its target, 5 with an exceptional or elite weapon, and what
++// the skill's splashradius adds: once, and again for each next blow of a repeat attack (Zeal's do function, 13).
++static int SUNITDMG_IblisMeleeRules(D2UnitStrc* pAttacker)
++{
++    return pAttacker && IBLIS_ModCombatRebalance()
++        && (pAttacker->dwUnitType == UNIT_PLAYER || (pAttacker->dwUnitType == UNIT_MONSTER && MONSTERS_GetHirelingTypeId(pAttacker)));
++}
++
++static int SUNITDMG_IblisSplashRadius(D2UnitStrc* pAttacker)
++{
++    if (!SUNITDMG_IblisMeleeRules(pAttacker))
++        return 0;
++    D2UnitStrc* pWeapon = PLAYER_GetWeaponForSkill(pAttacker);
++    if (!pWeapon || !ITEMSIsA(pWeapon, ITEMTYPE_MELEE_WEAPON) || ITEMSIsA(pWeapon, ITEMTYPE_WAND))
++        return 0;
++    D2ItemsTxt* pRecord = DATATBLS_GetItemsTxtRecord(pWeapon->dwClassId);
++    int nRadius = pRecord && (pRecord->dwCode == pRecord->dwUberCode || pRecord->dwCode == pRecord->dwUltraCode) ? 5 : 4;
++    D2SkillStrc* pSkill = UNITS_GetUsedSkill(pAttacker);
++    const int nSkillId = pSkill ? SKILLS_GetSkillIdFromSkill(pSkill, __FILE__, __LINE__) : -1;
++    static const int nColumn = IBLIS_ModColumnId("skills", "splashradius");
++    const int nStep = nSkillId >= 0 ? IBLIS_ModColumnInt(nColumn, nSkillId, 0) : 0;
++    if (nStep > 0)
++    {
++        D2SkillsTxt* pSkillsTxtRecord = SCMD_GetSkillsTxtRecord(nSkillId);
++        int nBlow = 1;
++        if (pSkillsTxtRecord && pSkillsTxtRecord->wSrvDoFunc == 13)
++            nBlow += SKILLS_EvaluateSkillFormula(pAttacker, pSkillsTxtRecord->dwCalc[0], nSkillId, SKILLS_GetSkillLevel(pAttacker, pSkill, 1)) - SKILLS_GetParam1(pSkill);
++        nRadius += nStep * (nBlow > 1 ? nBlow : 1);
++    }
++    return nRadius;
++}
++
++// The blow lands on the monsters round its target, without a roll to hit: each by its own resistances, with half the
++// leech, its own rolls of crushing blow and open wounds, and no stun, knockback or other effect of a hit.
++static void SUNITDMG_IblisSplash(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, const D2DamageStrc* pSplash, int nRadius)
++{
++    const int nX = CLIENTS_GetUnitX(pDefender), nY = CLIENTS_GetUnitY(pDefender);
++    D2ActiveRoomStrc* pRoom = COLLISION_GetRoomBySubTileCoordinates(UNITS_GetRoom(pDefender), nX, nY);
++    if (!pRoom)
++        return;
++    D2UnitFindArgStrc tArg;
++    memset(&tArg, 0, sizeof(tArg));
++    tArg.nFlags = 0x583;
++    tArg.nSize = nRadius;
++    tArg.nX = nX;
++    tArg.nY = nY;
++    D2UnitFindDataStrc tFind;
++    UNITFINDS_InitializeUnitFindData(pGame->pMemoryPool, &tFind, pRoom, nX, nY, nRadius, 0, &tArg);
++    UNITFINDS_FindAllMatchingUnitsInNeighboredRooms(&tFind);
++    for (int i = 0; i < tFind.nIndex; ++i)
++    {
++        D2UnitStrc* pUnit = tFind.pUnitsArray[i];
++        if (!pUnit || pUnit == pDefender || pUnit->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pUnit) || !MONSTERMODE_IsMonster(pUnit)
++            || IBLIS_IsUntouched(pUnit) || !SUNIT_AreUnitsHostile(pGame, pAttacker, pUnit) || !SKILLS_TestLineToUnit(nX, nY, pUnit, 0x805))
++            continue;
++        D2DamageStrc tDamage = *pSplash;
++        tDamage.wResultFlags = (unsigned short)(1 | 4 | (pSplash->wResultFlags & 0x2000));
++        tDamage.dwHitFlags &= ~0x20u;   // no events of a hit
++        tDamage.dwLifeLeech /= 2;
++        tDamage.dwManaLeech /= 2;
++        tDamage.dwStunLen = 0;
++        tDamage.dwFrzLen = 0;
++        SKILLITEM_EventFunc16_CrushingBlow(pGame, 5, pAttacker, pUnit, &tDamage, STAT_ITEM_CRUSHINGBLOW << 16, 0);
++        SKILLITEM_EventFunc15_OpenWounds(pGame, 5, pAttacker, pUnit, &tDamage, STAT_ITEM_OPENWOUNDS << 16, 0);
++        SUNITDMG_ExecuteEvents(pGame, pAttacker, pUnit, 1, &tDamage);
++        SUNITDMG_ExecuteMissileDamage(pGame, pAttacker, pUnit, &tDamage);
++        if (SUNITDMG_IsInDeathMode(pAttacker))
++            break;
++    }
++    UNITFINDS_FreeUnitFindData(&tFind);
++}
++
+ void __fastcall SUNITDMG_DrainItemDurability(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nUnused)
+ {
+     if (!pAttacker || !pDefender)
+@@ -3437,7 +3523,11 @@
+ 
+     const int nUnitType = pAttacker->dwUnitType;
+     D2DamageStrc tDamage = pCombat->tDamage;
+-    if (UNITS_IsInMeleeRange(pAttacker, pDefender, nUnitType == UNIT_MONSTER ? 3 : 1))
++    const int nSplash = pCombat->nSplash;   // Iblis Engine (0678)
++    D2DamageStrc tSplash;
++    if (nSplash)
++        memcpy(&tSplash, &pCombat->tSplash, sizeof(tSplash));
++    if (UNITS_IsInMeleeRange(pAttacker, pDefender, (nUnitType == UNIT_MONSTER ? 3 : 1) + SUNITDMG_IblisMeleeRules(pAttacker)))
+     {
+         if (tDamage.wResultFlags & 1)
+         {
+@@ -3478,6 +3568,9 @@
+         }
+ 
+         SUNITDMG_ExecuteMissileDamage(pGame, pAttacker, pDefender, &tDamage);
++
++        if (nSplash && tDamage.wResultFlags & 1 && UNITS_GetRoom(pDefender) && !SUNITDMG_IsInDeathMode(pAttacker))   // Iblis Engine (0678)
++            SUNITDMG_IblisSplash(pGame, pAttacker, pDefender, &tSplash, nSplash);
+     }
+ 
+     SUNITDMG_FreeAttackerDefenderCombatList(pGame, pAttacker, pDefender);
+@@ -3844,6 +3937,9 @@
+             SUNITDMG_FillDamageValues(pGame, pAttacker, pDefender, pDamage, 0, nSrcDam);
+         }
+ 
++        if ((gnIblisSplash = SUNITDMG_IblisSplashRadius(pAttacker)) != 0)   // Iblis Engine (0678)
++            memcpy(&gtIblisSplash, pDamage, sizeof(gtIblisSplash));
++
+         SUNITDMG_CalculateTotalDamage(pGame, pAttacker, pDefender, pDamage);
+ 
+         int nTotalDamage = pDamage->dwPhysDamage + pDamage->dwFireDamage + pDamage->dwLtngDamage + pDamage->dwMagDamage + pDamage->dwColdDamage + pDamage->dwPoisDamage;
+@@ -3860,6 +3956,7 @@
+     }
+ 
+     SUNITDMG_AddCombatRecord(pGame, pAttacker, pDefender, pDamage);
++    gnIblisSplash = 0;   // Iblis Engine (0678)
+     IBLIS_HitDecayWeapons(pGame, pAttacker);   // Iblis Engine (0362)
+ }
+ 
+@@ -4266,7 +4363,8 @@
+     case UNIT_PLAYER:
+     {
+         static int s_nRunningDefense = -2;
+-        if (pDefender->dwAnimMode == PLRMODE_RUN && !IBLIS_PlayerHitGuard(pDefender, "item_runningdefense", &s_nRunningDefense))   // Iblis Engine (0442)
++        if (pDefender->dwAnimMode == PLRMODE_RUN && !IBLIS_ModCombatRebalance()   // Iblis Engine (0678)
++            && !IBLIS_PlayerHitGuard(pDefender, "item_runningdefense", &s_nRunningDefense))   // Iblis Engine (0442)
+         {
+             nFlags = 1;
+         }
+@@ -4287,6 +4385,7 @@
+         nRange -= UNITS_GetMeleeRange(pAttacker) + nRangeOffset;
+     }
+ 
++    nRange += SUNITDMG_IblisMeleeRules(pAttacker) && UNITS_IsInMovingMode(pDefender);   // Iblis Engine (0678)
+     if (!UNITS_IsInMeleeRange(pAttacker, pDefender, nRange))
+     {
+         return 0;
+@@ -4421,7 +4520,8 @@
+     }
+ 
+     int nBlockChance = UNITS_GetBlockRate(pDefender, pGame->bExpansion);
+-    if (nBlockChance > 0 && pDefender && pDefender->dwUnitType == UNIT_PLAYER && UNITS_IsInMovingMode(pDefender) && pDefender->dwAnimMode != PLRMODE_WALK)
++    if (nBlockChance > 0 && pDefender && pDefender->dwUnitType == UNIT_PLAYER && UNITS_IsInMovingMode(pDefender) && pDefender->dwAnimMode != PLRMODE_WALK
++        && !IBLIS_ModCombatRebalance())   // Iblis Engine (0678)
+     {
+         nBlockChance /= 3;
+     }

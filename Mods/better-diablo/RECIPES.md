@@ -1,4 +1,4 @@
-# BetterDiablo's Horadric Cube recipes, areas and uber bosses
+# BetterDiablo's Horadric Cube recipes, areas, uber bosses and combat
 
 After Project Diablo 2 (its wiki's Recipes, Crafting and Zones pages, read on 2026-12-25). Every recipe of 1.14d still works.
 
@@ -82,6 +82,28 @@ Each of the last four opens once a game. The bosses are level 110 (the Ancients 
 Prime Evil Souls come from Diablo and Baal in Hell, Pure Demonic Essences from Mephisto; sigils, the Jawbone, the Insignia and the
 Flesh from any monster of Hell, rarely, more often from superuniques.
 
+## Melee and bows
+
+- A hit with a melee weapon (no wand) splashes: every monster within 4 sub-tiles of the target takes the same roll of damage, 5
+  with an exceptional or elite weapon, with half the leech and its own rolls of crushing blow and open wounds. Mercenaries too.
+- Melee attacks reach a little farther, and one step more at a moving target. Running no longer costs defense or block.
+- Weapon bases do Project Diablo 2's damage: exceptional ones about 40% more (bows 35%), elite ones about 25% more (bows 45%).
+- Damage from attributes: 110% of strength with two-handed swords and axes, hammers and staves; 75% of strength and dexterity
+  each with one-handed swords, polearms and spears; 50% of dexterity, not 100%, with bows and crossbows.
+- Arrows, bolts and thrown weapons leech half.
+
+| Skill | Attacks | Damage | Attack rating | Synergy |
+|---|---|---|---|---|
+| Zeal | 3 | 30% +25% a level | 35% +20% a level | Sacrifice, 20% a level |
+| Fend | 3 | 100% +25% a level | 80% +6% a level | Jab, 20% a level |
+| Fury | 3 | 100% +8% a level | 235% +10% a level | Feral Rage, 4% a level |
+| Multiple Shot | 5 arrows +1 a level, to 25 | 50% +4% a level | 8% +6% a level | |
+| Strafe | 2 +1 a level, to 5 | 80% +12% a level | 80% +6% a level | Penetrate, 10% a level |
+
+The splash of Zeal's, Fend's and Fury's three blows is 1, 2 and 3 sub-tiles wider. Multiple Shot and Strafe do full weapon
+damage. Multiple Shot's arrows fly half as far and lose 20% of their damage with each enemy they go through, down to 20%. Strafe's
+fly twice as fast and hit without a delay.
+
 ## Also
 
 - The cow portal opens after the Cow King's death too.
@@ -92,6 +114,8 @@ Flesh from any monster of Hell, rarely, more often from superuniques.
 
 ## Not as in Project Diablo 2
 
+- Critical hits still double the damage, and an ethereal weapon still has 50% more. Guided Arrow, the magic, fire and cold arrows,
+  quivers and the skill trees are 1.14d's. Strafe's arrows are as wide as 1.14d's: wider ones miss an enemy close by here.
 - Its rune recipes also take a key. The cube uses up a whole stack, so here they take none.
 - The Vampiric amulet has no shorter curses, a property 1.14d doesn't have.
 - Arrows and bolts can't be crafted.

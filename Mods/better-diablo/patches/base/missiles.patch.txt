@@ -1,0 +1,5 @@
+Missile	SrcDamage	Range	piercefade	Vel	MaxVel	NextHit	NextDelay
+multipleshotarrow	128	27	20				
+multipleshotbolt	128	27	20				
+strafearrow	128	13		54	54	0	0
+strafebolt	128	13		54	54	0	0

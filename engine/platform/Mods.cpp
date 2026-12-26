@@ -400,6 +400,7 @@ struct Mod
     bool bMapStashTab = true;           // its "stashTab": the Maps tab of the shared stash (0675)
     bool bMapPlainBosses = false;       // its "bossMods" is false: its bosses get none of Hell's random unique mods (0675)
     int nBaalWaveDelay = 100;           // "baalWaveDelay": the percent of 1.14d's pauses between Baal's waves (0675)
+    bool bCombatRebalance = false;       // "combatRebalance": melee weapons splash and reach farther, arrows leech half, running guards as walking (IBLIS_ModCombatRebalance, 0678)
     bool bCowPortalAfterKing = false;   // "cowPortalAfterKing": the cow portal opens for a character that killed the Cow King (0675)
     bool bBulkPoints = false;           // "bulkPoints": Ctrl 5, Shift 20, both all the points at a click (0675)
     std::string sMapEndless, sMapEndlessTreasure;   // its "endless": the "item" that goes on a depth at each boss, its boss's
@@ -1556,6 +1557,7 @@ void ReadManifest(Mod& tMod)
         { "lastDifficulty", &tMod.bLastDifficulty },
         { "rememberToggles", &tMod.bRememberToggles },
         { "cowPortalAfterKing", &tMod.bCowPortalAfterKing },
+        { "combatRebalance", &tMod.bCombatRebalance },
         { "bulkPoints", &tMod.bBulkPoints },
     };
     for (const auto& tFlag : aGameplayFlags)
@@ -4403,6 +4405,15 @@ extern "C" int IBLIS_ModCowPortalAfterKing()
     return 0;
 }
 
+// Whether a mod in the profile has Project Diablo 2's rules for weapon attacks ("combatRebalance"; engine/patches/0678).
+extern "C" int IBLIS_ModCombatRebalance()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bCombatRebalance)
+            return 1;
+    return 0;
+}
+
 extern "C" int IBLIS_ModBulkPoints()
 {
     for (const auto& pMod : State().aMods)
@@ -6975,6 +6986,8 @@ static const char* const kIntColumns[][2] = {
     { "skills", "manacharlevel" },           // 0312: whole points of mana each character level adds (Diablo's Healing: 2)
     { "skills", "leapover" },                // 0447: 1: a Leap-start skill aimed at a unit lands as far past it as he stood before it
     { "skills", "hitheals" },                // 0605: 1: each blow of a repeat-attack skill that lands heals calc6 percent of his life
+    { "skills", "splashradius" },            // 0678: sub-tiles a melee skill adds to its splash, again for each next blow of a repeat attack
+    { "missiles", "piercefade" },            // 0678: percent of its damage a missile loses with each enemy it goes through, down to a fifth
     { "skills", "lasthitlands" },            // 0450: 1: a repeat-attack skill's (Zeal's do 13) last blow always lands
     { "skills", "rushspeed" },               // 0452: above 0: a Whirlwind-function skill runs, at this percent of run speed
     { "belts", "iblisbelttype1" },            // 0249: D2R's belts' default columns: the item type (its code, packed)

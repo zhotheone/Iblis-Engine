@@ -1,0 +1,6 @@
+skill	calc1	calc2	Param3	Param4	Param8	ToHit	LevToHit	splashradius	srvstfunc	cltstfunc	calc3	calc5	Param1	Param5	Param6	SrcDam	Param2
+Zeal	3	ln34+skill('Sacrifice'.blvl)*par8	30	25	20	35	20	1									
+Fend	3	ln34+skill('Jab'.blvl)*par8	100	25	20	80	6	1	37	53							
+Fury	3	ln34+skill('Feral Rage'.blvl)*par8	100	8	4	235	10	1									
+Multiple Shot	min(25,ln12)					8	6				3	ln56	5	50	4	128	
+Strafe	min(par3+lvl-1,par4)	ln12+skill('Penetrate'.blvl)*par8	2	5	10	80	6						80	28		128	12
