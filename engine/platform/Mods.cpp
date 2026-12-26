@@ -425,6 +425,7 @@ struct Mod
     bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
     bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_DamageNumbersEnabled, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
+    bool bReliableTeleport = false;     // "reliableTeleport": a Teleport that would fail lands as near as it can (0684)
     bool bShowItemTier = false;         // "showItemTier": whether its base is normal, exceptional or elite (0683)
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
@@ -1499,6 +1500,12 @@ void ReadManifest(Mod& tMod)
                     tMod.aMapPerDepth[i] = (int)pAdd->fValue;
                 }
         }
+    }
+    if (const Json* pTeleport = tManifest.Get("reliableTeleport"))   // 0684
+    {
+        if (pTeleport->eType != Json::Bool)
+            Fail("The mod \"" + tMod.sId + "\": \"reliableTeleport\" in manifest.json is true or false.");
+        tMod.bReliableTeleport = pTeleport->bValue;
     }
     for (const char* szKey : {"showItemLevel", "showMaxSockets", "showItemTier"})
     {
@@ -4706,6 +4713,16 @@ extern "C" int IBLIS_ModShowItemInfo(int nWhich)
         return 1;
     for (const auto& pMod : State().aMods)
         if (nWhich == 0 ? pMod->bShowItemLevel : nWhich == 2 ? pMod->bShowItemTier : pMod->bShowMaxSockets)
+            return 1;
+    return 0;
+}
+
+// Whether a mod in the profile asks, with its manifest's "reliableTeleport", for a Teleport that would fail to land as near as
+// it can (D2Game SKILLS/SkillSor.cpp and PLAYER/PlrMsg.cpp; engine/patches/0684)
+extern "C" int IBLIS_ModReliableTeleport()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bReliableTeleport)
             return 1;
     return 0;
 }

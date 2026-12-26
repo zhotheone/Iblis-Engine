@@ -1,0 +1,86 @@
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp
+@@ -1695,6 +1695,7 @@
+ }
+ 
+ // 0x005496F0
++extern "C" int IBLIS_ModReliableTeleport();   // Iblis Engine: engine/platform/Mods.cpp (0684)
+ static int __stdcall PLRMSG_ReadCoordinatePacket(D2GameStrc* pGame, int nPacketSize, unsigned short* pX, unsigned short* pY, D2UnitStrc* pUnit, void* pPacket)
+ {
+     const D2GSPacketClt01* pPacket01 = (const D2GSPacketClt01*)pPacket;
+@@ -1712,10 +1713,27 @@
+         return 2;
+     }
+ 
+-    const unsigned short nX = pPacket01->nPosX;
+-    const unsigned short nY = pPacket01->nPosY;
++    unsigned short nX = pPacket01->nPosX;
++    unsigned short nY = pPacket01->nPosY;
+ 
+-    const int nResult = PLRMSG_CheckDistanceToPoint(nX, nY, pUnit, 50);
++    int nResult = PLRMSG_CheckDistanceToPoint(nX, nY, pUnit, 50);
++    // Iblis Engine (0684): a Teleport aimed too far goes as far as one may, where 1.14d drops the click
++    if (nResult && IBLIS_ModReliableTeleport())
++    {
++        const int nId = pPacket01->nHeader;
++        D2SkillStrc* pSkill = nId == 0x05 || nId == 0x08 ? UNITS_GetLeftSkill(pUnit) : nId == 0x0C || nId == 0x0F ? UNITS_GetRightSkill(pUnit) : 0;
++        D2SkillsTxt* pSkillsTxt = pSkill ? SKILLS_GetSkillsTxtRecordFromSkill(pSkill) : 0;
++        if (pSkillsTxt && pSkillsTxt->wSrvDoFunc == 27)
++        {
++            const int nFromX = PLRMSG_GetUnitX(pUnit), nFromY = PLRMSG_GetUnitY(pUnit);
++            const int nDX = nX - nFromX, nDY = nY - nFromY;
++            const int nAbsX = nDX < 0 ? -nDX : nDX, nAbsY = nDY < 0 ? -nDY : nDY;
++            const int nMost = nAbsX > nAbsY ? nAbsX : nAbsY;
++            nX = (unsigned short)(nFromX + nDX * 50 / nMost);
++            nY = (unsigned short)(nFromY + nDY * 50 / nMost);
++            nResult = 0;
++        }
++    }
+     if (nResult)
+     {
+         if (pGame->dwGameFrame - pPlayerData->dwGameFrame > 25)
+--- a/Source/D2Game/SKILLS/SkillSor.cpp
++++ b/Source/D2Game/SKILLS/SkillSor.cpp
+@@ -1236,6 +1236,28 @@
+     COLLIDE_MASK_PLAYER_FLYING = 0x804,
+ };
+ 
++extern "C" int IBLIS_ModReliableTeleport();   // Iblis Engine: engine/platform/Mods.cpp (0684)
++
++// Iblis Engine (0684): where the cast would fail at nX, nY, the player lands as far along the line to it as he can.
++static int SKILLS_IblisTeleportTowards(D2GameStrc* pGame, D2UnitStrc* pUnit, int bNeedsClearLine, int nX, int nY)
++{
++    if (pUnit->dwUnitType != UNIT_PLAYER || !IBLIS_ModReliableTeleport())
++        return 0;
++    const int nFromX = UNITS_GetUnitXPositionInline(pUnit), nFromY = UNITS_GetUnitYPositionInline(pUnit);
++    const int nDX = nX - nFromX, nDY = nY - nFromY;
++    const int nAbsX = nDX < 0 ? -nDX : nDX, nAbsY = nDY < 0 ? -nDY : nDY;
++    const int nSteps = nAbsX > nAbsY ? nAbsX : nAbsY;
++    for (int i = nSteps - 1; i > 0; --i)
++    {
++        const int nAtX = nFromX + nDX * i / nSteps, nAtY = nFromY + nDY * i / nSteps;
++        if (bNeedsClearLine && UNITS_TestCollisionByCoordinates(pUnit, nAtX, nAtY, COLLIDE_MASK_PLAYER_FLYING))
++            continue;
++        if (SUNIT_TeleportUnit(pGame, pUnit, 0, nAtX, nAtY, 0, 0))
++            return 1;
++    }
++    return 0;
++}
++
+ // 0x005CA360
+ int __fastcall SKILLS_SrvDo027_Teleport(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+@@ -1252,9 +1274,12 @@
+     D2LevelsTxt* pLevelsTxtRecord = DATATBLS_GetLevelsTxtRecord(DUNGEON_GetLevelIdFromRoom(pRoom));
+     if (pLevelsTxtRecord && pLevelsTxtRecord->nTeleport != 0 && (pLevelsTxtRecord->nTeleport != 2 || !UNITS_TestCollisionByCoordinates(pUnit, nTargetX, nTargetY, COLLIDE_MASK_PLAYER_FLYING)))
+     {
+-        return SUNIT_TeleportUnit(pGame, pUnit, 0, nTargetX, nTargetY, 0, 0);
++        if (SUNIT_TeleportUnit(pGame, pUnit, 0, nTargetX, nTargetY, 0, 0))
++            return 1;
+     }
+ 
++    if (pLevelsTxtRecord && pLevelsTxtRecord->nTeleport != 0)
++        return SKILLS_IblisTeleportTowards(pGame, pUnit, pLevelsTxtRecord->nTeleport == 2, nTargetX, nTargetY);
+     return 0;
+ }
+ 

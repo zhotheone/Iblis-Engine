@@ -191,6 +191,10 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
     throwing potions.
 
   Each is on when any mod in the profile turns it on.
+- `reliableTeleport` (true or false) makes a player's Teleport (skills.txt `srvdofunc` 27) land as near as it can to the
+  cursor where 1.14d's cast fails: aimed more than 50 sub-tiles away, off the loaded map, or past a wall in a level whose
+  `Teleport` is 2 (Duriel's Lair). A level whose `Teleport` is 0 still forbids it
+  (engine/patches/0684-reliable-teleport.patch).
 - `itemCounts` lists item codes (`["tbk", "ibk"]`) whose quantity is drawn at the bottom left of their picture, in the
   inventory, stash and cube (engine/patches/0661-better-diablo.patch). The lists of every mod in the profile are joined.
 - `itemHotkeys` lists clicks with Ctrl or Shift on an item, each `[keys, action]`: `["ctrl+shift+right", "cubeStack"]`
