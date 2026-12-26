@@ -425,6 +425,7 @@ struct Mod
     bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
     bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_DamageNumbersEnabled, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
+    bool bShowItemTier = false;         // "showItemTier": whether its base is normal, exceptional or elite (0683)
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
     std::shared_ptr<LootData> pLootFilter;   // "lootFilter": D2R's loot filter categories (IBLIS_LootFilterShows)
@@ -1499,13 +1500,13 @@ void ReadManifest(Mod& tMod)
                 }
         }
     }
-    for (const char* szKey : {"showItemLevel", "showMaxSockets"})
+    for (const char* szKey : {"showItemLevel", "showMaxSockets", "showItemTier"})
     {
         if (const Json* pShow = tManifest.Get(szKey))
         {
             if (pShow->eType != Json::Bool)
                 Fail("The mod \"" + tMod.sId + "\": \"" + szKey + "\" in manifest.json is true or false.");
-            (std::string(szKey) == "showItemLevel" ? tMod.bShowItemLevel : tMod.bShowMaxSockets) = pShow->bValue;
+            (std::string(szKey) == "showItemLevel" ? tMod.bShowItemLevel : std::string(szKey) == "showItemTier" ? tMod.bShowItemTier : tMod.bShowMaxSockets) = pShow->bValue;
         }
     }
     if (const Json* pFilter = tManifest.Get("itemFilter"))   // 0672
@@ -4697,14 +4698,14 @@ extern "C" int IBLIS_LevelInfoModCount()
     return (int)State().aMods.size();
 }
 
-// Whether a mod in the profile asks, with its manifest's "showItemLevel" (nWhich 0) or "showMaxSockets" (1), for the
-// item tooltip's item level or most sockets line (D2Client UI/inv.cpp, engine/patches/0209)
+// Whether a mod in the profile asks, with its manifest's "showItemLevel" (nWhich 0), "showMaxSockets" (1) or "showItemTier" (2), for
+// the item tooltip's item level, most sockets or base line (D2Client UI/inv.cpp, engine/patches/0209, 0683)
 extern "C" int IBLIS_ModShowItemInfo(int nWhich)
 {
     if (nWhich == 0 && IBLIS_LevelInfoModCount() >= 0)
         return 1;
     for (const auto& pMod : State().aMods)
-        if (nWhich == 0 ? pMod->bShowItemLevel : pMod->bShowMaxSockets)
+        if (nWhich == 0 ? pMod->bShowItemLevel : nWhich == 2 ? pMod->bShowItemTier : pMod->bShowMaxSockets)
             return 1;
     return 0;
 }

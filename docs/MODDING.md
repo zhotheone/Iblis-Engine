@@ -184,11 +184,13 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   under the automap version. Chronicle enables it. The launch flag `-levelinfo` works with any profile or none.
   The area level comes from the current difficulty and Classic or Expansion column of levels.txt. Terror Zone
   bonuses to individual monsters are separate. The count includes only mods loaded in this process.
-- `showItemLevel` and `showMaxSockets` (true or false) add lines to item tooltips (engine/patches/0209):
+- `showItemLevel`, `showMaxSockets` and `showItemTier` (true or false) add lines to item tooltips (engine/patches/0209, 0683):
   - `showItemLevel`: "Item Level: N" on every item;
-  - `showMaxSockets`: "Max Sockets: N" on an item with no sockets yet whose type and level allow some.
+  - `showMaxSockets`: "Max Sockets: N" on an item with no sockets yet whose type and level allow some;
+  - `showItemTier`: "Base: Normal", "Base: Exceptional" or "Base: Elite" on weapons and armor, but for quest items and
+    throwing potions.
 
-  Either is on when any mod in the profile turns it on.
+  Each is on when any mod in the profile turns it on.
 - `itemCounts` lists item codes (`["tbk", "ibk"]`) whose quantity is drawn at the bottom left of their picture, in the
   inventory, stash and cube (engine/patches/0661-better-diablo.patch). The lists of every mod in the profile are joined.
 - `itemHotkeys` lists clicks with Ctrl or Shift on an item, each `[keys, action]`: `["ctrl+shift+right", "cubeStack"]`
@@ -2405,11 +2407,13 @@ The last two hold one of each unique and set item, in a slot of its own
   characters share it. It starts empty: nothing is put in for the player, and `Chronicle.json` isn't read or written for it.
   Take the items out before removing the mod. TCP/IP games have no compendium items.
 - The side tabs are at the stash's left, or at its right where it is at the screen's edge (the Native HUD).
-- **Drop chances**: the pointer over an empty card shows the ten monsters likeliest to drop it in one kill, with their area and
-  difficulty, for the player's magic find and the players setting. They are worked out from the merged tables each time, so
+- **Drop chances**: the pointer over an empty card, or over any slot of the slot tabs (`advancedStash`; 0683), shows the ten
+  monsters likeliest to drop it in one kill, with their area and difficulty, for the player's magic find and the players setting. They are worked out from the merged tables each time, so
   what a mod adds is in them without more:
   - every monster in a levels.txt row's `mon`, `nmon` and `umon` columns, at that level's own monster level. A level a mod's
     `maps` opens counts in Hell alone, with the atlas's magic find;
+  - for a slot tab's item, what `maps` has any monster of Hell drop (`treasureClass` and `zone`), as "Any monster", "Any
+    champion" and so on, Anywhere or in Corrupted zones;
   - every superunique a mod adds, and every monster it adds with `boss` or `primeevil`. A map's `boss` is in its map, and an
     endless one also with the deeper `treasureClass`;
   - for the area of another boss, give its superuniques.txt or monstats.txt row the engine's column `IblisArea`: a level's

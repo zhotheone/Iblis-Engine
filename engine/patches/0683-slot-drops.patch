@@ -1,0 +1,227 @@
+--- a/Source/D2Client/IblisModUi.inl
++++ b/Source/D2Client/IblisModUi.inl
+@@ -926,7 +926,7 @@
+     return !gszStashSearch[0];
+ }
+ 
+-// Where a unique (kind 1) or set item (2) drops best, for a card under the pointer (0661): the monsters of every level's own
++// Where a unique (kind 1), set item (2) or slot tab's item (0; 0683) drops best (0661): the monsters of every level's own
+ // lists, the superuniques and the bosses, in each difficulty, from the tables as the mods leave them. A monster stands once a
+ // difficulty, in its best rank and area. Not counted: a boss's quest drop, chests, Terror Zones, a mod's scripted drops.
+ #include "D2LevelIds.h"
+@@ -935,8 +935,11 @@
+ extern "C" int IBLIS_ModMapCount();
+ extern "C" int IBLIS_ModMapLevel(int nMap, int nRun);
+ extern "C" const char* IBLIS_ModMapBoss(int nMap);
++extern "C" const char* IBLIS_ModMapBossAt(int nMap, int nBoss);
+ extern "C" const char* IBLIS_ModMapEndless(int nMap, int* pnPerDepth);
+ extern "C" int IBLIS_ModMapAtlasBonus(unsigned int nPlayerId);
++extern "C" const char* IBLIS_ModMapTreasure(int nKind, int* pnChance);
++extern "C" const char* IBLIS_ModMapZoneTreasure(int nKind, int* pnChance);
+ const Unicode* __fastcall UI_GetLevelName(int nLevelId);   // UI/ui.cpp
+ #define UI_SOURCES 10
+ #define UI_SOURCES_MAX 8192
+@@ -959,7 +962,9 @@
+ static const short gaStashMonsterArea[][2] = {
+     { MONSTER_BLOODRAVEN, LEVEL_BURIALGROUNDS }, { MONSTER_ANDARIEL, LEVEL_CATACOMBSLEV4 }, { MONSTER_DURIEL, LEVEL_DURIELSLAIR }, { MONSTER_SUMMONER, LEVEL_ARCANESANCTUARY },
+     { MONSTER_COUNCILMEMBER1, LEVEL_DURANCEOFHATELEV3 }, { MONSTER_MEPHISTO, LEVEL_DURANCEOFHATELEV3 }, { MONSTER_IZUAL, LEVEL_PLAINSOFDESPAIR },
+-    { MONSTER_DIABLO, LEVEL_CHAOSSANCTUM }, { MONSTER_BAALCRAB, LEVEL_THEWORLDSTONECHAMBER } };
++    { MONSTER_DIABLO, LEVEL_CHAOSSANCTUM }, { MONSTER_BAALCRAB, LEVEL_THEWORLDSTONECHAMBER },
++    { MONSTER_UBERANDARIEL, LEVEL_PANDEMONIUMRUN1 }, { MONSTER_UBERDURIEL, LEVEL_PANDEMONIUMRUN2 }, { MONSTER_UBERIZUAL, LEVEL_PANDEMONIUMRUN3 },
++    { MONSTER_UBERMEPHISTO, LEVEL_PANDEMONIUMFINALE }, { MONSTER_UBERDIABLO, LEVEL_PANDEMONIUMFINALE }, { MONSTER_UBERBAAL, LEVEL_PANDEMONIUMFINALE } };
+ 
+ static void UiStashSource(int monster, int rank, int difficulty, int level, int treasure = 0)
+ {
+@@ -1003,10 +1008,15 @@
+         int level = IBLIS_ModBossArea(1, i), placed = i >= 66;
+         for (int map = 0; map < IBLIS_ModMapCount(); ++map)
+         {
+-            const char* boss = IBLIS_ModMapBoss(map);
+-            if (!boss || !boss[0] || FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, boss, 0) != i)
++            const char* boss;
++            int which = 0;   // the first ends the map, the others come with it (0683)
++            while ((boss = IBLIS_ModMapBossAt(map, which)) != 0 && (!boss[0] || FOG_GetLinkIndex(sgptDataTables->pSuperUniquesLinker, boss, 0) != i))
++                ++which;
++            if (!boss)
+                 continue;
+             level = IBLIS_ModMapLevel(map, 0);
++            if (which)
++                continue;
+             int perDepth[4];
+             const char* deep = IBLIS_ModMapEndless(map, perDepth);
+             const int treasure = deep ? FOG_GetLinkIndex(sgptDataTables->pTreasureClassExLinker, deep, 0) : 0;
+@@ -1029,12 +1039,38 @@
+     }
+ }
+ 
++// What any monster of Hell drops besides with a mod's "maps", and those of a terrorized zone (MonsterUnique.cpp,
++// MONSTERUNIQUE_IblisMapDrop): a source for each kind of monster (nRank), with no monster of its own.
++#define UI_FINDS_ANYWHERE -1
++#define UI_FINDS_ZONE -2
++static int UiStashFinds(int where, int kind, int* chance)   // the treasure class, and its chance in ten thousandths
++{
++    const char* name = !gbExpansion || !IBLIS_ModMapCount() ? 0 : where == UI_FINDS_ZONE ? IBLIS_ModMapZoneTreasure(kind, chance) : IBLIS_ModMapTreasure(kind, chance);
++    if (name && where == UI_FINDS_ANYWHERE)
++        *chance += *chance * gnStashAtlas / 100;
++    return name ? FOG_GetLinkIndex(sgptDataTables->pTreasureClassExLinker, name, 0) : 0;
++}
++
+ static int UiStashSources(int kind, int row, IblisLootSource* best)
+ {
+     gnStashSources = 0;
+     for (int difficulty = 0; difficulty < 3; ++difficulty)
+         UiStashGather(difficulty);
++    int chance = 0;
++    for (int i = 0; !kind && i < 8 && gnStashSources < UI_SOURCES_MAX; ++i)
++    {
++        const int where = i < 4 ? UI_FINDS_ANYWHERE : UI_FINDS_ZONE, treasure = UiStashFinds(where, i % 4, &chance);
++        const IblisLootSource source = { treasure, 0, 1, 2, 0, 0, where, i % 4, 0 };
++        if (treasure > 0)
++            gaStashSources[gnStashSources++] = source;
++    }
+     IBLIS_LootChances(kind, row, gnVirtualPlayerCount, gaStashSources, gnStashSources);
++    for (int i = 0; i < gnStashSources; ++i)
++        if (gaStashSources[i].nMonster < 0)
++        {
++            UiStashFinds(gaStashSources[i].nMonster, gaStashSources[i].nRank, &chance);
++            gaStashSources[i].fChance *= D2_MIN(chance, 10000) / 10000.0;
++        }
+     int count = 0;
+     while (count < UI_SOURCES)
+     {
+@@ -1045,9 +1081,12 @@
+         if (top < 0)
+             break;
+         const IblisLootSource source = best[count++] = gaStashSources[top];
++        gaStashSources[top].fChance = 0;
++        if (source.nMonster < 0)
++            continue;
+         const Unicode* name = IBLIS_BstName(source.nMonster);
+         for (int i = 0; i < gnStashSources; ++i)
+-            if (gaStashSources[i].nDifficulty == source.nDifficulty && IBLIS_BstName(gaStashSources[i].nMonster) == name)
++            if (gaStashSources[i].nMonster >= 0 && gaStashSources[i].nDifficulty == source.nDifficulty && IBLIS_BstName(gaStashSources[i].nMonster) == name)
+                 gaStashSources[i].fChance = 0;
+     }
+     return count;
+@@ -1071,6 +1110,7 @@
+     }
+     static const char* const difficulties[3] = { "Normal", "Nightm.", "Hell" };
+     static const char* const ranks[3] = { "", "Champion ", "Unique " };
++    static const char* const finders[4] = { "Any monster", "Any champion", "Any unique", "Any super unique" };
+     const int shift = IBLIS_StashSideShift() ? 80 : 0;
+     gModUi.left += shift;
+     const int left = gModUi.left, top = gModUi.top + y;
+@@ -1079,8 +1119,15 @@
+     UiFill(-76, y, 392, 156, 0);   // over the side tabs too, for the names' sake
+     UiEdge(-76, y, 392, 156, IBLIS_CHR_GOLD);
+     const int font = D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+-    IBLIS_ChrDrawFit(IBLIS_GrailText(IBLIS_ChrName(row, 2 - kind == 1 ? 0 : 1)), left - 70, top + 15, kind == 1 ? 4 : 2, 270);
+-    wsprintfA(line, players > 1 ? "%d%% magic find, %d players" : "%d%% magic find", magic, players);
++    const Unicode* name = IBLIS_GrailText(IBLIS_ChrName(row, kind == 1 ? 0 : kind ? 1 : 3));
++    for (const Unicode* p = name; p->wChar; ++p)
++        if (p->wChar == '\n')
++            name = p + 1;   // the lines go upwards: the name is the last
++    IBLIS_ChrDrawFit(name, left - 70, top + 15, kind == 1 ? 4 : kind, 270);
++    if (!kind)   // magic find does nothing for it
++        wsprintfA(line, players > 1 ? "%d players" : "%d player", players);
++    else
++        wsprintfA(line, players > 1 ? "%d%% magic find, %d players" : "%d%% magic find", magic, players);
+     IBLIS_ChrDrawRight(line, left + 310, top + 15, 3);
+     for (int i = 0; i < count; ++i)
+     {
+@@ -1089,6 +1136,13 @@
+         const double one = 1 / source.fChance + 0.5;
+         wsprintfA(line, "1 in %d", one > 2000000000 ? 2000000000 : (int)one);
+         IBLIS_ChrDrawRight(line, left - 2, at, 0);
++        IBLIS_ChrDrawRight(difficulties[source.nDifficulty], left + 310, at, source.nDifficulty == 2 ? 1 : source.nDifficulty ? 8 : 0);
++        if (source.nMonster < 0)
++        {
++            IBLIS_ChrDrawA(finders[source.nRank], left + 4, at, 0);
++            IBLIS_ChrDrawA(source.nMonster == UI_FINDS_ZONE ? "Corrupted zones" : "Anywhere", left + 130, at, 5);
++            continue;
++        }
+         IBLIS_ChrAscii(ranks[source.nRank], text, 128);
+         int n = 0;
+         while (text[n].wChar)
+@@ -1097,7 +1151,6 @@
+         IBLIS_ChrDrawFit(text, left + 4, at, source.nMonster & IBLIS_BST_SUPER || IBLIS_BstBoss(IBLIS_BstClass(source.nMonster)) ? 4 : 0, 122);
+         if (source.nLevel)
+             IBLIS_ChrDrawFit(UI_GetLevelName(source.nLevel), left + 130, at, 5, 126);
+-        IBLIS_ChrDrawRight(difficulties[source.nDifficulty], left + 310, at, source.nDifficulty == 2 ? 1 : source.nDifficulty ? 8 : 0);
+     }
+     if (!count)
+         IBLIS_ChrDrawA("No monster drops it", left - 70, top + 31, 5);
+@@ -1105,6 +1158,17 @@
+     D2Win_10127_SetFont(font);
+ }
+ 
++// The same for the slot under the pointer on a slot tab (0683; UI/inv.cpp). bottom: the slot's, from the stash's top.
++extern "C" void IBLIS_StashSlotDrops(int item, int bottom)
++{
++    if (!IBLIS_ModCompendiumTypes())
++        return;
++    const IblisScreenState open = gModUi;
++    gModUi = gStashUi;   // as the frame was drawn, 24 under the stash's top
++    UiStashDrops(0, item, bottom - 24 < 229 ? 229 : 66);
++    gModUi = open;
++}
++
+ // The set items' list: a page for each set, whole, that has an item to show; more for a set of over six.
+ static int UiStashSetPages(int* shown, int* starts)
+ {
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -3105,6 +3105,11 @@
+     }
+     if (IBLIS_ModShowItemInfo(0))
+         wsprintfA(szLines + strlen(szLines), "Item Level: %d\n", ITEMS_GetItemLevel(pItem));
++    const D2ItemsTxt* pBase = IBLIS_ModShowItemInfo(2) ? DATATBLS_GetItemsTxtRecord(pItem->dwClassId) : 0;
++    int nUber;
++    if (pBase && !pBase->nQuest && (ITEMSIsA(pItem, ITEMTYPE_WEAPON) || ITEMSIsA(pItem, ITEMTYPE_ANY_ARMOR))
++        && DATATBLS_GetItemRecordFromItemCode(pBase->dwUberCode, &nUber))   // 0683; a throwing potion has no better ones
++        wsprintfA(szLines + strlen(szLines), "Base: %s\n", pBase->dwCode == pBase->dwUltraCode ? "Elite" : pBase->dwCode == pBase->dwUberCode ? "Exceptional" : "Normal");
+     // each line ends as the Strength requirement's does
+     int n = 0;
+     for (const char* p = szLines; *p && n < 0x7C; ++p)
+@@ -5790,6 +5795,7 @@
+ 
+ // 0210: the advanced tab's slots: each item's picture centred in its slot, faded at none, with its count, and the
+ // name and count of the slot under the mouse.
++extern "C" void IBLIS_StashSlotDrops(int nItemId, int nBottom);   // IblisModUi.inl (0683)
+ static void INV_IblisDrawAdvStash(D2GfxDataStrc* pContext)
+ {
+     const int nAdv = INV_IblisAdvTab();
+@@ -5902,6 +5908,8 @@
+         D2ItemsTxt* pItemsTxt = DATATBLS_GetItemRecordFromItemCode(nCode, &nItemId);
+         if (pItemsTxt)
+         {
++            if (INV_IblisFramedStash())
++                IBLIS_StashSlotDrops(nItemId, aRect[1] + aRect[3]);
+             Unicode wszText[192];
+             const Unicode* wszName = D2LANG_GetStringFromTblIndex(pItemsTxt->wNameStr);
+             int n = 0;
+--- a/Source/D2Game/ITEMS/Items.cpp
++++ b/Source/D2Game/ITEMS/Items.cpp
+@@ -3239,7 +3239,7 @@
+ extern "C" void IBLIS_LootChances(int nKind, int nRow, int nPlayers, IblisLootSource* pSources, int nCount)
+ {
+     static D2GameStrc tGame;
+-    IblisLootWalk t = { &tGame, 0, 0, D2_MIN(D2_MAX(nPlayers, 1), 8), nKind, nRow, -1 };
++    IblisLootWalk t = { &tGame, 0, 0, D2_MIN(D2_MAX(nPlayers, 1), 8), nKind, nRow, nKind ? -1 : nRow };   // kind 0: a base item, in any quality
+     const int nNodes = sgptDataTables->nTreasureClassEx * (int)sizeof(IblisLootNode);
+     t.pNodes = (IblisLootNode*)FOG_Alloc(nNodes, __FILE__, __LINE__, 0);
+     memset(t.pNodes, 0, nNodes);
+@@ -3254,10 +3254,10 @@
+         tGame.nDifficulty = (unsigned char)tKey.nDifficulty;
+         t.nItemLevel = D2_MAX(tKey.nItemLevel, 1);
+         t.nMagicFind = tKey.nMagicFind;
+-        int nRarity, nTotal = 0;
++        int nRarity = 0, nTotal = 0;
+         unsigned int dwCode;
+-        const int bRolled = ITEMS_IblisLootSpecial(&tGame, nKind, nRow, t.nItemLevel, tKey.bCowLevel, &nRarity, &dwCode);
+-        const int bBase = DATATBLS_GetItemRecordFromItemCode(dwCode, &t.nItemId) != 0;
++        const int bRolled = nKind && ITEMS_IblisLootSpecial(&tGame, nKind, nRow, t.nItemLevel, tKey.bCowLevel, &nRarity, &dwCode);
++        const int bBase = !nKind || DATATBLS_GetItemRecordFromItemCode(dwCode, &t.nItemId) != 0;
+         for (int j = 0; bRolled && j < (nKind == 1 ? sgptDataTables->nUniqueItemsTxtRecordCount : sgptDataTables->nSetItemsTxtRecordCount); ++j)
+         {
+             int nOther;

@@ -48,6 +48,12 @@ static void Check()
     assert(nLoot > 0);
     for (int i = 0; i < nLoot; ++i)
         assert(aLoot[i].fChance > 0 && aLoot[i].fChance <= 1.000001 && (!i || aLoot[i].fChance <= aLoot[i - 1].fChance));
+    for (int i = 0; i < nLoot; ++i)   // the stash's drop chances (0661, a base item's 0683) are the same
+    {
+        IblisLootSource tSource = { nTC, t.nDifficulty && !(tMonster.nMonStatsFlags[0] & 0x44) ? nLevel : 0, nLevel, t.nDifficulty };
+        IBLIS_LootChances(aLoot[i].nKind, aLoot[i].nRow, t.nPlayers, &tSource, 1);
+        assert(fabs(tSource.fChance - aLoot[i].fChance) < 1e-9);
+    }
 
     std::map<std::pair<int, int>, int> aSeen;
     int nKills = 0;
