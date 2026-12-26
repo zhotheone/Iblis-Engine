@@ -6998,6 +6998,7 @@ static const char* const kIntColumns[][2] = {
     { "belts", "iblisbeltcode2" },
     { "belts", "iblisbeltcode3" },
     { "belts", "iblisbeltcode4" },
+    { "itemstatcost", "savemin" },            // 0679: the least value a stat has on an item, for one under -(Save Add)
     { "misc", "spelldesccolor" },             // 0250: the colour of a misc item's use line (D2R: 4 gold, 8 orange)
     { "monstats", "hitmaxlifedrain" },        // 0311: whole points of maximum life a landed melee hit takes for good (Diablo's Black Death)
     { "missiles", "iblisfloor" },             // 0274: 1: the missile lies on the floor, drawn before the units with the corpses (D2Client Wall2.cpp)
@@ -7749,6 +7750,8 @@ static std::vector<std::array<std::string, 3>>& SuperUniqueTerrorTreasure()
     return aTreasure;
 }
 
+static const char* TerrorHeraldTreasure(int nDifficulty);   // below
+
 // The treasure class a monster (bSuperUnique: a superunique record, nKind unused) drops in the terrorized zone, or null.
 extern "C" const char* IBLIS_ModTerrorTreasure(int bSuperUnique, int nRecord, int nDifficulty, int nKind)
 {
@@ -7767,7 +7770,7 @@ extern "C" const char* IBLIS_ModTerrorTreasure(int bSuperUnique, int nRecord, in
         if ((size_t)nRecord < a.size())
             pName = &a[(size_t)nRecord][(size_t)(nDifficulty * 4 + nKind)];
     }
-    return pName && !pName->empty() ? pName->c_str() : nullptr;
+    return pName && !pName->empty() ? pName->c_str() : nKind == 3 ? TerrorHeraldTreasure(nDifficulty) : nullptr;
 }
 
 // treasureclassex.txt's ConditionCalc by row, from the merged table: D2R's condition on a treasure class, which the
@@ -7896,6 +7899,7 @@ struct TerrorDifficulty
     int nMin = 0, nMax = 0, nBoost = 0, nScale = 0, nExperience = 0;
     bool bHere = false;                                         // the file has the difficulty
     int nDensity = 0;                                           // the engine's own density_percent (0675)
+    std::string sHeraldTreasure;                                // the engine's own herald_treasure_class (0679)
     int nMaxHeraldTiers = 0;                                    // max_herald_tiers (Heralds only in rotw Hell in 3.4)
     std::vector<std::array<int, IBLIS_HERALD_VALUES>> aHeraldTiers;   // defaults.herald_tiers
     std::vector<std::array<double, 4>> aHeraldChance;           // zone_chance_slope, midpoint, asymptote, vertical_shift
@@ -8029,6 +8033,8 @@ static const TerrorZones& Terror()
         tDifficulty.nScale = (int)Number(pDefaults->Get("difficulty_scale"), 0);
         tDifficulty.nExperience = (int)Number(pDefaults->Get("boost_experience_percent"), 0);
         tDifficulty.nMaxHeraldTiers = (int)Number(pDifficulty->Get("max_herald_tiers"), 0);
+        if (const Json* pTreasure = pDefaults->Get("herald_treasure_class"))
+            tDifficulty.sHeraldTreasure = pTreasure->sValue;
         // D2R 0x14035BFF0 reads the pool: entries of unique_mod 0-44 with a chance above 0
         if (const Json* pPool = pDifficulty->Get("always_unique_mod_pool"))
             for (const Json& t : pPool->aItems)
@@ -8234,6 +8240,24 @@ extern "C" int IBLIS_TerrorHeraldTiers(int nDifficulty)
         return 0;
     const TerrorDifficulty& tDifficulty = Terror().aDifficulty[nDifficulty];
     return tDifficulty.aHeraldTiers.empty() ? 0 : tDifficulty.nMaxHeraldTiers;
+}
+
+// What a Herald drops whose monster names no TreasureClassHerald: the file's herald_treasure_class (0679), or null.
+static const char* TerrorHeraldTreasure(int nDifficulty)
+{
+    const std::string& s = Terror().aDifficulty[nDifficulty].sHeraldTreasure;
+    return s.empty() ? nullptr : s.c_str();
+}
+
+extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
+
+// The name of a Herald of tier nNameSeed - 0xFFE0, a mod's string "HeraldTier1" and on (0679); null for any other seed or
+// without the string.
+extern "C" const wchar_t* IBLIS_HeraldTierName(int nNameSeed)
+{
+    const int nTier = nNameSeed - 0xFFE0;
+    const wchar_t* pText = nullptr;
+    return nTier >= 1 && nTier <= 9 && IBLIS_ModStringByKey(("HeraldTier" + std::to_string(nTier)).c_str(), &pText) ? pText : nullptr;
 }
 
 // Herald tier nTier (from 1) of difficulty nDifficulty: its values (IBLIS_HERALD_*) into pnValues, the last tier for a

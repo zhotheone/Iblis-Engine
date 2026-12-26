@@ -1,3 +1,20 @@
-code	*done	func1	stat1	func2	stat2	func3	stat3	func4	stat4
-corrupted	1	1	item_corrupted						
-extra-elem	1	1	passive_fire_mastery	3	passive_ltng_mastery	3	passive_cold_mastery	3	passive_pois_mastery
+code	*done	func1	stat1	func2	stat2	func3	stat3	func4	stat4	val1
+corrupted	1	1	item_corrupted							
+extra-elem	1	1	passive_fire_mastery	3	passive_ltng_mastery	3	passive_cold_mastery	3	passive_pois_mastery	
+pierce-immunity-cold		1	item_pierce_cold_immunity							
+pierce-immunity-fire		1	item_pierce_fire_immunity							
+pierce-immunity-ltng		1	item_pierce_light_immunity							
+pierce-immunity-pois		1	item_pierce_poison_immunity							
+pierce-immunity-dmg		1	item_pierce_damage_immunity							
+pierce-immunity-mag		1	item_pierce_magic_immunity							
+extra-mag		1	passive_mag_mastery							
+sunder-cold		25								0
+sunder-fire		25								1
+sunder-ltng		25								2
+sunder-pois		25								3
+sunder-dmg		25								4
+sunder-mag		25								5
+sunder-find		25								6
+sunder-life		25								7
+sunder-speed		25								8
+sunder-guard		25								9

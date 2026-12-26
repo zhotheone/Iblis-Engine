@@ -1,5 +1,6 @@
-Missile	SrcDamage	Range	piercefade	Vel	MaxVel	NextHit	NextDelay
-multipleshotarrow	128	27	20				
-multipleshotbolt	128	27	20				
-strafearrow	128	13		54	54	0	0
-strafebolt	128	13		54	54	0	0
+Missile	SrcDamage	Range	piercefade	Vel	MaxVel	NextHit	NextDelay	Id	pCltDoFunc	pSrvDoFunc	pSrvHitFunc	Light	Red	Green	Blue	LoopAnim	CelFile	animrate	AnimLen	AnimSpeed	Size	AlwaysExplode	Explosion	NoMultiShot	Trans	HitShift	NumDirections	EOL
+multipleshotarrow	128	27	20																									
+multipleshotbolt	128	27	20																									
+strafearrow	128	13		54	54	0	0																					
+strafebolt	128	13		54	54	0	0																					
+heraldspawner		125						684	1	1	49	4	255	255	255	1	null	1024	2	16	2	1	1	1	1	8	1	0

@@ -1,12 +1,28 @@
-Id	*copy	BaseId	NextInClass	Level(H)	MinHP(H)	MaxHP(H)	ResDm(H)	ResMa(H)	ResFi(H)	ResLi(H)	ResCo(H)	ResPo(H)	A1MinD(H)	A1MaxD(H)	A2MinD(H)	A2MaxD(H)	AI	minion1	Skill1	Sk1lvl	Skill2	Sk2lvl	Skill3	Sk3lvl	Skill4	Sk4lvl	Skill5	Sk5lvl	TreasureClass1(H)	TreasureClass2(H)	TreasureClass3(H)
-ubermadawc	ancientbarb2	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90																	
-ubertalic	ancientbarb1	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90	60	90															
-uberkorlic	ancientbarb3	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90	60	90															
-terrordiablo	diabloclone	terrordiablo	*clear	110	5265	5265	30	30	30	30	30	30					UberDiablo														
-rathmaskeleton	skeleton8		*clear	110																											
-rathma	summoner	rathma	*clear	110	3488	3488	30	25	75	50	50	0						rathmaskeleton	Bone Spirit	25	Poison Nova	20	Bone Spear	28	Teeth	30	Lower Resist	12			
-mendeln	radament	mendeln	*clear	110	4275	4275	30	25	65	40	40	0																			
-lucion	ubermephisto	lucion	*clear	110	12000	12000	30	30	30	30	30	30																			
-ubermephisto																													PD2 Uber Mephisto	PD2 Uber Mephisto	PD2 Uber Mephisto
-uberdiablo																													PD2 Uber Diablo	PD2 Uber Diablo	PD2 Uber Diablo
-uberbaal																													PD2 Uber Baal	PD2 Uber Baal	PD2 Uber Baal
+Id	*copy	BaseId	NextInClass	Level(H)	MinHP(H)	MaxHP(H)	ResDm(H)	ResMa(H)	ResFi(H)	ResLi(H)	ResCo(H)	ResPo(H)	A1MinD(H)	A1MaxD(H)	A2MinD(H)	A2MaxD(H)	AI	minion1	Skill1	Sk1lvl	Skill2	Sk2lvl	Skill3	Sk3lvl	Skill4	Sk4lvl	Skill5	Sk5lvl	TreasureClass1(H)	TreasureClass2(H)	TreasureClass3(H)	CannotHerald
+ubermadawc	ancientbarb2	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90																		
+ubertalic	ancientbarb1	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90	60	90																
+uberkorlic	ancientbarb3	ancientbarb1	*clear	90	2000	2000	20	20	50	50	50	50	60	90	60	90																
+terrordiablo	diabloclone	terrordiablo	*clear	110	5265	5265	30	30	30	30	30	30					UberDiablo															
+rathmaskeleton	skeleton8		*clear	110																												
+rathma	summoner	rathma	*clear	110	3488	3488	30	25	75	50	50	0						rathmaskeleton	Bone Spirit	25	Poison Nova	20	Bone Spear	28	Teeth	30	Lower Resist	12				
+mendeln	radament	mendeln	*clear	110	4275	4275	30	25	65	40	40	0																				
+lucion	ubermephisto	lucion	*clear	110	12000	12000	30	30	30	30	30	30																				
+ubermephisto																													PD2 Uber Mephisto	PD2 Uber Mephisto	PD2 Uber Mephisto	
+uberdiablo																													PD2 Uber Diablo	PD2 Uber Diablo	PD2 Uber Diablo	
+uberbaal																													PD2 Uber Baal	PD2 Uber Baal	PD2 Uber Baal	
+crownest1																																1
+crownest2																																1
+crownest3																																1
+frogdemon1																																1
+frogdemon2																																1
+frogdemon3																																1
+sandmaggot1																																1
+sandmaggot2																																1
+sandmaggot3																																1
+sandmaggot4																																1
+sandmaggot5																																1
+suicideminion6																																1
+ancientbarb1																																1
+ancientbarb2																																1
+ancientbarb3																																1
+baaltaunt																																1

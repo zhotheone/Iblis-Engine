@@ -1,0 +1,272 @@
+--- a/Source/D2Client/GAME/SCmd.cpp
++++ b/Source/D2Client/GAME/SCmd.cpp
+@@ -2876,6 +2876,8 @@
+         ROSTER_SetPartyLife(pPacket->dwUnitGUID, pPacket->nLife * 100 / 128);
+ }
+ 
++extern "C" const wchar_t* IBLIS_HeraldTierName(int nNameSeed);   // Iblis Engine: engine/platform/Mods.cpp (0679)
++
+ // 0x0045F190
+ void __fastcall sSCmd_NewMonsterEx(D2GSPacketSrvAC* pPacket)
+ {
+@@ -2915,7 +2917,10 @@
+         int nModIndex = 0;
+         for (unsigned char nMod = (unsigned char)BITMANIP_Read(&tBuffer, 8); nMod; nMod = (unsigned char)BITMANIP_Read(&tBuffer, 8))
+             aMods[nModIndex++] = nMod;
+-        nPalette = (unsigned char)BITMANIP_Read(&tBuffer, 16);
++        // Iblis Engine (0679): 1.14d keeps the name seed's low byte; a Herald's names its tier, so it is kept whole
++        nPalette = (unsigned short)BITMANIP_Read(&tBuffer, 16);
++        if (!IBLIS_HeraldTierName(nPalette))
++            nPalette = (unsigned char)nPalette;
+         if (BITMANIP_Read(&tBuffer, 1)) nOwnerGUID = BITMANIP_Read(&tBuffer, 32);
+     }
+     D2UnitSpawnStrc tSpawn;
+--- a/Source/D2Client/UNIT/MonUnique.cpp
++++ b/Source/D2Client/UNIT/MonUnique.cpp
+@@ -235,6 +235,8 @@
+     }
+ }
+ 
++extern "C" const wchar_t* IBLIS_HeraldTierName(int nNameSeed);   // Iblis Engine: engine/platform/Mods.cpp (0679)
++
+ // 0x004AC870
+ void __fastcall MONUNIQUE_SetMonsterHoverName(D2UnitStrc* pUnit, int nMode, int bShow)
+ {
+@@ -290,6 +292,15 @@
+         MONSTERS_SetMonsterNameInMonsterData(pUnit, wszName);
+         return;
+     }
++
++    // Iblis Engine (0679): a Herald's name is its tier's
++    if (const wchar_t* wszHerald = IBLIS_HeraldTierName(nNameSeed))
++    {
++        for (int i = 0; wszHerald[i] && i < 299; ++i)
++            wszName[i].wChar = (unsigned short)wszHerald[i];
++        MONSTERS_SetMonsterNameInMonsterData(pUnit, wszName);
++        return;
++    }
+ 
+     SEED_InitLowSeed(pSeed, nNameSeed);
+     if (nMode == 12)
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp
+@@ -821,6 +821,21 @@
+     return nRow >= 0 && nRow < sgtDataTables.nItemStatCostTxtRecordCount ? nRow : -1;
+ }
+ 
++// Iblis Engine (engine/patches/0679): D2R's states "herald" (bHerald) and "desecrated" by name, not as rows 228 and 189, so that
++// a mod can add them alone; past every row when the table has none
++extern "C" int IBLIS_HeraldState(int bHerald)
++{
++    static int s_anRow[2] = { -1, -1 };
++    int& nRow = s_anRow[bHerald != 0];
++    if (nRow < 0 && sgtDataTables.pStatesLinker)
++    {
++        nRow = FOG_GetLinkIndex(sgtDataTables.pStatesLinker, bHerald ? "herald" : "desecrated", 0);
++        if (nRow < 0)
++            nRow = 0x7FFFFFFF;
++    }
++    return nRow < 0 ? 0x7FFFFFFF : nRow;
++}
++
+ // Iblis Engine (engine/patches/0293): a missiles.txt row's number by its Missile name, -1 when the table has none
+ extern "C" int IBLIS_MissileIdByName(const char* szMissile)
+ {
+--- a/Source/D2Common/ITEMS/Items.cpp
++++ b/Source/D2Common/ITEMS/Items.cpp
+@@ -3542,6 +3542,23 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // Iblis Engine: engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++
++// Iblis Engine (engine/patches/0679): a mod's itemstatcost.txt SaveMin, the least value a stat has on an item, 0 for none. 1.14d
++// can't save a value under -(Save Add): with SaveMin it is written wrapped round, at the top of the save bits' range (a
++// resistance of -90 as 216), and read back as what it was. Every other value keeps 1.14d's bits, so items saved before read as before.
++static int ITEMS_IblisSaveMin(int nStatId)
++{
++    static const int nColumn = IBLIS_ModColumnId("itemstatcost", "savemin");
++    return nColumn < 0 ? 0 : IBLIS_ModColumnInt(nColumn, nStatId, 0);
++}
++
++static unsigned int ITEMS_IblisSaveValue(int nStatId, int nSaved, int nSaveBits)
++{
++    return nSaved < 0 && nSaveBits < 31 && ITEMS_IblisSaveMin(nStatId) < 0 ? nSaved & ((1 << nSaveBits) - 1) : nSaved;
++}
++
+ // 0x0062AC80
+ static void __stdcall ITEMS_ReadStatFromItemBitstream(D2BitBufferStrc* pBuffer, D2StatListStrc* pStatList, D2ItemStatCostTxt* pItemStatCostTxtRecord, int nStatId, unsigned int dwVersion, int n109)
+ {
+@@ -3622,7 +3639,11 @@
+         nParam = (unsigned short)BITMANIP_Read(pBuffer, nParamBits);
+ 
+     const unsigned int nValue = BITMANIP_Read(pBuffer, nSaveBits);
+-    STATLIST_SetStatIfListIsValid(pStatList, nStatId, (nValue - nSaveAdd) << pItemStatCostTxtRecord->nValShift, nParam);
++    int nRead = (int)nValue - nSaveAdd;
++    const int nSaveMin = ITEMS_IblisSaveMin(nStatId);   // Iblis Engine (0679)
++    if (nSaveMin < 0 && nSaveBits < 31 && nRead >= nSaveMin + (1 << nSaveBits))
++        nRead -= 1 << nSaveBits;
++    STATLIST_SetStatIfListIsValid(pStatList, nStatId, nRead << pItemStatCostTxtRecord->nValShift, nParam);
+ }
+ 
+ 
+@@ -7473,7 +7494,7 @@
+ 
+                     if (pItemStatCostTxtRecord->nSaveBits > 0)
+                     {
+-                        ITEMS_WriteBitsInl(pItemStatCostTxtRecord->nSaveBits, pItemStatCostTxtRecord->dwSaveAdd + nValue, pBuffer);
++                        ITEMS_WriteBitsInl(pItemStatCostTxtRecord->nSaveBits, ITEMS_IblisSaveValue(nStatId, pItemStatCostTxtRecord->dwSaveAdd + nValue, pItemStatCostTxtRecord->nSaveBits), pBuffer);
+                     }
+                         }
+                     }
+@@ -7538,7 +7559,7 @@
+ 
+                     if (pItemStatCostTxtRecord->nSaveBits > 0)
+                     {
+-                        ITEMS_WriteBitsInl(pItemStatCostTxtRecord->nSaveBits, pItemStatCostTxtRecord->dwSaveAdd + nValue, pBuffer);
++                        ITEMS_WriteBitsInl(pItemStatCostTxtRecord->nSaveBits, ITEMS_IblisSaveValue(nStatId, pItemStatCostTxtRecord->dwSaveAdd + nValue, pItemStatCostTxtRecord->nSaveBits), pBuffer);
+                     }
+                     break;
+                 }
+--- a/Source/D2Game/GAME/Game.cpp
++++ b/Source/D2Game/GAME/Game.cpp
+@@ -2314,6 +2314,7 @@
+ }
+ 
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp (0444)
++extern "C" int IBLIS_HeraldState(int bHerald);   // D2Common DATATBLS/DataTbls.cpp (0679)
+ static void __fastcall IBLIS_TestHeraldClient(D2ClientStrc* pClient, void* pContext)
+ {
+     IblisTestHerald* pTest = (IblisTestHerald*)pContext;
+@@ -2344,7 +2345,7 @@
+         for (int i = 0; pUMods && i < 9 && pUMods[i]; ++i)
+             n += sprintf(szLine + n, " %d", pUMods[i]);
+         sprintf(szLine + n, ", damage %%%d, regen %d, state herald %d", STATLIST_UnitGetStatValue(pHerald, STAT_DAMAGEPERCENT, 0),
+-            STATLIST_UnitGetStatValue(pHerald, STAT_HPREGEN, 0), STATES_CheckState(pHerald, 228));
++            STATLIST_UnitGetStatValue(pHerald, STAT_HPREGEN, 0), IBLIS_HeraldState(1) < sgptDataTables->nStatesTxtRecordCount && STATES_CheckState(pHerald, IBLIS_HeraldState(1)));
+     }
+     IBLIS_ModLogLine(szLine);
+     if (pHerald)
+--- a/Source/D2Game/ITEMS/ItemMode.cpp
++++ b/Source/D2Game/ITEMS/ItemMode.cpp
+@@ -2327,13 +2327,14 @@
+ extern "C" int IBLIS_TerrorLevelForGame(int nLevel, int nActMask);
+ extern "C" int IBLIS_TerrorHeraldTier(int nDifficulty, int nTier, int* pnValues, int nValues);
+ 
++extern "C" int IBLIS_HeraldState(int bHerald);   // D2Common DATATBLS/DataTbls.cpp (0679)
+ static int ITEMS_IblisTerrorTreasureLevel(D2GameStrc* pGame, D2UnitStrc* pMonster, int* pnLevel)
+ {
+     D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pMonster);
+     if (!pRoom || !IBLIS_TerrorLevelForGame(DUNGEON_GetLevelIdFromRoom(pRoom), pGame->pad0x6F))
+         return 0;
+     *pnLevel = STATLIST_UnitGetStatValue(pMonster, STAT_LEVEL, 0);
+-    const int nStateHerald = 228, nStatHeraldTier = IBLIS_HeraldTierStat();   // D2R's states.txt herald, itemstatcost.txt heraldtier (0444)
++    const int nStateHerald = IBLIS_HeraldState(1), nStatHeraldTier = IBLIS_HeraldTierStat();   // D2R's herald and heraldtier (0444, 0679)
+     if (nStateHerald < sgptDataTables->nStatesTxtRecordCount && nStatHeraldTier >= 0
+         && STATES_CheckState(pMonster, nStateHerald))
+     {
+--- a/Source/D2Game/ITEMS/Items.cpp
++++ b/Source/D2Game/ITEMS/Items.cpp
+@@ -2362,6 +2362,7 @@
+ 
+ // Iblis Engine (engine/patches/0444): D2R's heraldtier found by name, not as row 367, which a mod's own rows may hold
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++extern "C" int IBLIS_HeraldState(int bHerald);   // D2Common DATATBLS/DataTbls.cpp (0679)
+ static int IBLIS_HeraldTierStat()
+ {
+     static int s_nStat = -2;
+@@ -2455,7 +2456,7 @@
+         }
+         if (!_stricmp(szName, "MonsterTestElite") && !_stricmp(szArg, "herald"))
+         {
+-            const int nStateHerald = 228;   // D2R's states.txt herald
++            const int nStateHerald = IBLIS_HeraldState(1);   // D2R's states.txt herald
+             return t.pMonster && t.pMonster->dwUnitType == UNIT_MONSTER && nStateHerald < sgptDataTables->nStatesTxtRecordCount
+                 && STATES_CheckState(t.pMonster, nStateHerald);
+         }
+--- a/Source/D2Game/MONSTER/MonsterMode.cpp
++++ b/Source/D2Game/MONSTER/MonsterMode.cpp
+@@ -672,6 +672,7 @@
+ 
+ extern "C" int IBLIS_TerrorLevelForGame(int nLevel, int nActMask);
+ extern "C" const char* IBLIS_ModTerrorTreasure(int bSuperUnique, int nRecord, int nDifficulty, int nKind);
++extern "C" int IBLIS_HeraldState(int bHerald);   // D2Common DATATBLS/DataTbls.cpp (0679)
+ 
+ // 0x005A6600
+ extern "C" int IBLIS_DropByBehaviour(D2GameStrc* pGame, D2UnitStrc* pMonster, D2UnitStrc* pPlayer, int nLevelId, int nItemLevel,
+@@ -732,7 +733,7 @@
+     if (pGame->bExpansion && IBLIS_TerrorLevelForGame(nLevelId, pGame->pad0x6F))
+     {
+         // and a Herald (state herald, D2R's 228) its class's TreasureClassHerald (engine/patches/0147), when it has one
+-        const int nStateHerald = 228;
++        const int nStateHerald = IBLIS_HeraldState(1);
+         const int bHerald = nSuperUniqueId == -1 && nStateHerald < sgptDataTables->nStatesTxtRecordCount && STATES_CheckState(hUnit, nStateHerald)
+             && IBLIS_ModTerrorTreasure(0, hUnit->dwClassId, nDifficulty, 3);
+         const int nKind = bHerald ? 3 : MONSTERUNIQUE_CheckMonTypeFlag(hUnit, 4) ? 1 : MONSTERUNIQUE_CheckMonTypeFlag(hUnit, 8) ? 2 : 0;
+--- a/Source/D2Game/MONSTER/MonsterUnique.cpp
++++ b/Source/D2Game/MONSTER/MonsterUnique.cpp
+@@ -3102,6 +3102,10 @@
+ }
+ 
+ 
++// Iblis Engine (0679): the name seeds that say a Herald's tier; IBLIS_HeraldTierName is a mod's string for one, or 0
++static const int IBLIS_HERALD_NAME_SEED = 0xFFE0;
++extern "C" const wchar_t* IBLIS_HeraldTierName(int nNameSeed);   // engine/platform/Mods.cpp
++
+ // 0x005A0CE0
+ void __fastcall MONSTERUNIQUE_UMod1_RandomName(D2UnitStrc* pUnit, int nUMod, int bUnique)
+ {
+@@ -3111,6 +3115,8 @@
+         if (pUnit->dwUnitType == UNIT_MONSTER && pUnit->pMonsterData)
+         {
+             pUnit->pMonsterData->wNameSeed = nRand;
++            if (IBLIS_HeraldTierName(pUnit->pMonsterData->wNameSeed))   // Iblis Engine (0679): only a Herald has its name
++                pUnit->pMonsterData->wNameSeed = 0;
+         }
+     }
+ }
+@@ -4024,8 +4030,9 @@
+     IBLIS_HERALD_MAX_UMODS, IBLIS_HERALD_VALUES
+ };
+ 
+-static const int IBLIS_STATE_DESECRATED = 189;   // D2R's states.txt rows, which the Resurrected mod adds
+-static const int IBLIS_STATE_HERALD = 228;
++extern "C" int IBLIS_HeraldState(int bHerald);   // D2Common DATATBLS/DataTbls.cpp (0679)
++#define IBLIS_STATE_DESECRATED IBLIS_HeraldState(0)   // D2R's states.txt rows, by name (0679)
++#define IBLIS_STATE_HERALD IBLIS_HeraldState(1)
+ // Iblis Engine (engine/patches/0444): D2R's heraldtier found by name, not as row 367, which a mod's own rows may hold
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
+ static int IBLIS_HeraldTierStat()
+@@ -4131,6 +4138,9 @@
+     AIGENERAL_ExecuteCallbackOnMinions(pHerald, (void*)(D2_INTPTR)nTier, anValues, MONSTERUNIQUE_IblisHeraldMinion);
+     if (IBLIS_STATE_HERALD < sgptDataTables->nStatesTxtRecordCount)
+         STATES_ToggleState(pHerald, IBLIS_STATE_HERALD, 1);
++    // its name is its tier's, a mod's string "HeraldTier1" and on: the name seed tells the client (MonUnique.cpp, 0679)
++    if (IBLIS_HeraldTierName(IBLIS_HERALD_NAME_SEED + nTier))
++        MONSTERUNIQUE_SetNameSeed(pHerald, (unsigned short)(IBLIS_HERALD_NAME_SEED + nTier));
+     return pHerald;
+ }
+ 
+@@ -4144,7 +4154,7 @@
+ D2UnitStrc* __fastcall D2GAME_CreateMissile(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nMissileId, int nX, int nY); // 0x0056EDE0
+ int __fastcall CLIENTS_GetUnitY(D2UnitStrc* pUnit); // 0x0045AE20
+ extern "C" int IBLIS_TerrorHeraldChance(int nDifficulty, int nTier, int nKills);
+-static const int IBLIS_MISSILE_HERALDSPAWNER = 737;
++extern "C" int IBLIS_MissileIdByName(const char* szMissile);   // D2Common DATATBLS/DataTbls.cpp
+ void __fastcall IBLIS_SendHeraldIre(D2GameStrc* pGame);   // GAME/Clients.cpp (0254)
+ 
+ struct IblisHeraldGame
+@@ -4271,9 +4281,10 @@
+     if (nChance <= 0 || (unsigned __int64)nRoll * 10000 >> 32 >= (unsigned __int64)nChance)
+         return;
+ 
+-    if (IBLIS_MISSILE_HERALDSPAWNER < sgptDataTables->nMissilesTxtRecordCount)
++    static const int nSpawner = IBLIS_MissileIdByName("heraldspawner");   // by name, not as row 737 (0679)
++    if (nSpawner >= 0)
+     {
+-        D2GAME_CreateMissile(pGame, pPlayer, 0, 1, IBLIS_MISSILE_HERALDSPAWNER, CLIENTS_GetUnitX(pPlayer), CLIENTS_GetUnitY(pPlayer));
++        D2GAME_CreateMissile(pGame, pPlayer, 0, 1, nSpawner, CLIENTS_GetUnitX(pPlayer), CLIENTS_GetUnitY(pPlayer));
+         // Iblis Engine (0254): every client is told, as D2R's token gain (0x140498470) sends event message 0x5A/0x18;
+         // this trigger has no token stage, so the ire comes with the spawner (GAME/Clients.cpp, D2Client's type 116)
+         IBLIS_SendHeraldIre(pGame);

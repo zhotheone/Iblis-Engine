@@ -1,0 +1,4 @@
+state	sunderfull	sunder-res-reduce
+amplifydamage	1	
+decrepify	1	
+coldmastery		1

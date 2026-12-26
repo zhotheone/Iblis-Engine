@@ -1,5 +1,8 @@
 # Heralds: what D2R's code shows, and the plan (2026-12-08)
 
+Since 0679 any mod can have Heralds, not only one with D2R's tables: docs/MODDING.md, "D2R's game mode". The rest of this page is
+about D2R's.
+
 Heralds are Reign of the Warlock's Terror Zone bosses, and in D2R 3.4 they are the only source of Sunder charms. The
 Resurrected mod plays as Reign of the Warlock, so it needs them (docs/RESURRECTED.md; the owner's ruling,
 2026-12-08). This page sets out:

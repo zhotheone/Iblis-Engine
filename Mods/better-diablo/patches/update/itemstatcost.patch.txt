@@ -1,0 +1,14 @@
+*row	Stat	SaveMin	Save Bits	Save Add	descpriority	descfunc	descval	descstrpos	descstrneg
+37	damageresist	-105							
+38	magicresist	-105							
+40	fireresist	-105							
+42	lightresist	-105							
+44	coldresist	-105							
+46	poisonresist	-105							
+188	item_pierce_cold_immunity		9	0	159	3	0	ModSundercold	ModSundercold
+190	item_pierce_fire_immunity		9	0	159	3	0	ModSunderfire	ModSunderfire
+191	item_pierce_light_immunity		9	0	159	3	0	ModSunderltng	ModSunderltng
+192	item_pierce_poison_immunity		9	0	159	3	0	ModSunderpois	ModSunderpois
+193	item_pierce_damage_immunity		9	0	159	3	0	ModSunderdmg	ModSunderdmg
+194	item_pierce_magic_immunity		9	0	159	3	0	ModSundermag	ModSundermag
+358	passive_mag_mastery				88	4	1	ModMagicSkillDamage	ModMagicSkillDamage

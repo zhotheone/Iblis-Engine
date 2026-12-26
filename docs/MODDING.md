@@ -2300,6 +2300,16 @@ A mod's own `desecratedzones.json` can have more than D2R's (0675; `Mods/better-
 `label` and `zone_label` are the automap's words. In a difficulty's `defaults`, `density_percent` is how many percent more
 monsters a zone has. A difficulty the file leaves out has no zones when `after_baal` is set.
 
+Heralds in a mod of its own (0679; `Mods/better-diablo` has them). A difficulty's `defaults` with `max_herald_tiers` and
+`herald_tiers` has Heralds in the `expansion` block too. They need the states `herald` and `desecrated` in states.txt and a
+missile `heraldspawner` in missiles.txt, all found by name, not by D2R's row. `herald_treasure_class` there names the treasure
+class of a Herald whose monstats.txt row gives none, and a string `HeraldTier1` (to `HeraldTier9`) names the Heralds of that tier;
+without one they have a unique monster's name.
+
+itemstatcost.txt `SaveMin` (0679): the least value the stat can have on an item. 1.14d can't save a value under minus `Save Add`: a
+resistance of -90 came back from a save as +166. With `SaveMin` such a value is saved in the top of the save bits' range and read
+back as it was; items saved before read the same as long as none had 2^`Save Bits` + `SaveMin` or more (151 for a resistance with -105).
+
 ### Shared stash
 
 With a mod's `sharedStashPages` in a game saved to local files (single player; not an open or TCP/IP game), the

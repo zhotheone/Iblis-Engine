@@ -51,6 +51,45 @@ Pit, Drifter Cavern, the Worldstone Keep and the key bosses' three areas. Abaddo
 Every 15 minutes another area of Hell is corrupted, for a character that has killed Baal there. The automap (Tab) names it. Its
 monsters are level 85, there are 30% more of them, and they drop more Worldstone Shards and the Talisman of Transgression.
 
+### Heralds
+
+After Diablo II: Resurrected's Heralds of Terror. From the 52nd kill in a corrupted zone, each kill can bring a
+Herald, a unique monster in a red glow with a pack of minions. The chance grows with the kills, to 2.7% for the first Herald and
+1.2% for the strongest. Killing one makes the next stronger, through the game. About 1 or 2 come in 150 kills, 6 in 500.
+
+| Herald of | Life | Damage | Minions | Items |
+|---|---|---|---|---|
+| Fright | 11 times | +50% | 6 | 2 |
+| Dread | 13.5 times | +75% | 8 | 2 |
+| Fear | 16 times | +100% | 10 | 3 |
+| Horror | 18.5 times | +125% | 12 | 3 |
+| Terror | 21 times | +150% | 14 | 4 |
+
+About one item in 50 is a **Latent Sunder Charm**, and one in 28 a Worldstone Shard. Nothing else drops the charms.
+
+### Sunder charms
+
+A grand charm for level 75; you can carry one. While you carry it, monsters immune to its element have 95% resistance instead, and
+what lowers resistance then works on them. It takes from your own resistance.
+
+| Charm | Element | Latent | Renewed | Renewed with, beside the Latent charm |
+|---|---|---|---|---|
+| Cold Rupture | Cold | -70 to -90% | -70% | Lum, Perfect Sapphire, Worldstone Shard |
+| Flame Rift | Fire | -70 to -90% | -70% | Io, Perfect Ruby, Worldstone Shard |
+| Crack of the Heavens | Lightning | -70 to -90% | -70% | Fal, Perfect Topaz, Worldstone Shard |
+| Rotting Fissure | Poison | -70 to -90% | -70% | Ko, Perfect Emerald, Worldstone Shard |
+| Bone Break | Physical | -10 to -20% | -10% | Pul, Perfect Amethyst, Worldstone Shard |
+| Black Cleft | Magic | -45 to -65% | -45% | Mal, Perfect Diamond, 3 Worldstone Shards |
+
+A Renewed charm also has one modifier of each kind:
+
+- 5-15% damage with its element's skills, or 5-10% off enemies' resistance to it. Bone Break has 75-100% enhanced damage, Black
+  Cleft 10-15% magic skill damage.
+- 14-25% magic find, or 20-55% gold.
+- 10-65 life, or 10-75 mana.
+- 5-10% faster run, 12-24% faster hit recovery, or 3-8 to all attributes.
+- 5-10 less magic damage taken, or 5-10 less physical.
+
 ## Corruption
 
 An item + a **Worldstone Shard** in the cube is corrupted, for good. It can't be corrupted twice; other recipes still work on it.
@@ -120,6 +159,8 @@ fly twice as fast and hit without a delay.
 - The Vampiric amulet has no shorter curses, a property 1.14d doesn't have.
 - Arrows and bolts can't be crafted.
 - Corruption has no "curse resistance" or "curse duration" modifiers, and doesn't work on arrows and bolts.
+- Heralds and Sunder charms are Diablo II: Resurrected's, with this mod's own odds: its Heralds come about half as often a kill, and
+  drop Latent charms several times as often. Black Cleft can't lower enemies' magic resistance.
 - The drop rates of shards, sigils and the other parts, the zones' extra monsters and the four new bosses' life are this mod's own
   picks: Project Diablo 2 doesn't publish them, or has them for its stronger characters.
 - The new bosses wear 1.14d's looks and fight with 1.14d's minds: Rathma as the Summoner with bone and poison spells, Mendeln as

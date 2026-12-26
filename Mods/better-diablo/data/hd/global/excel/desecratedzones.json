@@ -11,12 +11,130 @@
    "game_difficulties": {
     "expansion": {
      "hell": {
+      "max_herald_tiers": 5,
       "defaults": {
        "bound_incl_min": 85,
        "bound_incl_max": 85,
        "boost_level": 0,
        "boost_experience_percent": 0,
-       "density_percent": 30
+       "density_percent": 30,
+       "herald_treasure_class": "PD2 Herald",
+       "herald_tiers": [
+        {
+         "zone_chance_slope": 0.04,
+         "zone_chance_midpoint": 56.0,
+         "zone_chance_asymptote": 5.0,
+         "zone_chance_vertical_shift": -2.3,
+         "herald_health_boost_percent": 1000,
+         "herald_damage_boost_percent": 50,
+         "minion_health_boost_percent": 250,
+         "minion_damage_boost_percent": 10,
+         "minion_behavior": 1,
+         "min_minions": 6,
+         "max_minions": 6,
+         "min_unique_mods": 3,
+         "max_unique_mods": 3,
+         "unique_mod_chance_boosts": [
+          {
+           "unique_mod": 30,
+           "boost": 1,
+           "behavior": 1
+          }
+         ]
+        },
+        {
+         "zone_chance_slope": 0.04,
+         "zone_chance_midpoint": 44.0,
+         "zone_chance_asymptote": 3.5,
+         "zone_chance_vertical_shift": -1.7,
+         "herald_health_boost_percent": 1250,
+         "herald_damage_boost_percent": 75,
+         "herald_treasure_class_level_boost": 3,
+         "minion_health_boost_percent": 375,
+         "minion_damage_boost_percent": 20,
+         "minion_behavior": 1,
+         "min_minions": 8,
+         "max_minions": 8,
+         "min_unique_mods": 3,
+         "max_unique_mods": 3,
+         "unique_mod_chance_boosts": [
+          {
+           "unique_mod": 30,
+           "boost": 1,
+           "behavior": 1
+          }
+         ]
+        },
+        {
+         "zone_chance_slope": 0.04,
+         "zone_chance_midpoint": 44.0,
+         "zone_chance_asymptote": 3.5,
+         "zone_chance_vertical_shift": -1.7,
+         "herald_health_boost_percent": 1500,
+         "herald_damage_boost_percent": 100,
+         "herald_treasure_class_level_boost": 6,
+         "minion_health_boost_percent": 500,
+         "minion_damage_boost_percent": 30,
+         "minion_behavior": 1,
+         "min_minions": 10,
+         "max_minions": 10,
+         "min_unique_mods": 4,
+         "max_unique_mods": 4,
+         "unique_mod_chance_boosts": [
+          {
+           "unique_mod": 30,
+           "boost": 1,
+           "behavior": 1
+          }
+         ]
+        },
+        {
+         "zone_chance_slope": 0.05,
+         "zone_chance_midpoint": 47.0,
+         "zone_chance_asymptote": 2.0,
+         "zone_chance_vertical_shift": -0.6,
+         "herald_health_boost_percent": 1750,
+         "herald_damage_boost_percent": 125,
+         "herald_treasure_class_level_boost": 9,
+         "minion_health_boost_percent": 625,
+         "minion_damage_boost_percent": 40,
+         "minion_behavior": 1,
+         "min_minions": 12,
+         "max_minions": 12,
+         "min_unique_mods": 4,
+         "max_unique_mods": 4,
+         "unique_mod_chance_boosts": [
+          {
+           "unique_mod": 30,
+           "boost": 1,
+           "behavior": 1
+          }
+         ]
+        },
+        {
+         "zone_chance_slope": 0.08,
+         "zone_chance_midpoint": 42.0,
+         "zone_chance_asymptote": 1.25,
+         "zone_chance_vertical_shift": -0.065,
+         "herald_health_boost_percent": 2000,
+         "herald_damage_boost_percent": 150,
+         "herald_treasure_class_level_boost": 12,
+         "minion_health_boost_percent": 750,
+         "minion_damage_boost_percent": 50,
+         "minion_behavior": 1,
+         "min_minions": 14,
+         "max_minions": 14,
+         "min_unique_mods": 4,
+         "max_unique_mods": 4,
+         "unique_mod_chance_boosts": [
+          {
+           "unique_mod": 30,
+           "boost": 1,
+           "behavior": 1
+          }
+         ]
+        }
+       ]
       }
      }
     }

@@ -580,3 +580,9 @@ Three sigils -> Relic of the Ancients			3	sg1	sg2	sg3		rla													1	100				
 Vision of Terror			3	pvs	bss	pde		vot													1	100				0		
 Voidstone			3	tjb	spv	"cm2,uni"		vst													1	100				0		
 Shadow of Hatred			3	dmi	tot	fom		soh													1	100				0		
+Latent Cold Rupture -> Renewed			4	Latent Cold Rupture	r17	gpb	wss	Renewed Cold Rupture													1	100				0	75	
+Latent Flame Rift -> Renewed			4	Latent Flame Rift	r16	gpr	wss	Renewed Flame Rift													1	100				0	75	
+Latent Crack of the Heavens -> Renewed			4	Latent Crack of the Heavens	r19	gpy	wss	Renewed Crack of the Heavens													1	100				0	75	
+Latent Rotting Fissure -> Renewed			4	Latent Rotting Fissure	r18	gpg	wss	Renewed Rotting Fissure													1	100				0	75	
+Latent Bone Break -> Renewed			4	Latent Bone Break	r21	gpv	wss	Renewed Bone Break													1	100				0	75	
+Latent Black Cleft -> Renewed			6	Latent Black Cleft	r23	gpw	"wss,qty=3"	Renewed Black Cleft													1	100				0	75	

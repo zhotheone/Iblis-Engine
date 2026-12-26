@@ -1,0 +1,11 @@
+code	PickMode	Prop1	ModMin1	ModMax1	Chance1	Prop2	ModMin2	ModMax2	Chance2	Prop3	ModMin3	ModMax3	Chance3
+sunder-cold	2	extra-cold	5	15	1	pierce-cold	5	10	1				
+sunder-fire	2	extra-fire	5	15	1	pierce-fire	5	10	1				
+sunder-ltng	2	extra-ltng	5	15	1	pierce-ltng	5	10	1				
+sunder-pois	2	extra-pois	5	15	1	pierce-pois	5	10	1				
+sunder-dmg	2	dmg%	75	100	1								
+sunder-mag	2	extra-mag	10	15	1								
+sunder-find	2	mag%	14	25	1	gold%	20	55	1				
+sunder-life	2	hp	10	65	1	mana	10	75	1				
+sunder-speed	2	move1	5	10	1	balance1	12	24	3	all-stats	3	8	1
+sunder-guard	2	red-mag	5	10	1	red-dmg	5	10	1				
