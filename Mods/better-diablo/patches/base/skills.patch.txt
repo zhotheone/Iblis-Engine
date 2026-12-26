@@ -1,6 +1,42 @@
-skill	calc1	calc2	Param3	Param4	Param8	ToHit	LevToHit	splashradius	srvstfunc	cltstfunc	calc3	calc5	Param1	Param5	Param6	SrcDam	Param2
-Zeal	3	ln34+skill('Sacrifice'.blvl)*par8	30	25	20	35	20	1									
-Fend	3	ln34+skill('Jab'.blvl)*par8	100	25	20	80	6	1	37	53							
-Fury	3	ln34+skill('Feral Rage'.blvl)*par8	100	8	4	235	10	1									
-Multiple Shot	min(25,ln12)					8	6				3	ln56	5	50	4	128	
-Strafe	min(par3+lvl-1,par4)	ln12+skill('Penetrate'.blvl)*par8	2	5	10	80	6						80	28		128	12
+skill	calc1	calc2	Param3	Param4	Param8	ToHit	LevToHit	splashradius	srvstfunc	cltstfunc	calc3	calc5	Param1	Param5	Param6	SrcDam	Param2	EDmgSymPerCalc	Param7	auralencalc	aurastat4	aurastatcalc4	DmgSymPerCalc	sumskill2	sumsk2calc
+Zeal	3	ln34+skill('Sacrifice'.blvl)*par8	30	25	20	35	20	1																	
+Fend	3	ln34+skill('Jab'.blvl)*par8	100	25	20	80	6	1	37	53															
+Fury	3	ln34+skill('Feral Rage'.blvl)*par8	100	8	4	235	10	1																	
+Multiple Shot	min(25,ln12)					8	6				3	ln56	5	50	4	128									
+Strafe	min(par3+lvl-1,par4)	ln12+skill('Penetrate'.blvl)*par8	2	5	10	80	6						80	28		128	12								
+Power Strike					14													(skill('Lightning Strike'.blvl)+skill('Lightning Bolt'.blvl)+skill('Charged Strike'.blvl))*par8							
+Charged Strike					14													(skill('Lightning Strike'.blvl)+skill('Lightning Bolt'.blvl)+skill('Power Strike'.blvl))*par8							
+Lightning Strike					11													(skill('Charged Strike'.blvl)+skill('Lightning Bolt'.blvl)+skill('Power Strike'.blvl))*par8							
+Exploding Arrow					14																				
+Plague Javelin					14																				
+Guided Arrow	ln34+skill('Multiple Shot'.blvl)*par8				12																				
+Inferno					16																				
+Blaze					6													skill('Warmth'.blvl)*par8							
+Nova					5													skill('Static Field'.blvl)*par8							
+Thunder Storm					7													skill('Static Field'.blvl)*par8							
+Chilling Armor					9																				
+Bone Spear					8																				
+Bone Spirit					8																				
+Holy Bolt																			20						
+Holy Fire					21														10						
+Find Item	dm12+skill('Find Potion'.blvl)*par8				1																				
+Frenzy																				par7+skill('Increased Stamina'.blvl)*10					
+Berserk	ln12+(skill('Howl'.blvl)+skill('Battle Orders'.blvl))*par8																								
+Grim Ward					5																damageresist	0-skill('Find Potion'.blvl)*par8			
+Raven					12																		(skill('Summon Spirit Wolf'.blvl)+skill('Summon Fenris'.blvl)+skill('Summon Grizzly'.blvl))*par8		
+Plague Poppy					10													skill('Rabies'.blvl)*par8						Rabies	skill('Rabies'.blvl)
+Molten Boulder																			12						
+Rabies					20																				
+Shock Wave					10																				
+Volcano																			16						
+Twister		par2+par7*skill('Arctic Blast'.blvl)																	2						
+Armageddon															18								skill('Volcano'.blvl)*par6		
+Fire Trauma					11													(skill('Shock Field'.blvl)+skill('Charged Bolt Sentry'.blvl)+skill('Lightning Sentry'.blvl)+skill('Wake of Fire Sentry'.blvl)+skill('Inferno Sentry'.blvl))*par8							
+Shock Field					17													(skill('Charged Bolt Sentry'.blvl)+skill('Lightning Sentry'.blvl))*par8							
+Charged Bolt Sentry					9													(skill('Fire Trauma'.blvl)+skill('Lightning Sentry'.blvl))*par8							
+Wake of Fire Sentry					10																				
+Lightning Sentry					18													(skill('Shock Field'.blvl)+skill('Charged Bolt Sentry'.blvl))*par8							
+Inferno Sentry					18													(skill('Fire Trauma'.blvl)+skill('Wake of Fire Sentry'.blvl))*par8							
+Blade Sentinel					10																		(skill('Blade Fury'.blvl)+skill('Blade Shield'.blvl))*par8		
+Blade Fury					10																		(skill('Blade Sentinel'.blvl)+skill('Blade Shield'.blvl))*par8		
+Blade Shield					10																		(skill('Blade Sentinel'.blvl)+skill('Blade Fury'.blvl))*par8		

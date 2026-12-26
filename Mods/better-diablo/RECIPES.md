@@ -153,8 +153,8 @@ fly twice as fast and hit without a delay.
 
 ## Not as in Project Diablo 2
 
-- Critical hits still double the damage, and an ethereal weapon still has 50% more. Guided Arrow, the magic, fire and cold arrows,
-  quivers and the skill trees are 1.14d's. Strafe's arrows are as wide as 1.14d's: wider ones miss an enemy close by here.
+- Critical hits still double the damage, and an ethereal weapon still has 50% more. But for their synergies (below), Guided Arrow,
+  the magic, fire and cold arrows, quivers and the skill trees are 1.14d's. Strafe's arrows are as wide as 1.14d's: wider ones miss an enemy close by here.
 - Its rune recipes also take a key. The cube uses up a whole stack, so here they take none.
 - The Vampiric amulet has no shorter curses, a property 1.14d doesn't have.
 - Arrows and bolts can't be crafted.
@@ -165,3 +165,50 @@ fly twice as fast and hit without a delay.
   picks: Project Diablo 2 doesn't publish them, or has them for its stronger characters.
 - The new bosses wear 1.14d's looks and fight with 1.14d's minds: Rathma as the Summoner with bone and poison spells, Mendeln as
   Radament, Lucion as Mephisto.
+
+## Skill synergies
+
+Diablo II: Resurrected's (its 3.4 tables). Only points spent in a skill count, as ever. New ones, per point:
+
+| Skill | From | Bonus |
+|---|---|---|
+| Nova | Static Field | +5% lightning damage |
+| Thunder Storm | Static Field | +7% lightning damage |
+| Guided Arrow | Multiple Shot | +12% damage |
+| Frenzy | Increased Stamina | +0.4 seconds |
+| Berserk | Battle Orders (in place of Shout) | +10% damage |
+| Find Item | Find Potion | +1% chance |
+| Grim Ward | Find Potion | enemies near it take 5% more physical damage |
+| Raven | Spirit Wolf, Dire Wolf, Grizzly | +12% damage each |
+| Poison Creeper | Rabies | +10% poison damage |
+| Twister | Arctic Blast | +20% stun length |
+| Armageddon | Volcano | +18% physical damage |
+| Blade Sentinel, Blade Fury, Blade Shield | each other | +10% damage each |
+
+Stronger, per point:
+
+| Skill | Was | Is |
+|---|---|---|
+| Power Strike, Charged Strike | 10% | 14%, no longer from Lightning Fury |
+| Lightning Strike | 8% | 11%, no longer from Lightning Fury |
+| Exploding Arrow | 12% | 14% |
+| Plague Javelin | 10% | 14% |
+| Inferno | 13% | 16% |
+| Blaze | 4% from Warmth, 1% from Fire Wall | 6% from Warmth |
+| Chilling Armor | 7% | 9% |
+| Bone Spear, Bone Spirit | 7%, 6% | 8% |
+| Holy Bolt's healing | 15% | 20% |
+| Holy Fire | 18% from Resist Fire, 6% from Salvation | 21%, 10% |
+| Molten Boulder's and Volcano's physical damage | 10%, 12% | 12%, 16% |
+| Rabies | 18% | 20% |
+| Shock Wave | 5% | 10% |
+| Fire Blast | 9% | 11%, no longer from Death Sentry |
+| Shock Web | 11% | 17%, no longer from Death Sentry |
+| Charged Bolt Sentry | 6% | 9%, no longer from Death Sentry |
+| Lightning Sentry | 12% | 18%, no longer from Death Sentry |
+| Wake of Fire | 8% | 10% |
+| Wake of Inferno | 10% and 7% | 18%, no longer from Death Sentry |
+
+Not taken: Resurrected's other changes to these skills (base damage, durations, mana), its synergies for Multiple Shot and
+Strafe, which are Project Diablo 2's here, and the ones it only removed (Fire Claws from Volcano and Fissure, Arctic Blast from
+Hurricane, Holy Bolt from Blessed Hammer, Armageddon's fire from Volcano), which stay.

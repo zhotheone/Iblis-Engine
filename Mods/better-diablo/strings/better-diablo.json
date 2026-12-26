@@ -74,5 +74,7 @@
   "HeraldTier2": "Herald of Dread",
   "HeraldTier3": "Herald of Fear",
   "HeraldTier4": "Herald of Horror",
-  "HeraldTier5": "Herald of Terror"
+  "HeraldTier5": "Herald of Terror",
+  "SynChanceplev": "Chance per Level",
+  "SynDamTakenplev": "Damage Taken by Enemies per Level"
 }

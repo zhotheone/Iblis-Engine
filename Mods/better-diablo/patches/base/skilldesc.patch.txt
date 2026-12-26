@@ -1,6 +1,29 @@
-skilldesc	ddam calc1	desccalca2	desccalca3	descline4	desctexta4	desccalca4	dsc3line1	dsc3texta1	dsc3textb1	dsc3calca1	dsc3line2	dsc3texta2	dsc3textb2	dsc3calca2	descdam	descline3	desctexta3	desctextb3	desctextb4	dsc2line1	dsc2texta1	dsc2calca1	dsc2calcb1
-zeal	ln34+skill('Sacrifice'.blvl)*par8	3	ln34+skill('Sacrifice'.blvl)*par8																				
-fend	ln34+skill('Jab'.blvl)*par8	ln34+skill('Jab'.blvl)*par8		7	StrSkill11	3	40	Sksyn	skillname30	2	63	skillname10	Damplev	par8									
-fury	ln34+skill('Feral Rage'.blvl)*par8	ln34+skill('Feral Rage'.blvl)*par8				3	40	Sksyn	Skillname249	2	63	Skillname233	Damplev	par8									
-multiple shot	ln56	min(25,ln12)	ln56	2	StrSkill30	toht									7	2	StrSkill4	StrSkill23	StrSkill23	*clear	*clear	*clear	*clear
-strafe	ln12+skill('Penetrate'.blvl)*par8	ln12+skill('Penetrate'.blvl)*par8	min(par3+lvl-1,par4)	2	StrSkill30	toht	40	Sksyn	skillname26	2	63	skillname23	Damplev	par8					StrSkill23	*clear	*clear	*clear	*clear
+skilldesc	ddam calc1	desccalca2	desccalca3	descline4	desctexta4	desccalca4	dsc3line1	dsc3texta1	dsc3textb1	dsc3calca1	dsc3line2	dsc3texta2	dsc3textb2	dsc3calca2	descdam	descline3	desctexta3	desctextb3	desctextb4	dsc2line1	dsc2texta1	dsc2calca1	dsc2calcb1	dsc3line5	dsc3texta5	dsc3textb5	dsc3calca5	dsc3line3	dsc3texta3	dsc3textb3	dsc3calca3	dsc3calcb5	dsc3line4	dsc3texta4	dsc3textb4	dsc3calca4	dsc2calca2	dsc3line6	dsc3texta6	dsc3textb6	dsc3calca6	dsc3line7	dsc3texta7	dsc3textb7	dsc3calca7
+zeal	ln34+skill('Sacrifice'.blvl)*par8	3	ln34+skill('Sacrifice'.blvl)*par8																																										
+fend	ln34+skill('Jab'.blvl)*par8	ln34+skill('Jab'.blvl)*par8		7	StrSkill11	3	40	Sksyn	skillname30	2	63	skillname10	Damplev	par8																															
+fury	ln34+skill('Feral Rage'.blvl)*par8	ln34+skill('Feral Rage'.blvl)*par8				3	40	Sksyn	Skillname249	2	63	Skillname233	Damplev	par8																															
+multiple shot	ln56	min(25,ln12)	ln56	2	StrSkill30	toht									7	2	StrSkill4	StrSkill23	StrSkill23	*clear	*clear	*clear	*clear																						
+strafe	ln12+skill('Penetrate'.blvl)*par8	ln12+skill('Penetrate'.blvl)*par8	min(par3+lvl-1,par4)	2	StrSkill30	toht	40	Sksyn	skillname26	2	63	skillname23	Damplev	par8					StrSkill23	*clear	*clear	*clear	*clear																						
+power strike																								*clear	*clear	*clear	*clear																		
+charged strike																								*clear	*clear	*clear	*clear																		
+lightning strike																								*clear	*clear	*clear	*clear																		
+guided arrow	clc1	clc1					40	Sksyn	skillname22	2	63	skillname12	Damplev	par8																															
+blaze																												*clear	*clear	*clear	*clear														
+nova							40	Sksyn	skillname48	2	63	skillname42	Ltngdplev	par8																															
+thunder storm							40	Sksyn	skillname57	2	63	skillname42	Ltngdplev	par8																															
+find item		clc1					40	Sksyn	skillname142	2	63	skillname131	SynChanceplev	par8																															
+frenzy																						par7+skill('Increased Stamina'.blvl)*10		42	skillname141	Secplev2	0					4													
+berserk																													skillname149																
+grim ward							40	Sksyn	skillname150	2	63	skillname131	SynDamTakenplev	par8																															
+raven							40	Sksyn	Skillname222	2	63	Skillname228	Damplev	par8														63	Skillname238	Damplev	par8		63	Skillname248	Damplev	par8									
+plague poppy							40	Sksyn	Skillname223	2	63	Skillname239	Poisdplev	par8																															
+twister																																	63	Skillname231	Durateplev	par7*100/par2	clc2								
+armageddon																																						63	Skillname245	Damplev	par6				
+fire trauma																																										*clear	*clear	*clear	*clear
+shock field																								*clear	*clear	*clear	*clear																		
+charged bolt sentry																																						*clear	*clear	*clear	*clear				
+lightning sentry																																	*clear	*clear	*clear	*clear									
+inferno sentry																								*clear	*clear	*clear	*clear				par8														
+blade sentinel							40	Sksyn	Skillname258	2	63	Skillname267	Damplev	par8														63	Skillname278	Damplev	par8														
+blade fury							40	Sksyn	Skillname267	2	63	Skillname258	Damplev	par8														63	Skillname278	Damplev	par8														
+blade shield							40	Sksyn	Skillname278	2	63	Skillname258	Damplev	par8														63	Skillname267	Damplev	par8														
