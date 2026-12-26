@@ -37,6 +37,10 @@ extern "C" const unsigned char* IBLIS_HdTextTake(const unsigned char* pPixels, i
 extern "C" void IBLIS_HdTextDraw(SDL_Renderer* pRenderer, const SDL_FRect* pFrame, int nWidth, const std::uint32_t* pColors);
 extern "C" int IBLIS_HdCursorDraw(SDL_Renderer* pRenderer, const SDL_FRect* pFrame, int nFrameWidth, const std::uint32_t* pPixels, int nX, int nY, int nWidth, int nHeight);
 extern "C" void IBLIS_HdTextClose();
+// The frame profiler (Profiler.cpp)
+extern "C" int IBLIS_PerfEnter(int nSection);
+extern "C" void IBLIS_PerfPresented();
+extern "C" void IBLIS_PerfDraw(SDL_Renderer* pRenderer);
 
 namespace
 {
@@ -737,6 +741,7 @@ extern "C" void IBLIS_SDL_DrawHeldItem(int nX, int nY, float fScreenX, float fSc
 
 extern "C" void IBLIS_SDL_PresentScene()
 {
+    const int nPerf = IBLIS_PerfEnter(6);
     SDL_SetRenderDrawColor(gpRenderer, 0, 0, 0, 255);
     SDL_RenderClear(gpRenderer);
     IBLIS_FxBegin(gpRenderer);
@@ -750,7 +755,11 @@ extern "C" void IBLIS_SDL_PresentScene()
     if (gnCursorOwner && !IBLIS_TouchHidesCursor())
         DrawCursorLayer();
     IBLIS_TouchRender(gpRenderer);
+    IBLIS_PerfDraw(gpRenderer);
+    IBLIS_PerfEnter(7);
     SDL_RenderPresent(gpRenderer);
+    IBLIS_PerfEnter(nPerf);
+    IBLIS_PerfPresented();
 #ifndef __linux__   // the Linux and Android window layer (win32/window.cpp) takes its input from this queue
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 #endif

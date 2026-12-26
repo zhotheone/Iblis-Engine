@@ -1,0 +1,121 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -2841,6 +2841,9 @@
+     AUTOMAP_UpdateAutomapOrigin();
+ }
+ 
++extern "C" int IBLIS_PerfEnter(int nSection);   // engine/platform/Profiler.cpp (0682)
++extern "C" void IBLIS_PerfGameFrame(int nLevel);
++extern "C" void IBLIS_PerfPass(int bWorked);
+ static void GAME_DrawWorldLayer(D2UnitStrc* pPlayer, int nWorldWidth, int nWorldHeight)
+ {
+     const int nHudWidth = gnScreenWidth, nHudHeight = gnScreenHeight;
+@@ -2907,13 +2910,18 @@
+         D2_LONG nWorldWidth, nWorldHeight;
+         D2ActiveRoomStrc* pWorldRoom = pPlayer ? UNITS_GetRoom(pPlayer) : 0;   // Iblis Engine (0419): the place's world zoom
+         IBLIS_SetWorldZoom(pWorldRoom ? IBLIS_ModLevelWorldZoom(DUNGEON_GetLevelIdFromRoom(pWorldRoom)) : 100);
++        IBLIS_PerfGameFrame(pWorldRoom ? DUNGEON_GetLevelIdFromRoom(pWorldRoom) : 0);   // Iblis Engine (0682)
++        const int nPerf = IBLIS_PerfEnter(4);
+         if (IBLIS_GetWorldLayer(&nWorldWidth, &nWorldHeight))
+             GAME_DrawWorldLayer(pPlayer, nWorldWidth, nWorldHeight);   // Iblis Engine: -hudlayer, or a world zoom (0419)
+         else
+             ViewDraw2(gpClientView);
++        IBLIS_PerfEnter(nPerf);
+     }
++    const int nPerf = IBLIS_PerfEnter(5);
+     UI_DrawUIPanels(gpClientView);
+     D2Win_UpdateAndDraw();
++    IBLIS_PerfEnter(nPerf);
+     sub_00468820_Nop(10, 10);
+     if (!bNoCursor && !gnClearScreenCount && (IBLIS_VSyncActive() || IBLIS_TouchEnabled()))   // touch: the cursor on a layer of its own (0652)
+     {
+@@ -2933,7 +2941,9 @@
+         if (--gnClearScreenCount < 0)
+             gnClearScreenCount = 0;
+     }
++    IBLIS_PerfEnter(6);
+     D2GFX_EndScene();
++    IBLIS_PerfEnter(nPerf);
+ }
+ 
+ // 0x0044CB60
+@@ -4932,10 +4942,13 @@
+     }
+ 
+     int bReady = 0;
++    const int nPerf = IBLIS_PerfEnter(2);   // Iblis Engine (0682)
+     if (gnGameType == 0)
+     {
+         GAME_ProcessNetworkMessages();
++        IBLIS_PerfEnter(1);
+         bReady = GAME_UpdateGamesProgress(1);
++        IBLIS_PerfEnter(2);
+         if (bReady)
+         {
+             GAME_UpdateClients(1, 0);
+@@ -4944,7 +4957,9 @@
+     else if (gnGameType == 1)
+     {
+         GAME_ProcessNetworkMessages();
++        IBLIS_PerfEnter(1);
+         bReady = GAME_UpdateGamesProgress(1);
++        IBLIS_PerfEnter(2);
+         GAME_UpdateClients(0, 0);
+     }
+ 
+@@ -4952,6 +4967,7 @@
+     CHAT_HandleBnetChatMessage();
+     WINMAIN_PollMcpConnection();
+     GAME_CheckConnectionTimeouts();
++    IBLIS_PerfEnter(3);
+ 
+     if (gbPositionalSound)
+     {
+@@ -5045,6 +5061,8 @@
+     {
+         WINDOW_GetState();
+     }
++    IBLIS_PerfEnter(nPerf);
++    IBLIS_PerfPass(bReady || bDrawn);
+ 
+     if (!gbLeavingGame)
+     {
+--- a/Source/Fog/Src/ErrorManager.cpp
++++ b/Source/Fog/Src/ErrorManager.cpp
+@@ -1422,9 +1422,13 @@
+ }
+ 
+ // 0x00406900
++extern "C" int IBLIS_PerfEnter(int nSection);   // engine/platform/Profiler.cpp (0682)
+ int __fastcall FOG_FReadFile(void* hFile, void* pBuffer, int nToRead, int* pnRead, void* pOverlapped, D2_INTPTR nArg7, int nArg6)
+ {
+-    return SFileReadFileEx2(hFile, pBuffer, nToRead, pnRead, pOverlapped, nArg6, nArg7);
++    const int nPerf = IBLIS_PerfEnter(8);
++    const int bRead = SFileReadFileEx2(hFile, pBuffer, nToRead, pnRead, pOverlapped, nArg6, nArg7);
++    IBLIS_PerfEnter(nPerf);
++    return bRead;
+ }
+ 
+ // 0x00406930
+--- a/Source/Fog/Src/AsyncData.cpp
++++ b/Source/Fog/Src/AsyncData.cpp
+@@ -314,6 +314,8 @@
+     return ptAsyncData->dwFlags & 1;
+ }
+ 
++extern "C" int IBLIS_PerfEnter(int nSection);   // engine/platform/Profiler.cpp (0682)
++
+ // 0x0040A960
+ void __fastcall FOG_AsyncDataWaitAndGetBuffer(AsyncData* pAsyncData)
+ {
+@@ -322,8 +324,10 @@
+ 
+     if (!FOG_AsyncDataTestLoaded(pAsyncData))
+     {
++        const int nPerf = IBLIS_PerfEnter(8);
+         SFilePrioritizeRequest(pAsyncData->ptBuffer, 1);
+         D2_ASSERT(!WaitForSingleObject(pAsyncData->pEventSlot->hEvent, 0xFFFFFFFF), 584);
++        IBLIS_PerfEnter(nPerf);
+         ASYNCDATA_Finish(pAsyncData);
+     }
+ }
