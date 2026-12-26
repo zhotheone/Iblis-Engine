@@ -1,0 +1,54 @@
+--- a/Source/D2Game/MONSTER/MonsterUnique.cpp
++++ b/Source/D2Game/MONSTER/MonsterUnique.cpp
+@@ -1658,6 +1658,8 @@
+     MONSTERUNIQUE_UMod8_Resistant(pUnit, nUMod, bUnique);
+ }
+ 
++extern "C" int IBLIS_ModManaBurnFix();   // engine/platform/Mods.cpp (0681)
++
+ // 0x005A1F90
+ void __fastcall MONSTERUNIQUE_UMod25_ManaSteal(D2UnitStrc* pUnit, int nUMod, int bUnique)
+ {
+@@ -1699,6 +1701,11 @@
+ 
+     STATLIST_AddUnitStat(pUnit, STAT_MANADRAINMINDAM, nMinDamage << 8, 0);
+     STATLIST_AddUnitStat(pUnit, STAT_MANADRAINMAXDAM, nMaxDamage << 8, 0);
++    if (IBLIS_ModManaBurnFix())   // Iblis Engine (0681): layer 1 tells a melee hit the modifier's part, in whole points
++    {
++        STATLIST_AddUnitStat(pUnit, STAT_MANADRAINMINDAM, nMinDamage, 1);
++        STATLIST_AddUnitStat(pUnit, STAT_MANADRAINMAXDAM, nMaxDamage, 1);
++    }
+     MONSTERUNIQUE_UMod8_Resistant(pUnit, nUMod, bUnique);
+ }
+ 
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -491,6 +491,19 @@
+     return SUNITDMG_RollDamageValueInRange(pUnit, nMin, nMax, nMinPct, nMaxPct, nDamage);
+ }
+ 
++// Iblis Engine (0681): the mana a monster's melee hit drains. The Mana Burn modifier's stats are in 256ths already, as a
++// missile takes them, and AddStatDamage multiplies by 256 once more (1.14d). With a mod's "manaBurnFix" the modifier's part
++// (layer 1, 0 without the key) counts once; a monster's own drain (wraiths, wisps) stays as it was.
++static int IBLIS_MonsterManaDrain(D2UnitStrc* pUnit, int nDamage)
++{
++    const int nBurnMax = STATLIST_UnitGetStatValue(pUnit, STAT_MANADRAINMAXDAM, 1);
++    if (nBurnMax <= 0)
++        return SUNITDMG_AddStatDamage(62, -1, 0, 0, nDamage, 63, pUnit);
++    const int nMin = STATLIST_UnitGetStatValue(pUnit, STAT_MANADRAINMINDAM, 0) - 255 * STATLIST_UnitGetStatValue(pUnit, STAT_MANADRAINMINDAM, 1);
++    const int nMax = STATLIST_UnitGetStatValue(pUnit, STAT_MANADRAINMAXDAM, 0) - 255 * nBurnMax;
++    return SUNITDMG_RollDamageValueInRange(pUnit, nMin << 8, nMax << 8, 0, 0, nDamage);
++}
++
+ // 0x0057A950
+ static inline void SUNITDMG_DrainLife(D2UnitStrc* pUnit, int nDrain)
+ {
+@@ -1670,7 +1683,7 @@
+     if(nAttackerType==1 && !bHireling)
+     {
+         if(!(pDamage->dwHitFlags&4)) pDamage->dwLifeLeech+=SUNITDMG_AddStatDamage(60,-1,0,0,pDamage->dwLifeLeech,61,pAttacker)*nSrcDam/128;
+-        if(!(pDamage->dwHitFlags&8)) pDamage->dwManaLeech+=SUNITDMG_AddStatDamage(62,-1,0,0,pDamage->dwManaLeech,63,pAttacker)*nSrcDam/128;
++        if(!(pDamage->dwHitFlags&8)) pDamage->dwManaLeech+=IBLIS_MonsterManaDrain(pAttacker,pDamage->dwManaLeech)*nSrcDam/128;
+         if(!(pDamage->dwHitFlags&16)) pDamage->dwStamLeech+=SUNITDMG_AddStatDamage(64,-1,0,0,pDamage->dwStamLeech,65,pAttacker)*nSrcDam/128;
+     }
+     else if(!nAttackerType || bHireling)

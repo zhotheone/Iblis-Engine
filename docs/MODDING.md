@@ -155,6 +155,9 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
 - `cowPortalAfterKing` (true or false) opens the cow portal for a character that has killed the Cow King, once a game as
   ever (0675; `Mods/better-diablo` has it, and the next two). 1.14d's cube recipe also refuses his leg in that difficulty:
   clear its `op` (28).
+- `manaBurnFix` (true or false) has the Mana Burn modifier drain in a melee hit what it drains with a missile (0681;
+  `Mods/better-diablo` has it): 66 to 100% of monlvl.txt's damage for the monster's level with a unique monster, 33 to 50%
+  with its minions in Nightmare and Hell. 1.14d multiplies it by 256 once too often in melee, which empties any mana.
 - `combatRebalance` (true or false) has Project Diablo 2's rules for weapon attacks (0678; `Mods/better-diablo` has it). A
   player's or a mercenary's hit with a melee weapon (no wand) also hits every monster within 4 sub-tiles of its target, 5 with
   an exceptional or elite weapon: the same roll of damage against each one's own resistances, half the leech, its own rolls of

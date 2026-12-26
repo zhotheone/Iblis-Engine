@@ -400,6 +400,7 @@ struct Mod
     bool bMapStashTab = true;           // its "stashTab": the Maps tab of the shared stash (0675)
     bool bMapPlainBosses = false;       // its "bossMods" is false: its bosses get none of Hell's random unique mods (0675)
     int nBaalWaveDelay = 100;           // "baalWaveDelay": the percent of 1.14d's pauses between Baal's waves (0675)
+    bool bManaBurnFix = false;           // "manaBurnFix": Mana Burn drains what it should in a melee hit (IBLIS_ModManaBurnFix, 0681)
     bool bCombatRebalance = false;       // "combatRebalance": melee weapons splash and reach farther, arrows leech half, running guards as walking (IBLIS_ModCombatRebalance, 0678)
     bool bCowPortalAfterKing = false;   // "cowPortalAfterKing": the cow portal opens for a character that killed the Cow King (0675)
     bool bBulkPoints = false;           // "bulkPoints": Ctrl 5, Shift 20, both all the points at a click (0675)
@@ -1539,6 +1540,7 @@ void ReadManifest(Mod& tMod)
         { "rememberToggles", &tMod.bRememberToggles },
         { "cowPortalAfterKing", &tMod.bCowPortalAfterKing },
         { "combatRebalance", &tMod.bCombatRebalance },
+        { "manaBurnFix", &tMod.bManaBurnFix },
         { "bulkPoints", &tMod.bBulkPoints },
     };
     for (const auto& tFlag : aGameplayFlags)
@@ -4390,6 +4392,15 @@ extern "C" int IBLIS_ModCombatRebalance()
 {
     for (const auto& pMod : State().aMods)
         if (pMod->bCombatRebalance)
+            return 1;
+    return 0;
+}
+
+// Whether a mod in the profile has Mana Burn's drain counted once in a melee hit ("manaBurnFix"; engine/patches/0681).
+extern "C" int IBLIS_ModManaBurnFix()
+{
+    for (const auto& pMod : State().aMods)
+        if (pMod->bManaBurnFix)
             return 1;
     return 0;
 }
