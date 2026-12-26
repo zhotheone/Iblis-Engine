@@ -422,7 +422,7 @@ struct Mod
     bool bStashPageTabs = false;        // "stashPageTabs": the framed stash, a tab for each page (IBLIS_ModStashPageTabs, 0661)
     std::vector<std::pair<std::string, std::vector<std::string>>> aCompendiumTypes;   // "stashCompendium" "types": a name, its itemtypes.txt codes (0661)
     bool bMercenaryGear = false;        // "mercenaryGear": gloves, boots and a belt for mercenaries (IBLIS_ModMercenaryGear, 0653)
-    bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_ModDamageNumbers, 0655)
+    bool bDamageNumbers = false;        // "damageNumbers": damage shown over monsters (IBLIS_DamageNumbersEnabled, 0655)
     bool bOfflineContent = false;       // "offlineContent": offline ladder/ubers/dclone default when mod is active
     bool bShowItemLevel = false;        // "showItemLevel": an item's level in its tooltip (IBLIS_ModShowItemLevel)
     bool bShowMaxSockets = false;       // "showMaxSockets": an unsocketed item's most sockets in its tooltip
@@ -491,25 +491,6 @@ extern "C" int IBLIS_StartupMonitor()
 }
 
 extern "C" const char* IBLIS_PortableFolder();   // Portable.cpp
-
-// The mods of ours that were renamed: a profile, a character's .mods and a shared stash with the old id go on working
-const char* const kRenamedMods[][2] = { { "holy-grail", "d2resurrected" }, { "charm-inventory", "projectd2" } };
-
-std::string NewModId(const std::string& sId)
-{
-    for (const auto& aNames : kRenamedMods)
-        if (_stricmp(sId.c_str(), aNames[0]) == 0)
-            return aNames[1];
-    return sId;
-}
-
-std::string OldModId(const std::string& sId)
-{
-    for (const auto& aNames : kRenamedMods)
-        if (_stricmp(sId.c_str(), aNames[1]) == 0)
-            return aNames[0];
-    return sId;
-}
 
 std::string ExeFolder()
 {
@@ -4174,7 +4155,6 @@ const ModState& State()
         if (nFirst == std::string::npos)
             continue;
         sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
-        sLine = NewModId(sLine);
         if (!ValidName(sLine))
             Fail("Profile \"" + sProfile + "\": \"" + sLine + "\" isn't a mod id (letters, digits, '-', '_' and '.').");
         for (const auto& pOther : sState.aMods)
@@ -4453,15 +4433,6 @@ extern "C" int IBLIS_ModAffixRanges()
 {
     for (const auto& pMod : State().aMods)
         if (pMod->bAffixRanges)
-            return 1;
-    return 0;
-}
-
-// Whether a mod in the profile shows damage numbers over monsters ("damageNumbers"; engine/patches/0655).
-extern "C" int IBLIS_ModDamageNumbers()
-{
-    for (const auto& pMod : State().aMods)
-        if (pMod->bDamageNumbers)
             return 1;
     return 0;
 }
@@ -6381,9 +6352,9 @@ std::vector<std::pair<std::string, std::string>> ParseModsFile(const std::string
         sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
         const size_t nSpace = sLine.find_first_of(" \t");
         if (nSpace == std::string::npos)
-            aMods.emplace_back(NewModId(sLine), "-");
+            aMods.emplace_back(sLine, "-");
         else
-            aMods.emplace_back(NewModId(sLine.substr(0, nSpace)), sLine.substr(sLine.find_first_not_of(" \t", nSpace)));
+            aMods.emplace_back(sLine.substr(0, nSpace), sLine.substr(sLine.find_first_not_of(" \t", nSpace)));
     }
     return aMods;
 }
@@ -6695,7 +6666,7 @@ extern "C" int IBLIS_StateWrite(const char* szModId, unsigned int nPlayerId, int
 
 // (0416) The shared stash is kept per load order: the profile's mods' ids in order (their versions don't count, so a
 // mod's update keeps the stash), each order's stash in "Stash <id>\" beside the profile's saves with a "load order.txt"
-// naming its mods. A mod that is only a manifest (projectd2) adds no rows and doesn't count.
+// naming its mods. A mod that is only a manifest adds no rows and doesn't count.
 // Every load order of a profile numbers the rows its mods add the same way (KeepRowNumbers), so a character taken to another load order reads that order's stash as its own items. The stash from before (the
 // profile's one, beside its saves) becomes the stash of the first load order that opens it. szOut gets the file;
 // 0 without a profile's mods (the caller keeps its own path).
@@ -6737,17 +6708,14 @@ extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char
     const ModState& tState = State();
     if (!tState.bActive || tState.aMods.empty() || !szFolder || !szName || !szOut || nOutSize <= 0)
         return 0;
-    std::string sIds, sAllIds, sOldIds, sAllOldIds, sList;
+    std::string sIds, sAllIds, sList;
     for (const auto& pMod : tState.aMods)
     {
         const std::string sId = Lower(pMod->sId) + "\n";
-        const std::string sOldId = OldModId(pMod->sId) + "\n";
         sAllIds += sId;
-        sAllOldIds += Lower(sOldId);
         if (OnlyManifest(*pMod))
             continue;
         sIds += sId;
-        sOldIds += Lower(sOldId);
         sList += pMod->sId + "\r\n";
     }
     const auto StashFolder = [szFolder](const std::string& s)
@@ -6760,9 +6728,8 @@ extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char
         return 0;
     if (!IsFile(sFolder + "load order.txt"))
         WriteDiskFile(sFolder + "load order.txt", "# The load order whose shared stash this folder holds (Iblis Engine, docs/MODDING.md \"Shared stash\").\r\n" + sList);
-    // a stash from before our mods were renamed, from when the manifest-only mods counted, or from before 0416
-    for (const std::string& sBefore : { StashFolder(sOldIds) + szName, StashFolder(sAllIds) + szName, StashFolder(sAllOldIds) + szName,
-                                        std::string(szFolder) + szName })
+    // a stash from when the manifest-only mods counted, or from before 0416
+    for (const std::string& sBefore : { StashFolder(sAllIds) + szName, std::string(szFolder) + szName })
         if (!IsFile(sFile) && IsFile(sBefore))
             MoveFileExA(sBefore.c_str(), sFile.c_str(), 0);
     memcpy(szOut, sFile.c_str(), sFile.size() + 1);
@@ -7061,13 +7028,14 @@ enum GameplayOptionId
     kOptPlayers = 7,    // 0 = off, else the /players setting each game starts with
     kOptMonsterCounter = 8,
     kOptHudInfo = 9,
-    kOptCount = 10
+    kOptDamageNumbers = 10,
+    kOptCount = 11
 };
 
 struct GameplaySettings
 {
     bool bLoaded = false;
-    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int aVal[kOptCount] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 GameplaySettings& GetGameplaySettings()
@@ -7129,6 +7097,11 @@ GameplaySettings& GetGameplaySettings()
         if (pHudInfo->eType == Json::Bool)
             sSettings.aVal[kOptHudInfo] = pHudInfo->bValue ? 1 : 0;
     }
+    if (const Json* pDamageNumbers = tJson.Get("damageNumbers"))
+    {
+        if (pDamageNumbers->eType == Json::Bool)
+            sSettings.aVal[kOptDamageNumbers] = pDamageNumbers->bValue ? 1 : 0;
+    }
     return sSettings;
 }
 
@@ -7158,6 +7131,8 @@ void SaveGameplaySettings()
     sOut += (IBLIS_GameplayOptionValue(kOptMonsterCounter) ? "true" : "false");
     sOut += ",\n  \"hudInfo\": ";
     sOut += (IBLIS_GameplayOptionValue(kOptHudInfo) ? "true" : "false");
+    sOut += ",\n  \"damageNumbers\": ";
+    sOut += (IBLIS_GameplayOptionValue(kOptDamageNumbers) ? "true" : "false");
     sOut += "\n}\n";
 
     const std::string sPath = ExeFolder() + "IblisSettings.json";
@@ -7184,6 +7159,7 @@ bool ModDefaultForOption(int nOption)
         case kOptLevelInfo: if (pMod->bShowLevelInfo) return true; break;
         case kOptMonsterCounter: if (pMod->bMonsterCounter) return true; break;
         case kOptHudInfo: if (pMod->bHudInfo) return true; break;
+        case kOptDamageNumbers: if (pMod->bDamageNumbers) return true; break;
         default: break;
         }
     }
@@ -7216,6 +7192,8 @@ extern "C" int IBLIS_GameplayOptionValue(int nOption)
     }
     if (nOption == kOptHudInfo)
         return HasFlag("hudinfo") || ModDefaultForOption(kOptHudInfo);
+    if (nOption == kOptDamageNumbers)
+        return HasFlag("damagenumbers") || ModDefaultForOption(kOptDamageNumbers);
     static const char* const kFlags[6] = {
         "quickcast", "autogold", "showitemstoggle", "autosave", "offlinecontent", "levelinfo"
     };
@@ -7290,6 +7268,11 @@ extern "C" int IBLIS_MonsterCounterEnabled()
 extern "C" int IBLIS_HudInfoEnabled()
 {
     return IBLIS_GameplayOptionValue(kOptHudInfo);
+}
+
+extern "C" int IBLIS_DamageNumbersEnabled()
+{
+    return IBLIS_GameplayOptionValue(kOptDamageNumbers);
 }
 
 // D2R's text columns the engine keeps beside a table, by record, as kIntColumns (engine/patches/0225): monpet.txt's
@@ -13503,7 +13486,7 @@ std::vector<std::string> ProfileIds(const std::string& sText)
         const size_t nFirst = sLine.find_first_not_of(" \t\r");
         if (nFirst == std::string::npos)
             continue;
-        sLine = NewModId(sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1));
+        sLine = sLine.substr(nFirst, sLine.find_last_not_of(" \t\r") - nFirst + 1);
         bool bTwice = false;
         for (const std::string& sId : aIds)
             bTwice = bTwice || _stricmp(sId.c_str(), sLine.c_str()) == 0;

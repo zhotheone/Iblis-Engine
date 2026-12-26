@@ -1,4 +1,5 @@
-// Link instead of entry.o. Run from a clean fixture with Profiles/Grail.txt listing d2resurrected.
+// Link instead of entry.o. Run from a clean fixture with Profiles/Grail.txt listing one mod whose
+// manifest has "showLevelInfo": true.
 #include <cassert>
 #include <string>
 

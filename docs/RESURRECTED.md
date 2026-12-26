@@ -49,21 +49,6 @@ the mod points at code that isn't there.
 | R5 | Conveniences: the gem/rune/material tab, the advanced stats screen, item level and socket display, the loot filter, the Chronicle | engine code; done: the shared stash, auto gold, item level and socket display (0209), the gem, material and rune tabs (0210, 0211), the Advanced Stats page (0212, 0213), the loot filter and its screen (0214, 0217), the Chronicle's record and screen (0215, 0216) |
 | R6 | Strings and art for all of the above (D2R's legacy-mode item art and its text) | built on the owner's PC (below): every item, missile and overlay picture the tables name, the sounds (the Worldstone Shard's extracted), the strings (2026-12-10) |
 
-## Heralds, Terror Zone treasure and shard drops
-
-They are part of `d2resurrected`, but their rows are Blizzard's, so the copy in this repo (`Mods/d2resurrected`, written
-by hand) doesn't have them. `tools/d2r_endgame.py` builds the full `d2resurrected` outside the repo: that copy joined
-with the rows out of what `resurrected_tables.py` makes (its usage is at its top). Install the built one, and build it
-again after a change to `Mods/d2resurrected`: copying the repo's over it takes these systems away.
-
-- **Heralds:** in Hell, by D2R's chances, with their own treasure and the Sunder Charms.
-- **Terror Zone treasure:** each monster's, champion's, unique's and superunique's, where D2R gives one.
-- **Shards:** in Hell, outside the terrorized area, in a game whose quest record has Eve of Destruction done.
-- **Sunder Charms:** d2resurrected's six take D2R's numbers, and the cube upgrades each to its crafted form.
-- **Left out:** D2R's other changed treasure rows, the Colossal statues, the Herald spawner's D2R effect and sound, and
-  Bone Break's physical pierce on its crafted form: the engine reads that from stat 366, which is d2resurrected's
-  `item_corrupted`.
-
 ## D2R's gaps (docs/D2R_GAPS.md, 2026-12-10)
 
 The owner asked for everything in docs/D2R_GAPS.md to be ported, in its order (2026-12-10). Each step's state is kept

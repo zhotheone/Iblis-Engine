@@ -1,7 +1,0 @@
-index	version	enabled	rarity	lvl	lvl req	code	cost mult	cost add	prop1	par1	min1	max1	prop2	par2	min2	max2
-Cold Rupture	100	1	1	75	75	cm3	5	5000	pierce-immunity-cold		100	100	res-cold		-90	-70
-Flame Rift	100	1	1	75	75	cm3	5	5000	pierce-immunity-fire		100	100	res-fire		-90	-70
-Crack of the Heavens	100	1	1	75	75	cm3	5	5000	pierce-immunity-ltng		100	100	res-ltng		-90	-70
-Rotting Fissure	100	1	1	75	75	cm3	5	5000	pierce-immunity-pois		100	100	res-pois		-90	-70
-Bone Break	100	1	1	75	75	cm3	5	5000	pierce-immunity-dmg		100	100	red-dmg%		-30	-10
-Black Cleft	100	1	1	75	75	cm3	5	5000	pierce-immunity-mag		100	100	res-mag		-65	-45

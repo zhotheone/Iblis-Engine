@@ -1,0 +1,92 @@
+--- a/Source/D2Client/GAME/Game.cpp
++++ b/Source/D2Client/GAME/Game.cpp
+@@ -3393,7 +3393,6 @@
+ extern "C" void IBLIS_SetCharmPage(int nPage);   // D2Common ITEMS/Items.cpp
+ extern "C" int IBLIS_ModMercenaryGear();   // engine/platform/Mods.cpp (0653)
+ extern "C" void IBLIS_SetMercGear(int bOn);   // D2Common ITEMS/Items.cpp
+-extern "C" int IBLIS_ModDamageNumbers();   // engine/platform/Mods.cpp (0655)
+ extern "C" void IBLIS_SetDamageNumbers(int bOn);   // UI/showitems.cpp
+ extern "C" void IBLIS_ResetMonsterCounter();   // UI/automap.cpp (0658)
+ 
+@@ -3406,7 +3405,7 @@
+     gnGameType = pConfig->dwGameType;
+     IBLIS_SetCharmPage((gnGameType == 0 || gnGameType == 1) && IBLIS_ModCharmInventory() ? 5 : 0);   // Iblis Engine (0648)
+     IBLIS_SetMercGear((gnGameType == 0 || gnGameType == 1) && IBLIS_ModMercenaryGear());   // Iblis Engine (0653)
+-    IBLIS_SetDamageNumbers((gnGameType == 0 || gnGameType == 1) && IBLIS_ModDamageNumbers());   // Iblis Engine (0655)
++    IBLIS_SetDamageNumbers(gnGameType == 0 || gnGameType == 1);   // Iblis Engine (0655)
+     IBLIS_ResetMonsterCounter();   // Iblis Engine (0658)
+     gwJoinId = pConfig->wJoinID;
+     gnServerHash = pConfig->dwGameHash;
+--- a/Source/D2Client/UI/showitems.cpp
++++ b/Source/D2Client/UI/showitems.cpp
+@@ -358,12 +358,13 @@
+     }
+ }
+ 
+-// Iblis Engine (0655): damage numbers, with a mod's "damageNumbers" in a single-player game, where the server's code
++// Iblis Engine (0655): damage numbers, with the gameplay option Damage Numbers (0680) in a single-player game, where the server's code
+ // runs on the client's own thread. The server's hits are only read: nothing here changes the game.
+ extern "C" __declspec(dllimport) D2_ULONG __stdcall GetTickCount();
+ extern "C" int __cdecl sprintf(char* szDest, const char* szFormat, ...);
+ extern "C" void* __cdecl memset(void* pDst, int nValue, D2_SIZE_T nSize);
+ int __stdcall STATLIST_GetUnitAlignment(D2UnitStrc* pUnit);
++extern "C" int IBLIS_DamageNumbersEnabled();   // engine/platform/Mods.cpp (0680)
+ 
+ struct IblisDamageNumber
+ {
+@@ -389,7 +390,7 @@
+ // Damage over time comes every frame, so it adds up in one number for as long as that shows.
+ extern "C" void IBLIS_DamageNumber(D2UnitStrc* pUnit, int nDamage, int nColor, int bOverTime)
+ {
+-    if (!gbIblisDamageNumbers || nDamage <= 0 || GetUnitType(pUnit) != UNIT_MONSTER || STATLIST_GetUnitAlignment(pUnit) == 2)
++    if (!gbIblisDamageNumbers || nDamage <= 0 || GetUnitType(pUnit) != UNIT_MONSTER || STATLIST_GetUnitAlignment(pUnit) == 2 || !IBLIS_DamageNumbersEnabled())
+         return;
+     const unsigned int nNow = GetTickCount();
+     if (bOverTime)
+--- a/Source/D2Client/Unknown_0047CC90.cpp
++++ b/Source/D2Client/Unknown_0047CC90.cpp
+@@ -1272,12 +1272,12 @@
+ extern "C" int IBLIS_GameplayOptionValue(int nOption);
+ extern "C" void IBLIS_SetGameplayOptionValue(int nOption, int nValue);
+ 
+-static D2OptionHeaderStrc gtGameplayOptionHeader = { 12, 34, 32, 46, 34 };
++static D2OptionHeaderStrc gtGameplayOptionHeader = { 13, 31, 32, 46, 34 };
+ void __fastcall sub_0047F460_ShowPage1Twin(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ static void __fastcall IBLIS_GameplayChanged(D2OptionEntryStrc* entry, SMSGHANDLER_PARAMS*);
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg);
+ 
+-static D2OptionEntryStrc gaGameplayOptionEntries[12] = {
++static D2OptionEntryStrc gaGameplayOptionEntries[13] = {
+     { -1, 0, 0, "" },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+@@ -1289,6 +1289,7 @@
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "", "" } },   // Players: Off, 1 to 8, stepped in IBLIS_GameplayChanged
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
++    { 1, 0, 0, "", 0, IBLIS_GameplayChanged, 0, 0, 2, 0, { 0 }, { "Off", "On" } },
+     { 0, 0, 0, "SPrevious", 0, (void (__fastcall *)(D2OptionEntryStrc *, SMSGHANDLER_PARAMS *))&sub_0047F460_ShowPage1Twin }
+ };
+ 
+@@ -1310,7 +1311,7 @@
+ static void __fastcall IBLIS_ShowGameplayOptions(D2OptionEntryStrc* pEntry, SMSGHANDLER_PARAMS* pMsg)
+ {
+     UI_SetUIVar(9, 0, 0);
+-    for (int i = 0; i < 10; ++i)
++    for (int i = 0; i < 11; ++i)
+     {
+         if (i == 7)
+             continue;
+@@ -1339,10 +1340,10 @@
+     static const char* const labels[] = {
+         "Quick Cast", "Auto-Gold", "Show Items Toggle", "Autosave",
+         "Offline Content", "Level Info", "Language (Restart)", "Players",
+-        "Monster Counter", "HUD Info"
++        "Monster Counter", "HUD Info", "Damage Numbers"
+     };
+     const int option = (int)(entry - &gaGameplayOptionEntries[1]);
+-    const char* label = (option >= 0 && option < 10) ? labels[option] : "";
++    const char* label = (option >= 0 && option < 11) ? labels[option] : "";
+     char players[4] = "Off";
+     if (option == 7 && IBLIS_GameplayOptionValue(option))
+         sprintf(players, "%d", IBLIS_GameplayOptionValue(option));

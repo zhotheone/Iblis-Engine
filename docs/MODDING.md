@@ -172,8 +172,9 @@ mods use a versioned C interface (§4), and a multiplayer game locks every playe
   their popups, and marks drops on the automap, with a sound and a line of chat. See "Item filter".
 - `mercenaryGear` (true or false) lets mercenaries wear gloves, boots and a belt (see "Mercenary gear" under "Saves per
   profile").
-- `damageNumbers` (true or false) shows the life monsters lose as numbers that rise over them, in single player
-  (engine/patches/0655-damage-numbers.patch; `Mods/damage-numbers` has it). White is physical, red fire, blue cold, yellow
+- `damageNumbers` (true or false) turns the Damage Numbers option on by default (Esc, Options, Gameplay Options; 0680): the
+  life monsters lose shown as numbers that rise over them, in single player (engine/patches/0655-damage-numbers.patch;
+  `Mods/better-diablo` and `Mods/damage-numbers` have it). White is physical, red fire, blue cold, yellow
   lightning, orange magic and green poison: the colour is the hit's largest part. Poison and burning add up in one number
   for a second. Damage to the player, his pets and his mercenary isn't shown.
 - `showLevelInfo` (true or false) enables item levels in tooltips and adds the area level and loaded mod count
@@ -2325,10 +2326,8 @@ left out so a mod's update keeps the stash. Its files are in `Stash <id>\` besid
 loaded (above); played on, it uses the stash of the load order it's in now, and since every load order of a profile
 numbers the rows its mods add the same way ("Row numbers"), that stash's items read as its own do. The stash from
 before 0416 (beside the profile's saves) became the stash of the first load order to open it. A mod whose folder
-holds only its `manifest.json` (such as `Mods/projectd2`) adds no items, so it doesn't count (0651): adding or
+holds only its `manifest.json` (such as `Mods/damage-numbers`) adds no items, so it doesn't count (0651): adding or
 removing one keeps the stash. A stash kept under the whole list's id moves to the new place if that has none.
-So does one kept under a mod's former id: `holy-grail` is now `d2resurrected` and `charm-inventory` is `projectd2`, and
-profiles and characters' `.mods` files that name the old ids load the new ones (`kRenamedMods` in Mods.cpp).
 
 - The stash's grid holds the page shown, as PlugY does: a switch takes the grid's items out into the page left and
   puts the new page's items in (D2Game PLAYER/PlrSave.cpp, `IBLIS_StashSelectTab`). An item on the cursor stays there,
@@ -2419,7 +2418,7 @@ The last two hold one of each unique and set item, in a slot of its own
 ### Charm inventory
 
 With a mod's `charmInventory` in a single-player Expansion game, the inventory has two tabs over its grid, Items and
-Charms (engine/patches/0648-charm-inventory.patch; `Mods/projectd2` and `Mods/better-diablo` have it). The Charms tab is a second
+Charms (engine/patches/0648-charm-inventory.patch; `Mods/better-diablo` has it). The Charms tab is a second
 grid of the same size (10x4 with 1.14d's inventory.txt) that takes charms alone, and charms work only from there: one in
 the Items tab, the stash or the cube does nothing.
 
@@ -2481,7 +2480,7 @@ character or all of them, and the difficulty. A mod's own `ui.screen` or `ui.pan
 ### Maps
 
 A mod's `maps` gives the game items that open a level of their own, made dense and dangerous by what the item rolled
-(engine/patches/0654-maps.patch; `Mods/d2resurrected` has ten). Hell and the Expansion only.
+(engine/patches/0654-maps.patch). Hell and the Expansion only.
 
 ```json
 "maps": { "treasureClass": "Maps 1", "chance": [15, 100, 60, 800], "atlasBonus": 5,
@@ -2546,7 +2545,7 @@ isn't (a runeword isn't white). A row with `sock` is passed over for an item tha
 ### Mercenary gear
 
 With a mod's `mercenaryGear` in a single-player Expansion game, a mercenary wears gloves, boots and a belt as well
-(engine/patches/0653-portable-and-mercenary-gear.patch; `Mods/projectd2` and `Mods/better-diablo` have it). His panel is
+(engine/patches/0653-portable-and-mercenary-gear.patch; `Mods/better-diablo` has it). His panel is
 laid out as Project Diablo 2's (engine/patches/0661-better-diablo.patch): the gloves under the weapon, the belt under
 the body armour and the boots under the shield, which move up to make room. Its art is cut from the player's own
 panels, so the mod brings none. A mod whose inventory.txt gives the hireling's record a place for the belt keeps its
@@ -2710,28 +2709,9 @@ rule that holds, past the one that decides, too.
 What this game hasn't (map tiers, corruption, items Project Diablo 2 adds) matches nothing. A line that isn't understood is left out, and
 the page and `/lootfilter` say which. `tests/item_filter_test.cpp` checks the language, and reads and times the filters it is given.
 
-### D2:R (Resurrection) mod (formerly Chronicle)
+### The Holy Grail
 
-Copy `Mods/d2resurrected` next to the other mods in your game folder and enable it in a profile.
-The displayed name is **D2:R (Resurrection)**. Its folder and id were `holy-grail` before: existing
-profiles, shared stashes and `Chronicle.json` progress keep working ("Shared stash"), but remove the old folder. The
-setting is still `chronicle.holyGrail`. Use an x64 engine with patches through 0654.
-
-- **D2:R gameplay & conveniences:** enables `d2rMode: "rotw"`, offline **Terror Zones** (`terrorZones: true` with
-  `data/hd/global/excel/desecratedzones.json` and 5 **Worldstone Shards** `ws1`-`ws5` for Acts I-V), **Sunder Charms**
-  (6 unique Grand Charms with `sunderfull` state flags), offline **Diablo Clone** (`diablocloneweight` on The Stone of
-  Jordan) and **Pandemonium** (`events: ["pandemonium"]`), the **Advanced Stats** page (`8` key and character sheet
-  button via `itemstatcost` `advdisplay`), **Item Level** & **Max Sockets** tooltips (`showItemLevel`, `showMaxSockets`),
-  **Area Level** & **Loaded Mods** on the automap (`showLevelInfo`), offline Ladder & D2R 2.6 **Runewords** with D2R 2.4
-  weapon base expansions, **Set Item Upgrade** cube recipes, D2R 2.4 **Hell Area Level 85** zones, and independent
-  `localdelay` skill cooldowns.
-- **Stash:** includes five offline shared pages and **88 advanced slots** (up to 99 of each): 35 gems/skulls, 20
-  materials (3 Uber Keys, 3 Organs, 4 Essences, Token of Absolution, Standard of Heroes, 5 Worldstone Shards `ws1`-`ws5`,
-  Rejuvenation Potions `rvs`/`rvl` and Skeleton Key `key`), and 33 runes, plus the Horadric Cube panel.
-- **Loot Filter & Chronicle:** **L** opens the loot filter when unbound (`Less clutter` and `Keep socket bases` presets;
-  quest items stay visible). **J** opens the Chronicle when unbound, with Runeword categories, **Remaining** filter,
-  high-contrast white titles and vanilla stone tabs (no black text-box overlays). Both search fields use opaque black
-  backgrounds with a gold focus border and scroll long queries.
+With a mod's `chronicle.holyGrail` (true) the Chronicle (J, below) becomes a list of everything there is to find:
 
 - **Unique, Sets and Runewords** show names even before discovery. The Grail includes enabled uniques,
   set pieces and complete runewords, including rows excluded by another mod's Chronicle settings.

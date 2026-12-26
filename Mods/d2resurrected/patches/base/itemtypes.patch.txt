@@ -1,6 +1,0 @@
-ItemType	Code	Equiv1	Magic	Rare	Normal	MaxSock1	MaxSock25	MaxSock40	Rarity	StorePage
-Map	maps	misc	1	1	0	0	0	0	3	misc
-Map Tier 1	mpt1	maps	1	1	0	0	0	0	3	misc
-Map Tier 2	mpt2	maps	1	1	0	0	0	0	3	misc
-Map Tier 3	mpt3	maps	1	1	0	0	0	0	3	misc
-Map Tier 4	mpt4	maps	1	1	0	0	0	0	3	misc
