@@ -1,5 +1,6 @@
 code	*done	func1	stat1	func2	stat2	func3	stat3	func4	stat4	val1
 corrupted	1	1	item_corrupted							
+corruption	1	1	item_corruption							
 extra-elem	1	1	passive_fire_mastery	3	passive_ltng_mastery	3	passive_cold_mastery	3	passive_pois_mastery	
 pierce-immunity-cold		1	item_pierce_cold_immunity							
 pierce-immunity-fire		1	item_pierce_fire_immunity							

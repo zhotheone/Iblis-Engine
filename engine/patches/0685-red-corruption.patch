@@ -1,0 +1,160 @@
+--- a/Source/D2Client/UI/inv.cpp
++++ b/Source/D2Client/UI/inv.cpp
+@@ -2861,6 +2861,7 @@
+ 
+ // 0x00484B10
+ extern "C" void IBLIS_AppendSocketRange(D2UnitStrc* pItem, Unicode* pText);   // Iblis Engine (0661): Unknown_004E4670.cpp
++extern "C" void IBLIS_RedSockets(D2UnitStrc* pItem, Unicode* pText, int nFrom);   // Iblis Engine (0685): Unknown_004E4670.cpp
+ static void __stdcall INV_AppendEtherealSocketed(D2UnitStrc* pItem, Unicode* pText)
+ {
+     int bEthereal = 0;
+@@ -2881,6 +2882,7 @@
+             sub_00526F20(wszLabel, ", ", 15);
+             sub_00526700(pText, wszLabel);
+         }
++        const int nSockets = UNICODE_StrLen(pText);   // Iblis Engine (0685)
+         const wchar_t* pJewels = 0;   // Iblis Engine (0529): a mod's "ItemJewelSocket" for a socket that takes jewels only
+         if (IBLIS_HasJewelSocket(pItem) && IBLIS_ModStringByKey("ItemJewelSocket", &pJewels) && pJewels)
+         {
+@@ -2901,6 +2903,7 @@
+         sub_00526700(pText, pColorStart);
+         sub_00526700(pText, wszNumber);
+         IBLIS_AppendSocketRange(pItem, pText);   // Iblis Engine (0661)
++        IBLIS_RedSockets(pItem, pText, nSockets);   // Iblis Engine (0685)
+         sub_00526700(pText, pColorEnd);
+         return;
+     }
+--- a/Source/D2Client/Unknown_004E4670.cpp
++++ b/Source/D2Client/Unknown_004E4670.cpp
+@@ -1337,6 +1337,39 @@
+     }
+ }
+ 
++// (0685) What corruption gave an item is red in its popup.
++extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven);   // D2Common ITEMS/ItemMods.cpp
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++
++// Makes the text from nFrom on red, and what comes after it nColor.
++static void SKILLDESC_IblisRed(Unicode* pText, int nFrom, int nColor)
++{
++    int n = UNICODE_StrLen(pText);
++    for (int i = n; i >= nFrom; --i)
++        pText[i + 3] = pText[i];
++    pText[nFrom].wChar = 0xFF;
++    pText[nFrom + 1].wChar = 'c';
++    pText[nFrom + 2].wChar = '1';
++    n += 3;
++    const int bNewline = pText[n - 1].wChar == 10;
++    if (bNewline)
++        --n;
++    pText[n++].wChar = 0xFF;
++    pText[n++].wChar = 'c';
++    pText[n++].wChar = (unsigned short)('0' + nColor);
++    if (bNewline)
++        pText[n++].wChar = 10;
++    pText[n].wChar = 0;
++}
++
++extern "C" void IBLIS_RedSockets(D2UnitStrc* pItem, Unicode* pText, int nFrom)
++{
++    D2StatListStrc* pGiven = SKILLDESC_IblisNewList(pItem);
++    if (IBLIS_ItemCorruption(pItem, pGiven) && STATLIST_GetStatValue(pGiven, STAT_ITEM_NUMSOCKETS, 0))
++        SKILLDESC_IblisRed(pText, nFrom, 3);
++    STATLIST_FreeStatList(pGiven);
++}
++
+ // (0661) An item's sockets, when an affix rolled them.
+ extern "C" void IBLIS_AppendSocketRange(D2UnitStrc* pItem, Unicode* pText)
+ {
+@@ -1398,6 +1431,19 @@
+     }
+     const int nRangeColor = nState ? 2 : 3;   // the popup's own for these lines
+ 
++    // Iblis Engine (0685): the stats a corruption gave
++    static const int nCorrupted = IBLIS_StatIdByName("item_corrupted");
++    D2StatListStrc* pGiven = 0;
++    if (bNewline && !nState && nCorrupted >= 0 && pUnit && pUnit->dwUnitType == UNIT_ITEM)
++    {
++        pGiven = SKILLDESC_IblisNewList(pUnit);
++        if (!IBLIS_ItemCorruption(pUnit, pGiven))
++        {
++            STATLIST_FreeStatList(pGiven);
++            pGiven = 0;
++        }
++    }
++
+     if (pUnit && pUnit->dwUnitType == UNIT_ITEM && pUnit->pInventory)
+     {
+         D2UnitStrc* pSocketed = INVENTORY_GetFirstItem(pUnit->pInventory);
+@@ -1448,11 +1494,14 @@
+             if (!nValue)
+                 continue;
+ 
+-            const int nWas = pLo ? UNICODE_StrLen(pOut) : 0;
++            const int nWas = pLo || pGiven ? UNICODE_StrLen(pOut) : 0;
+             if (SKILLDESC_BuildCombinedStatText(nStatId, pOut, &tCombined))
+             {
+                 if (pLo && (int)UNICODE_StrLen(pOut) > nWas)
+                     SKILLDESC_IblisCombinedRange(pUnit, nStatId, tCombined, pLo, pHi, pOut, nRangeColor);
++                // a line of two stats: this one and the next, but enhanced damage's, 17 and 18, comes at the second
++                if (pGiven && (int)UNICODE_StrLen(pOut) > nWas && (STATLIST_GetStatValue(pGiven, nStatId, 0) || STATLIST_GetStatValue(pGiven, nStatId + 1, 0)))
++                    SKILLDESC_IblisRed(pOut, nWas, nRangeColor);
+                 continue;
+             }
+ 
+@@ -1474,6 +1523,9 @@
+             if (pLo)
+                 SKILLDESC_IblisStatRange(pUnit, pMerged, pLo, pHi, nStatId, nLayer, nValue, wszLine, nRangeColor);
+ 
++            if (pGiven && (nStatId == nCorrupted || STATLIST_GetStatValue(pGiven, nStatId, nLayer)))
++                SKILLDESC_IblisRed(wszLine, 0, nRangeColor);
++
+             if (bNewline)
+                 Unicode::strcat(wszLine, pNewline);
+ 
+@@ -1508,6 +1560,8 @@
+     }
+ 
+     STATLIST_FreeStatList(pMerged);
++    if (pGiven)
++        STATLIST_FreeStatList(pGiven);
+     if (pLo)
+     {
+         STATLIST_FreeStatList(pLo);
+--- a/Source/D2Common/ITEMS/ItemMods.cpp
++++ b/Source/D2Common/ITEMS/ItemMods.cpp
+@@ -3329,6 +3329,34 @@
+ 
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // DATATBLS/DataTbls.cpp
+ 
++// (0685) Whether the item is corrupted; pGiven gets a value for each stat its corruption gave. The item has the number of its
++// cubemain.txt row in item_corruption, from the row's own "corruption" mod; one corrupted before 0685 hasn't, and pGiven stays empty.
++extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven)
++{
++    static const int nCorrupted = IBLIS_StatIdByName("item_corrupted"), nWhich = IBLIS_StatIdByName("item_corruption");
++    if (nCorrupted < 0 || STATLIST_UnitGetStatValue(pItem, nCorrupted, 0) <= 0)
++        return 0;
++    const int nNumber = nWhich < 0 ? 0 : STATLIST_UnitGetStatValue(pItem, nWhich, 0);
++    for (int i = 0; nNumber > 0 && i < DATATBLS_GetCubemainTxtRecordCount(); ++i)
++    {
++        const D2CubeParam* pParams = DATATBLS_GetCubemainTxtRecord(i)->pOutputItem[0].pParam;
++        int bFound = 0;
++        for (int j = 0; j < 5; ++j)
++        {
++            const D2PropertiesTxt* pRecord = pParams[j].nMod < 0 || pParams[j].nModMin != nNumber ? 0 : DATATBLS_GetPropertiesTxtRecord(pParams[j].nMod);
++            bFound = bFound || (pRecord && pRecord->wStat[0] == nWhich);
++        }
++        for (int j = 0; bFound && j < 5; ++j)
++        {
++            const D2PropertyStrc tMod = { pParams[j].nMod, pParams[j].nModParam, pParams[j].nModMin, pParams[j].nModMax };
++            ITEMMODS_IblisAddRange(pItem, &tMod, pGiven, pGiven, 0);
++        }
++        if (bFound)
++            break;
++    }
++    return 1;
++}
++
+ extern "C" int IBLIS_ItemRanges(D2UnitStrc* pItem, int nState, D2StatListStrc* pLo, D2StatListStrc* pHi)
+ {
+     if (!pItem || pItem->dwUnitType != UNIT_ITEM || ITEMS_GetItemFormat(pItem) < 1 || !ITEMS_CheckItemFlag(pItem, 0x10, 0, ""))

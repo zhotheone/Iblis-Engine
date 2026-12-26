@@ -106,6 +106,8 @@ has some) goes to the others. Body armor, helm and shield get 1 to 3 sockets, on
 more than the base holds. An Annihilus + a **Tainted Worldstone Shard** gets +1 skills, vitality and energy, resistances or
 experience, or turns into a random small charm, 20% each.
 
+"Corrupted" and what the corruption gave, sockets too, are red in the item's popup. A line the item had already shows the total.
+
 ## Uber bosses
 
 | In the cube | Gives | Right-click in Hell, in | The fight | Drops |

@@ -38,6 +38,9 @@ D2CubeMainTxt* __stdcall DATATBLS_GetCubemainTxtRecord(int nIndex);
 int __fastcall DATATBLS_GetCubemainTxtRecordCount();
 D2StatListStrc* __stdcall STATLIST_AllocStatList(D2PoolSystemStrc* pMemPool, unsigned int fFilter, unsigned int dwTimeout, int nUnitType, int nUnitGUID);
 void __stdcall STATLIST_FreeStatList(D2StatListStrc* pStatList);
+int __stdcall STATLIST_GetStatValue(D2StatListStrc* pStatList, int nStatId, unsigned short nLayer);
+D2StatListStrc* __stdcall STATLIST_GetStatListFromUnitStateAndFlag(D2UnitStrc* pUnit, int nState, int nFlag);
+extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven);
 
 namespace
 {
@@ -133,6 +136,26 @@ bool Fill(const D2CubeMainTxt* pCube, int nBase, D2UnitStrc** ppFirst)
     return true;
 }
 
+// What the popup makes red (0685): of a changed item the stats its corruption gave, all of them on it, and its sockets only if it
+// got them so; of an item made anew nothing but "Corrupted".
+bool GivenFits(D2UnitStrc* p, bool bNew)
+{
+    D2StatListStrc* pGiven = STATLIST_AllocStatList(p->pMemoryPool, 0, 0, 4, p->dwUnitId);
+    D2StatListStrc* pOwn = STATLIST_GetStatListFromUnitStateAndFlag(p, 0, 0x40);   // enhanced damage and defense are in no total
+    bool bFits = IBLIS_ItemCorruption(p, pGiven) != 0;
+    int nGiven = 0;
+    for (int i = 0; i < 359; ++i)   // 1.14d's stats
+    {
+        if (!STATLIST_GetStatValue(pGiven, i, 0))
+            continue;
+        ++nGiven;
+        bFits = bFits && (STATLIST_GetStatValue(pOwn, i, 0) || STATLIST_UnitGetStatValue(p, i, 0));
+    }
+    bFits = bFits && (nGiven > 0) == !bNew && (STATLIST_GetStatValue(pGiven, 194, 0) != 0) == (!bNew && ITEMS_GetSockets(p) > 0);
+    STATLIST_FreeStatList(pGiven);
+    return bFits;
+}
+
 // Worldstone Shards: the shares of sockets and of rares each kind of item gets, and that an item is corrupted once
 void Corruption()
 {
@@ -161,6 +184,7 @@ void Corruption()
                 continue;
             }
             const int nQuality = p->pItemData->dwQualityNo, nHoles = ITEMS_GetSockets(p);
+            nWrong += !GivenFits(p, nQuality != t.nQuality);
             nRare += nQuality == 6;
             nMagic += nQuality == 4;
             nSock += nQuality == t.nQuality && nHoles;

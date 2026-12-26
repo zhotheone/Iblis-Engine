@@ -2553,6 +2553,10 @@ rare of its base, or of the quality the output names, ethereal if it was. Only t
 Their `param` adds up what the inputs can't say: 1 a one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that
 isn't (a runeword isn't white). A row with `sock` is passed over for an item that has sockets or can't.
 
+The popup shows `item_corrupted` in red. For the lines a corruption gave to be red too (engine/patches/0685-red-corruption.patch),
+give the row one more mod, `corruption`, with its own number as min and max: a property (func1 1) of the stat `item_corruption`,
+which the item keeps (`Mods/better-diablo`: 9 save bits, so 1 to 511). Never give a number to another row: items have it saved.
+
 ### Mercenary gear
 
 With a mod's `mercenaryGear` in a single-player Expansion game, a mercenary wears gloves, boots and a belt as well

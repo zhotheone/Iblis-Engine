@@ -310,270 +310,270 @@ brilliant shield: magic shld	magic spiked shield + jewel + rune 06 + perfect rub
 brilliant shield: rare shld	magic spiked shield + jewel + rune 06 + perfect ruby -> blood shield			"shld,rar"		r09	gpw		block	10	20	res-all	5	10	half-freeze	1	1											
 brilliant weapon: magic weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,mag"		r12	gpw		swing1	20	20	dmg%	20	40	att	50	100											
 brilliant weapon: rare weap	magic axe + jewel + rune 09 + perfect ruby -> blood weapon			"weap,rar"		r12	gpw		swing1	20	20	dmg%	20	40	att	50	100											
-Corrupt weap 1			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	80							1	100	0	8	288	0		
-Corrupt weap 2			2	weap	wss			corrupt	corrupted	1	1	att	150	250							1	100	0	8	288	0		
-Corrupt weap 3			2	weap	wss			corrupt	corrupted	1	1	dmg-demon	100	150	att-demon	200	200				1	100	0	8	288	0		
-Corrupt weap 4			2	weap	wss			corrupt	corrupted	1	1	dmg-undead	100	150	att-undead	200	200				1	100	0	8	288	0		
-Corrupt weap 5			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	288	0		
-Corrupt weap 6			2	weap	wss			corrupt	corrupted	1	1	regen	10	20							1	100	0	8	288	0		
-Corrupt weap 7			2	weap	wss			corrupt	corrupted	1	1	heal-kill	3	6							1	100	0	8	288	0		
-Corrupt weap 8			2	weap	wss			corrupt	corrupted	1	1	mana-kill	3	5							1	100	0	8	288	0		
-Corrupt weap 9			2	weap	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	288	0		
-Corrupt weap 10			2	weap	wss			corrupt	corrupted	1	1	ease	-50	-25							1	100	0	8	288	0		
-Corrupt weap 11			2	weap	wss			corrupt	corrupted	1	1	cast2	20	20							1	100	0	8	192	0		
-Corrupt weap 12			2	weap	wss			corrupt	corrupted	1	1	swing2	30	40							1	100	0	8	192	0		
-Corrupt weap 13			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	60	lifesteal	5	5				1	100	0	8	192	0		
-Corrupt weap 14			2	weap	wss			corrupt	corrupted	1	1	reduce-ac	40	60							1	100	0	8	192	0		
-Corrupt weap 15			2	weap	wss			corrupt	corrupted	1	1	crush	20	30							1	100	0	8	192	0		
-Corrupt weap 16			2	weap	wss			corrupt	corrupted	1	1	deadly	20	30							1	100	0	8	192	0		
-Corrupt weap 17			2	weap	wss			corrupt	corrupted	1	1	pierce-fire	7	10							1	100	0	8	192	0		
-Corrupt weap 18			2	weap	wss			corrupt	corrupted	1	1	pierce-ltng	7	10							1	100	0	8	192	0		
-Corrupt weap 19			2	weap	wss			corrupt	corrupted	1	1	pierce-cold	7	10							1	100	0	8	192	0		
-Corrupt weap 20			2	weap	wss			corrupt	corrupted	1	1	pierce-pois	7	10							1	100	0	8	192	0		
-Corrupt weap 21			2	weap	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
-Corrupt weap 22			2	weap	wss			corrupt	corrupted	1	1	swing2	30	30	crush	20	30				1	100	0	8	171	0		
-Corrupt weap 23			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	swing2	20	20				1	100	0	8	171	0		
-Corrupt weap 24			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	att	250	250				1	100	0	8	171	0		
-Corrupt weap 25			2	weap	wss			corrupt	corrupted	1	1	dmg%	50	70	deadly	25	25				1	100	0	8	171	0		
-Corrupt weap 26			2	weap	wss			corrupt	corrupted	1	1	dmg%	60	80	ignore-ac	1	1				1	100	0	8	171	0		
-Corrupt weap 27			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10	extra-elem	5	5				1	100	0	8	171	0		
+Corrupt weap 1			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	80				corruption	1	1	1	100	0	8	288	0		
+Corrupt weap 2			2	weap	wss			corrupt	corrupted	1	1	att	150	250				corruption	2	2	1	100	0	8	288	0		
+Corrupt weap 3			2	weap	wss			corrupt	corrupted	1	1	dmg-demon	100	150	att-demon	200	200	corruption	3	3	1	100	0	8	288	0		
+Corrupt weap 4			2	weap	wss			corrupt	corrupted	1	1	dmg-undead	100	150	att-undead	200	200	corruption	4	4	1	100	0	8	288	0		
+Corrupt weap 5			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	5	5	1	100	0	8	288	0		
+Corrupt weap 6			2	weap	wss			corrupt	corrupted	1	1	regen	10	20				corruption	6	6	1	100	0	8	288	0		
+Corrupt weap 7			2	weap	wss			corrupt	corrupted	1	1	heal-kill	3	6				corruption	7	7	1	100	0	8	288	0		
+Corrupt weap 8			2	weap	wss			corrupt	corrupted	1	1	mana-kill	3	5				corruption	8	8	1	100	0	8	288	0		
+Corrupt weap 9			2	weap	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	9	9	1	100	0	8	288	0		
+Corrupt weap 10			2	weap	wss			corrupt	corrupted	1	1	ease	-50	-25				corruption	10	10	1	100	0	8	288	0		
+Corrupt weap 11			2	weap	wss			corrupt	corrupted	1	1	cast2	20	20				corruption	11	11	1	100	0	8	192	0		
+Corrupt weap 12			2	weap	wss			corrupt	corrupted	1	1	swing2	30	40				corruption	12	12	1	100	0	8	192	0		
+Corrupt weap 13			2	weap	wss			corrupt	corrupted	1	1	dmg%	40	60	lifesteal	5	5	corruption	13	13	1	100	0	8	192	0		
+Corrupt weap 14			2	weap	wss			corrupt	corrupted	1	1	reduce-ac	40	60				corruption	14	14	1	100	0	8	192	0		
+Corrupt weap 15			2	weap	wss			corrupt	corrupted	1	1	crush	20	30				corruption	15	15	1	100	0	8	192	0		
+Corrupt weap 16			2	weap	wss			corrupt	corrupted	1	1	deadly	20	30				corruption	16	16	1	100	0	8	192	0		
+Corrupt weap 17			2	weap	wss			corrupt	corrupted	1	1	pierce-fire	7	10				corruption	17	17	1	100	0	8	192	0		
+Corrupt weap 18			2	weap	wss			corrupt	corrupted	1	1	pierce-ltng	7	10				corruption	18	18	1	100	0	8	192	0		
+Corrupt weap 19			2	weap	wss			corrupt	corrupted	1	1	pierce-cold	7	10				corruption	19	19	1	100	0	8	192	0		
+Corrupt weap 20			2	weap	wss			corrupt	corrupted	1	1	pierce-pois	7	10				corruption	20	20	1	100	0	8	192	0		
+Corrupt weap 21			2	weap	wss			corrupt	corrupted	1	1	allskills	1	1				corruption	21	21	1	100	0	8	171	0		
+Corrupt weap 22			2	weap	wss			corrupt	corrupted	1	1	swing2	30	30	crush	20	30	corruption	22	22	1	100	0	8	171	0		
+Corrupt weap 23			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	swing2	20	20	corruption	23	23	1	100	0	8	171	0		
+Corrupt weap 24			2	weap	wss			corrupt	corrupted	1	1	dmg%	80	120	att	250	250	corruption	24	24	1	100	0	8	171	0		
+Corrupt weap 25			2	weap	wss			corrupt	corrupted	1	1	dmg%	50	70	deadly	25	25	corruption	25	25	1	100	0	8	171	0		
+Corrupt weap 26			2	weap	wss			corrupt	corrupted	1	1	dmg%	60	80	ignore-ac	1	1	corruption	26	26	1	100	0	8	171	0		
+Corrupt weap 27			2	weap	wss			corrupt	corrupted	1	1	cast2	10	10	extra-elem	5	5	corruption	27	27	1	100	0	8	171	0		
 Corrupt weap 28			2	weap	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt weap 29			2	weap	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt weap 30			2	weap	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	9	1440	0		
-Corrupt weap 31			2	weap	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	5	2880	0		
-Corrupt weap 32			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	9	840	0		
-Corrupt weap 33			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	5	1680	0		
-Corrupt weap 34			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	9	720	0		
-Corrupt weap 35			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	5	1440	0		
-Corrupt weap 36			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	10	900	0		
-Corrupt weap 37			2	weap	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	6	1800	0		
-Corrupt weap 38			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	10	840	0		
-Corrupt weap 39			2	weap	wss			corrupt	corrupted	1	1	sock	4	4							1	100	0	6	1680	0		
-Corrupt weap 40			2	weap	wss			corrupt	corrupted	1	1	sock	5	5							1	100	0	10	720	0		
-Corrupt weap 41			2	weap	wss			corrupt	corrupted	1	1	sock	5	5							1	100	0	6	1440	0		
-Corrupt weap 42			2	weap	wss			corrupt	corrupted	1	1	sock	6	6							1	100	0	10	540	0		
-Corrupt weap 43			2	weap	wss			corrupt	corrupted	1	1	sock	6	6							1	100	0	6	1080	0		
-Corrupt shld 44			2	shld	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
-Corrupt shld 45			2	shld	wss			corrupt	corrupted	1	1	block2	20	20							1	100	0	8	360	0		
-Corrupt shld 46			2	shld	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
-Corrupt shld 47			2	shld	wss			corrupt	corrupted	1	1	hp	30	40							1	100	0	8	360	0		
-Corrupt shld 48			2	shld	wss			corrupt	corrupted	1	1	res-fire	35	40							1	100	0	8	360	0		
-Corrupt shld 49			2	shld	wss			corrupt	corrupted	1	1	res-ltng	35	40							1	100	0	8	360	0		
-Corrupt shld 50			2	shld	wss			corrupt	corrupted	1	1	res-cold	35	40							1	100	0	8	360	0		
-Corrupt shld 51			2	shld	wss			corrupt	corrupted	1	1	res-pois	35	40							1	100	0	8	360	0		
-Corrupt shld 52			2	shld	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	240	0		25
-Corrupt shld 53			2	shld	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	240	0		
-Corrupt shld 54			2	shld	wss			corrupt	corrupted	1	1	block2	10	10	block	10	20				1	100	0	8	240	0		
-Corrupt shld 55			2	shld	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	240	0		
-Corrupt shld 56			2	shld	wss			corrupt	corrupted	1	1	red-dmg	6	10							1	100	0	8	240	0		
-Corrupt shld 57			2	shld	wss			corrupt	corrupted	1	1	red-mag	6	10							1	100	0	8	240	0		
-Corrupt shld 58			2	shld	wss			corrupt	corrupted	1	1	thorns/lvl	40	40							1	100	0	8	240	0		40
-Corrupt shld 59			2	shld	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	240	0		
-Corrupt shld 60			2	shld	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
-Corrupt shld 61			2	shld	wss			corrupt	corrupted	1	1	res-all	20	25							1	100	0	8	171	0		
-Corrupt shld 62			2	shld	wss			corrupt	corrupted	1	1	red-dmg%	6	8							1	100	0	8	171	0		
-Corrupt shld 63			2	shld	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	20				1	100	0	8	171	0		
-Corrupt shld 64			2	shld	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	20				1	100	0	8	171	0		
-Corrupt shld 65			2	shld	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	20				1	100	0	8	171	0		
-Corrupt shld 66			2	shld	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	20				1	100	0	8	171	0		
+Corrupt weap 30			2	weap	wss			corrupt	corrupted	1	1	sock	2	2				corruption	30	30	1	100	0	9	1440	0		
+Corrupt weap 31			2	weap	wss			corrupt	corrupted	1	1	sock	2	2				corruption	31	31	1	100	0	5	2880	0		
+Corrupt weap 32			2	weap	wss			corrupt	corrupted	1	1	sock	3	3				corruption	32	32	1	100	0	9	840	0		
+Corrupt weap 33			2	weap	wss			corrupt	corrupted	1	1	sock	3	3				corruption	33	33	1	100	0	5	1680	0		
+Corrupt weap 34			2	weap	wss			corrupt	corrupted	1	1	sock	4	4				corruption	34	34	1	100	0	9	720	0		
+Corrupt weap 35			2	weap	wss			corrupt	corrupted	1	1	sock	4	4				corruption	35	35	1	100	0	5	1440	0		
+Corrupt weap 36			2	weap	wss			corrupt	corrupted	1	1	sock	3	3				corruption	36	36	1	100	0	10	900	0		
+Corrupt weap 37			2	weap	wss			corrupt	corrupted	1	1	sock	3	3				corruption	37	37	1	100	0	6	1800	0		
+Corrupt weap 38			2	weap	wss			corrupt	corrupted	1	1	sock	4	4				corruption	38	38	1	100	0	10	840	0		
+Corrupt weap 39			2	weap	wss			corrupt	corrupted	1	1	sock	4	4				corruption	39	39	1	100	0	6	1680	0		
+Corrupt weap 40			2	weap	wss			corrupt	corrupted	1	1	sock	5	5				corruption	40	40	1	100	0	10	720	0		
+Corrupt weap 41			2	weap	wss			corrupt	corrupted	1	1	sock	5	5				corruption	41	41	1	100	0	6	1440	0		
+Corrupt weap 42			2	weap	wss			corrupt	corrupted	1	1	sock	6	6				corruption	42	42	1	100	0	10	540	0		
+Corrupt weap 43			2	weap	wss			corrupt	corrupted	1	1	sock	6	6				corruption	43	43	1	100	0	6	1080	0		
+Corrupt shld 44			2	shld	wss			corrupt	corrupted	1	1	balance2	20	30				corruption	44	44	1	100	0	8	360	0		
+Corrupt shld 45			2	shld	wss			corrupt	corrupted	1	1	block2	20	20				corruption	45	45	1	100	0	8	360	0		
+Corrupt shld 46			2	shld	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	46	46	1	100	0	8	360	0		
+Corrupt shld 47			2	shld	wss			corrupt	corrupted	1	1	hp	30	40				corruption	47	47	1	100	0	8	360	0		
+Corrupt shld 48			2	shld	wss			corrupt	corrupted	1	1	res-fire	35	40				corruption	48	48	1	100	0	8	360	0		
+Corrupt shld 49			2	shld	wss			corrupt	corrupted	1	1	res-ltng	35	40				corruption	49	49	1	100	0	8	360	0		
+Corrupt shld 50			2	shld	wss			corrupt	corrupted	1	1	res-cold	35	40				corruption	50	50	1	100	0	8	360	0		
+Corrupt shld 51			2	shld	wss			corrupt	corrupted	1	1	res-pois	35	40				corruption	51	51	1	100	0	8	360	0		
+Corrupt shld 52			2	shld	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80	corruption	52	52	1	100	0	8	240	0		25
+Corrupt shld 53			2	shld	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	53	53	1	100	0	8	240	0		
+Corrupt shld 54			2	shld	wss			corrupt	corrupted	1	1	block2	10	10	block	10	20	corruption	54	54	1	100	0	8	240	0		
+Corrupt shld 55			2	shld	wss			corrupt	corrupted	1	1	hp%	4	6				corruption	55	55	1	100	0	8	240	0		
+Corrupt shld 56			2	shld	wss			corrupt	corrupted	1	1	red-dmg	6	10				corruption	56	56	1	100	0	8	240	0		
+Corrupt shld 57			2	shld	wss			corrupt	corrupted	1	1	red-mag	6	10				corruption	57	57	1	100	0	8	240	0		
+Corrupt shld 58			2	shld	wss			corrupt	corrupted	1	1	thorns/lvl	40	40				corruption	58	58	1	100	0	8	240	0		40
+Corrupt shld 59			2	shld	wss			corrupt	corrupted	1	1	nofreeze	1	1				corruption	59	59	1	100	0	8	240	0		
+Corrupt shld 60			2	shld	wss			corrupt	corrupted	1	1	allskills	1	1				corruption	60	60	1	100	0	8	171	0		
+Corrupt shld 61			2	shld	wss			corrupt	corrupted	1	1	res-all	20	25				corruption	61	61	1	100	0	8	171	0		
+Corrupt shld 62			2	shld	wss			corrupt	corrupted	1	1	red-dmg%	6	8				corruption	62	62	1	100	0	8	171	0		
+Corrupt shld 63			2	shld	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	20	corruption	63	63	1	100	0	8	171	0		
+Corrupt shld 64			2	shld	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	20	corruption	64	64	1	100	0	8	171	0		
+Corrupt shld 65			2	shld	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	20	corruption	65	65	1	100	0	8	171	0		
+Corrupt shld 66			2	shld	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	20	corruption	66	66	1	100	0	8	171	0		
 Corrupt shld 67			2	shld	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt shld 68			2	shld	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt shld 69			2	shld	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
-Corrupt shld 70			2	shld	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
-Corrupt shld 71			2	shld	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
-Corrupt shld 72			2	shld	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
-Corrupt shld 73			2	shld	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
-Corrupt shld 74			2	shld	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
-Corrupt tors 75			2	tors	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
-Corrupt tors 76			2	tors	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	360	0		
-Corrupt tors 77			2	tors	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
-Corrupt tors 78			2	tors	wss			corrupt	corrupted	1	1	mana	30	40							1	100	0	8	360	0		
-Corrupt tors 79			2	tors	wss			corrupt	corrupted	1	1	res-fire	30	35							1	100	0	8	360	0		
-Corrupt tors 80			2	tors	wss			corrupt	corrupted	1	1	res-ltng	30	35							1	100	0	8	360	0		
-Corrupt tors 81			2	tors	wss			corrupt	corrupted	1	1	res-cold	30	35							1	100	0	8	360	0		
-Corrupt tors 82			2	tors	wss			corrupt	corrupted	1	1	res-pois	30	35							1	100	0	8	360	0		
-Corrupt tors 83			2	tors	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	274	0		25
-Corrupt tors 84			2	tors	wss			corrupt	corrupted	1	1	move2	20	20							1	100	0	8	274	0		
-Corrupt tors 85			2	tors	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	274	0		
-Corrupt tors 86			2	tors	wss			corrupt	corrupted	1	1	red-dmg	6	10							1	100	0	8	274	0		
-Corrupt tors 87			2	tors	wss			corrupt	corrupted	1	1	red-mag	6	10							1	100	0	8	274	0		
-Corrupt tors 88			2	tors	wss			corrupt	corrupted	1	1	thorns/lvl	40	40							1	100	0	8	274	0		40
-Corrupt tors 89			2	tors	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	274	0		
-Corrupt tors 90			2	tors	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	150	0		
-Corrupt tors 91			2	tors	wss			corrupt	corrupted	1	1	cast2	20	20							1	100	0	8	150	0		
-Corrupt tors 92			2	tors	wss			corrupt	corrupted	1	1	res-all	20	25							1	100	0	8	150	0		
-Corrupt tors 93			2	tors	wss			corrupt	corrupted	1	1	red-dmg%	6	8							1	100	0	8	150	0		
-Corrupt tors 94			2	tors	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15				1	100	0	8	150	0		
-Corrupt tors 95			2	tors	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15				1	100	0	8	150	0		
-Corrupt tors 96			2	tors	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15				1	100	0	8	150	0		
-Corrupt tors 97			2	tors	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15				1	100	0	8	150	0		
+Corrupt shld 69			2	shld	wss			corrupt	corrupted	1	1	sock	1	1				corruption	69	69	1	100	0	8	1440	0		
+Corrupt shld 70			2	shld	wss			corrupt	corrupted	1	1	sock	1	1				corruption	70	70	1	100	0	4	2880	0		
+Corrupt shld 71			2	shld	wss			corrupt	corrupted	1	1	sock	2	2				corruption	71	71	1	100	0	8	840	0		
+Corrupt shld 72			2	shld	wss			corrupt	corrupted	1	1	sock	2	2				corruption	72	72	1	100	0	4	1680	0		
+Corrupt shld 73			2	shld	wss			corrupt	corrupted	1	1	sock	3	3				corruption	73	73	1	100	0	8	720	0		
+Corrupt shld 74			2	shld	wss			corrupt	corrupted	1	1	sock	3	3				corruption	74	74	1	100	0	4	1440	0		
+Corrupt tors 75			2	tors	wss			corrupt	corrupted	1	1	balance2	20	30				corruption	75	75	1	100	0	8	360	0		
+Corrupt tors 76			2	tors	wss			corrupt	corrupted	1	1	ac%	50	80				corruption	76	76	1	100	0	8	360	0		
+Corrupt tors 77			2	tors	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	77	77	1	100	0	8	360	0		
+Corrupt tors 78			2	tors	wss			corrupt	corrupted	1	1	mana	30	40				corruption	78	78	1	100	0	8	360	0		
+Corrupt tors 79			2	tors	wss			corrupt	corrupted	1	1	res-fire	30	35				corruption	79	79	1	100	0	8	360	0		
+Corrupt tors 80			2	tors	wss			corrupt	corrupted	1	1	res-ltng	30	35				corruption	80	80	1	100	0	8	360	0		
+Corrupt tors 81			2	tors	wss			corrupt	corrupted	1	1	res-cold	30	35				corruption	81	81	1	100	0	8	360	0		
+Corrupt tors 82			2	tors	wss			corrupt	corrupted	1	1	res-pois	30	35				corruption	82	82	1	100	0	8	360	0		
+Corrupt tors 83			2	tors	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80	corruption	83	83	1	100	0	8	274	0		25
+Corrupt tors 84			2	tors	wss			corrupt	corrupted	1	1	move2	20	20				corruption	84	84	1	100	0	8	274	0		
+Corrupt tors 85			2	tors	wss			corrupt	corrupted	1	1	hp%	4	6				corruption	85	85	1	100	0	8	274	0		
+Corrupt tors 86			2	tors	wss			corrupt	corrupted	1	1	red-dmg	6	10				corruption	86	86	1	100	0	8	274	0		
+Corrupt tors 87			2	tors	wss			corrupt	corrupted	1	1	red-mag	6	10				corruption	87	87	1	100	0	8	274	0		
+Corrupt tors 88			2	tors	wss			corrupt	corrupted	1	1	thorns/lvl	40	40				corruption	88	88	1	100	0	8	274	0		40
+Corrupt tors 89			2	tors	wss			corrupt	corrupted	1	1	nofreeze	1	1				corruption	89	89	1	100	0	8	274	0		
+Corrupt tors 90			2	tors	wss			corrupt	corrupted	1	1	allskills	1	1				corruption	90	90	1	100	0	8	150	0		
+Corrupt tors 91			2	tors	wss			corrupt	corrupted	1	1	cast2	20	20				corruption	91	91	1	100	0	8	150	0		
+Corrupt tors 92			2	tors	wss			corrupt	corrupted	1	1	res-all	20	25				corruption	92	92	1	100	0	8	150	0		
+Corrupt tors 93			2	tors	wss			corrupt	corrupted	1	1	red-dmg%	6	8				corruption	93	93	1	100	0	8	150	0		
+Corrupt tors 94			2	tors	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15	corruption	94	94	1	100	0	8	150	0		
+Corrupt tors 95			2	tors	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15	corruption	95	95	1	100	0	8	150	0		
+Corrupt tors 96			2	tors	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15	corruption	96	96	1	100	0	8	150	0		
+Corrupt tors 97			2	tors	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15	corruption	97	97	1	100	0	8	150	0		
 Corrupt tors 98			2	tors	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt tors 99			2	tors	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt tors 100			2	tors	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
-Corrupt tors 101			2	tors	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
-Corrupt tors 102			2	tors	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
-Corrupt tors 103			2	tors	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
-Corrupt tors 104			2	tors	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
-Corrupt tors 105			2	tors	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
-Corrupt helm 106			2	helm	wss			corrupt	corrupted	1	1	balance2	20	30							1	100	0	8	360	0		
-Corrupt helm 107			2	helm	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	360	0		
-Corrupt helm 108			2	helm	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
-Corrupt helm 109			2	helm	wss			corrupt	corrupted	1	1	regen	20	30							1	100	0	8	360	0		
-Corrupt helm 110			2	helm	wss			corrupt	corrupted	1	1	res-fire	30	35							1	100	0	8	360	0		
-Corrupt helm 111			2	helm	wss			corrupt	corrupted	1	1	res-ltng	30	35							1	100	0	8	360	0		
-Corrupt helm 112			2	helm	wss			corrupt	corrupted	1	1	res-cold	30	35							1	100	0	8	360	0		
-Corrupt helm 113			2	helm	wss			corrupt	corrupted	1	1	res-pois	30	35							1	100	0	8	360	0		
-Corrupt helm 114			2	helm	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	240	0		25
-Corrupt helm 115			2	helm	wss			corrupt	corrupted	1	1	att	150	250	light	2	4				1	100	0	8	240	0		
-Corrupt helm 116			2	helm	wss			corrupt	corrupted	1	1	lifesteal	3	5							1	100	0	8	240	0		
-Corrupt helm 117			2	helm	wss			corrupt	corrupted	1	1	manasteal	3	5							1	100	0	8	240	0		
-Corrupt helm 118			2	helm	wss			corrupt	corrupted	1	1	hp%	4	6							1	100	0	8	240	0		
-Corrupt helm 119			2	helm	wss			corrupt	corrupted	1	1	heal-kill	3	4							1	100	0	8	240	0		
-Corrupt helm 120			2	helm	wss			corrupt	corrupted	1	1	mana-kill	3	4							1	100	0	8	240	0		
-Corrupt helm 121			2	helm	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	240	0		
-Corrupt helm 122			2	helm	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	171	0		
-Corrupt helm 123			2	helm	wss			corrupt	corrupted	1	1	res-all	15	20							1	100	0	8	171	0		
-Corrupt helm 124			2	helm	wss			corrupt	corrupted	1	1	red-dmg%	4	6							1	100	0	8	171	0		
-Corrupt helm 125			2	helm	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15				1	100	0	8	171	0		
-Corrupt helm 126			2	helm	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15				1	100	0	8	171	0		
-Corrupt helm 127			2	helm	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15				1	100	0	8	171	0		
-Corrupt helm 128			2	helm	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15				1	100	0	8	171	0		
+Corrupt tors 100			2	tors	wss			corrupt	corrupted	1	1	sock	1	1				corruption	100	100	1	100	0	8	1440	0		
+Corrupt tors 101			2	tors	wss			corrupt	corrupted	1	1	sock	1	1				corruption	101	101	1	100	0	4	2880	0		
+Corrupt tors 102			2	tors	wss			corrupt	corrupted	1	1	sock	2	2				corruption	102	102	1	100	0	8	840	0		
+Corrupt tors 103			2	tors	wss			corrupt	corrupted	1	1	sock	2	2				corruption	103	103	1	100	0	4	1680	0		
+Corrupt tors 104			2	tors	wss			corrupt	corrupted	1	1	sock	3	3				corruption	104	104	1	100	0	8	720	0		
+Corrupt tors 105			2	tors	wss			corrupt	corrupted	1	1	sock	3	3				corruption	105	105	1	100	0	4	1440	0		
+Corrupt helm 106			2	helm	wss			corrupt	corrupted	1	1	balance2	20	30				corruption	106	106	1	100	0	8	360	0		
+Corrupt helm 107			2	helm	wss			corrupt	corrupted	1	1	ac%	50	80				corruption	107	107	1	100	0	8	360	0		
+Corrupt helm 108			2	helm	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	108	108	1	100	0	8	360	0		
+Corrupt helm 109			2	helm	wss			corrupt	corrupted	1	1	regen	20	30				corruption	109	109	1	100	0	8	360	0		
+Corrupt helm 110			2	helm	wss			corrupt	corrupted	1	1	res-fire	30	35				corruption	110	110	1	100	0	8	360	0		
+Corrupt helm 111			2	helm	wss			corrupt	corrupted	1	1	res-ltng	30	35				corruption	111	111	1	100	0	8	360	0		
+Corrupt helm 112			2	helm	wss			corrupt	corrupted	1	1	res-cold	30	35				corruption	112	112	1	100	0	8	360	0		
+Corrupt helm 113			2	helm	wss			corrupt	corrupted	1	1	res-pois	30	35				corruption	113	113	1	100	0	8	360	0		
+Corrupt helm 114			2	helm	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80	corruption	114	114	1	100	0	8	240	0		25
+Corrupt helm 115			2	helm	wss			corrupt	corrupted	1	1	att	150	250	light	2	4	corruption	115	115	1	100	0	8	240	0		
+Corrupt helm 116			2	helm	wss			corrupt	corrupted	1	1	lifesteal	3	5				corruption	116	116	1	100	0	8	240	0		
+Corrupt helm 117			2	helm	wss			corrupt	corrupted	1	1	manasteal	3	5				corruption	117	117	1	100	0	8	240	0		
+Corrupt helm 118			2	helm	wss			corrupt	corrupted	1	1	hp%	4	6				corruption	118	118	1	100	0	8	240	0		
+Corrupt helm 119			2	helm	wss			corrupt	corrupted	1	1	heal-kill	3	4				corruption	119	119	1	100	0	8	240	0		
+Corrupt helm 120			2	helm	wss			corrupt	corrupted	1	1	mana-kill	3	4				corruption	120	120	1	100	0	8	240	0		
+Corrupt helm 121			2	helm	wss			corrupt	corrupted	1	1	nofreeze	1	1				corruption	121	121	1	100	0	8	240	0		
+Corrupt helm 122			2	helm	wss			corrupt	corrupted	1	1	allskills	1	1				corruption	122	122	1	100	0	8	171	0		
+Corrupt helm 123			2	helm	wss			corrupt	corrupted	1	1	res-all	15	20				corruption	123	123	1	100	0	8	171	0		
+Corrupt helm 124			2	helm	wss			corrupt	corrupted	1	1	red-dmg%	4	6				corruption	124	124	1	100	0	8	171	0		
+Corrupt helm 125			2	helm	wss			corrupt	corrupted	1	1	res-fire-max	4	5	res-fire	15	15	corruption	125	125	1	100	0	8	171	0		
+Corrupt helm 126			2	helm	wss			corrupt	corrupted	1	1	res-ltng-max	4	5	res-ltng	15	15	corruption	126	126	1	100	0	8	171	0		
+Corrupt helm 127			2	helm	wss			corrupt	corrupted	1	1	res-cold-max	4	5	res-cold	15	15	corruption	127	127	1	100	0	8	171	0		
+Corrupt helm 128			2	helm	wss			corrupt	corrupted	1	1	res-pois-max	4	5	res-pois	15	15	corruption	128	128	1	100	0	8	171	0		
 Corrupt helm 129			2	helm	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt helm 130			2	helm	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt helm 131			2	helm	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	8	1440	0		
-Corrupt helm 132			2	helm	wss			corrupt	corrupted	1	1	sock	1	1							1	100	0	4	2880	0		
-Corrupt helm 133			2	helm	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	8	840	0		
-Corrupt helm 134			2	helm	wss			corrupt	corrupted	1	1	sock	2	2							1	100	0	4	1680	0		
-Corrupt helm 135			2	helm	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	8	720	0		
-Corrupt helm 136			2	helm	wss			corrupt	corrupted	1	1	sock	3	3							1	100	0	4	1440	0		
-Corrupt boot 137			2	boot	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	540	0		
-Corrupt boot 138			2	boot	wss			corrupt	corrupted	1	1	regen-mana	10	15							1	100	0	8	540	0		
-Corrupt boot 139			2	boot	wss			corrupt	corrupted	1	1	gold%	50	100							1	100	0	8	540	0		
-Corrupt boot 140			2	boot	wss			corrupt	corrupted	1	1	mag%	10	25							1	100	0	8	540	0		
-Corrupt boot 141			2	boot	wss			corrupt	corrupted	1	1	res-fire	15	20							1	100	0	8	540	0		
-Corrupt boot 142			2	boot	wss			corrupt	corrupted	1	1	res-ltng	15	20							1	100	0	8	540	0		
-Corrupt boot 143			2	boot	wss			corrupt	corrupted	1	1	res-cold	15	20							1	100	0	8	540	0		
-Corrupt boot 144			2	boot	wss			corrupt	corrupted	1	1	res-pois	15	20							1	100	0	8	540	0		
-Corrupt boot 145			2	boot	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80				1	100	0	8	360	0		25
-Corrupt boot 146			2	boot	wss			corrupt	corrupted	1	1	block2	10	10							1	100	0	8	360	0		
-Corrupt boot 147			2	boot	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
-Corrupt boot 148			2	boot	wss			corrupt	corrupted	1	1	hp	20	40							1	100	0	8	360	0		
-Corrupt boot 149			2	boot	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	360	0		
-Corrupt boot 150			2	boot	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
-Corrupt boot 151			2	boot	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
-Corrupt boot 152			2	boot	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
-Corrupt boot 153			2	boot	wss			corrupt	corrupted	1	1	move2	15	15							1	100	0	8	257	0		
-Corrupt boot 154			2	boot	wss			corrupt	corrupted	1	1	red-dmg%	3	4							1	100	0	8	257	0		
-Corrupt boot 155			2	boot	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	257	0		
-Corrupt boot 156			2	boot	wss			corrupt	corrupted	1	1	res-fire-max	2	3	res-fire	10	10				1	100	0	8	257	0		
-Corrupt boot 157			2	boot	wss			corrupt	corrupted	1	1	res-ltng-max	2	3	res-ltng	10	10				1	100	0	8	257	0		
-Corrupt boot 158			2	boot	wss			corrupt	corrupted	1	1	res-cold-max	2	3	res-cold	10	10				1	100	0	8	257	0		
-Corrupt boot 159			2	boot	wss			corrupt	corrupted	1	1	res-pois-max	2	3	res-pois	10	10				1	100	0	8	257	0		
+Corrupt helm 131			2	helm	wss			corrupt	corrupted	1	1	sock	1	1				corruption	131	131	1	100	0	8	1440	0		
+Corrupt helm 132			2	helm	wss			corrupt	corrupted	1	1	sock	1	1				corruption	132	132	1	100	0	4	2880	0		
+Corrupt helm 133			2	helm	wss			corrupt	corrupted	1	1	sock	2	2				corruption	133	133	1	100	0	8	840	0		
+Corrupt helm 134			2	helm	wss			corrupt	corrupted	1	1	sock	2	2				corruption	134	134	1	100	0	4	1680	0		
+Corrupt helm 135			2	helm	wss			corrupt	corrupted	1	1	sock	3	3				corruption	135	135	1	100	0	8	720	0		
+Corrupt helm 136			2	helm	wss			corrupt	corrupted	1	1	sock	3	3				corruption	136	136	1	100	0	4	1440	0		
+Corrupt boot 137			2	boot	wss			corrupt	corrupted	1	1	ac%	50	80				corruption	137	137	1	100	0	8	540	0		
+Corrupt boot 138			2	boot	wss			corrupt	corrupted	1	1	regen-mana	10	15				corruption	138	138	1	100	0	8	540	0		
+Corrupt boot 139			2	boot	wss			corrupt	corrupted	1	1	gold%	50	100				corruption	139	139	1	100	0	8	540	0		
+Corrupt boot 140			2	boot	wss			corrupt	corrupted	1	1	mag%	10	25				corruption	140	140	1	100	0	8	540	0		
+Corrupt boot 141			2	boot	wss			corrupt	corrupted	1	1	res-fire	15	20				corruption	141	141	1	100	0	8	540	0		
+Corrupt boot 142			2	boot	wss			corrupt	corrupted	1	1	res-ltng	15	20				corruption	142	142	1	100	0	8	540	0		
+Corrupt boot 143			2	boot	wss			corrupt	corrupted	1	1	res-cold	15	20				corruption	143	143	1	100	0	8	540	0		
+Corrupt boot 144			2	boot	wss			corrupt	corrupted	1	1	res-pois	15	20				corruption	144	144	1	100	0	8	540	0		
+Corrupt boot 145			2	boot	wss			corrupt	corrupted	1	1	rep-dur	25	25	ac%	50	80	corruption	145	145	1	100	0	8	360	0		25
+Corrupt boot 146			2	boot	wss			corrupt	corrupted	1	1	block2	10	10				corruption	146	146	1	100	0	8	360	0		
+Corrupt boot 147			2	boot	wss			corrupt	corrupted	1	1	balance2	10	10				corruption	147	147	1	100	0	8	360	0		
+Corrupt boot 148			2	boot	wss			corrupt	corrupted	1	1	hp	20	40				corruption	148	148	1	100	0	8	360	0		
+Corrupt boot 149			2	boot	wss			corrupt	corrupted	1	1	res-all	5	8				corruption	149	149	1	100	0	8	360	0		
+Corrupt boot 150			2	boot	wss			corrupt	corrupted	1	1	heal-kill	2	3				corruption	150	150	1	100	0	8	360	0		
+Corrupt boot 151			2	boot	wss			corrupt	corrupted	1	1	mana-kill	2	3				corruption	151	151	1	100	0	8	360	0		
+Corrupt boot 152			2	boot	wss			corrupt	corrupted	1	1	half-freeze	1	1				corruption	152	152	1	100	0	8	360	0		
+Corrupt boot 153			2	boot	wss			corrupt	corrupted	1	1	move2	15	15				corruption	153	153	1	100	0	8	257	0		
+Corrupt boot 154			2	boot	wss			corrupt	corrupted	1	1	red-dmg%	3	4				corruption	154	154	1	100	0	8	257	0		
+Corrupt boot 155			2	boot	wss			corrupt	corrupted	1	1	block	10	10				corruption	155	155	1	100	0	8	257	0		
+Corrupt boot 156			2	boot	wss			corrupt	corrupted	1	1	res-fire-max	2	3	res-fire	10	10	corruption	156	156	1	100	0	8	257	0		
+Corrupt boot 157			2	boot	wss			corrupt	corrupted	1	1	res-ltng-max	2	3	res-ltng	10	10	corruption	157	157	1	100	0	8	257	0		
+Corrupt boot 158			2	boot	wss			corrupt	corrupted	1	1	res-cold-max	2	3	res-cold	10	10	corruption	158	158	1	100	0	8	257	0		
+Corrupt boot 159			2	boot	wss			corrupt	corrupted	1	1	res-pois-max	2	3	res-pois	10	10	corruption	159	159	1	100	0	8	257	0		
 Corrupt boot 160			2	boot	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt boot 161			2	boot	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt glov 162			2	glov	wss			corrupt	corrupted	1	1	ac%	50	80							1	100	0	8	540	0		
-Corrupt glov 163			2	glov	wss			corrupt	corrupted	1	1	regen-mana	20	30							1	100	0	8	540	0		
-Corrupt glov 164			2	glov	wss			corrupt	corrupted	1	1	gold%	50	100							1	100	0	8	540	0		
-Corrupt glov 165			2	glov	wss			corrupt	corrupted	1	1	mag%	10	25							1	100	0	8	540	0		
-Corrupt glov 166			2	glov	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
-Corrupt glov 167			2	glov	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
-Corrupt glov 168			2	glov	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
-Corrupt glov 169			2	glov	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
-Corrupt glov 170			2	glov	wss			corrupt	corrupted	1	1	pierce	10	15							1	100	0	8	360	0		
-Corrupt glov 171			2	glov	wss			corrupt	corrupted	1	1	block2	10	20							1	100	0	8	360	0		
-Corrupt glov 172			2	glov	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
-Corrupt glov 173			2	glov	wss			corrupt	corrupted	1	1	lifesteal	2	3							1	100	0	8	360	0		
-Corrupt glov 174			2	glov	wss			corrupt	corrupted	1	1	manasteal	2	3							1	100	0	8	360	0		
-Corrupt glov 175			2	glov	wss			corrupt	corrupted	1	1	all-stats	3	6							1	100	0	8	360	0		
-Corrupt glov 176			2	glov	wss			corrupt	corrupted	1	1	hp	20	40							1	100	0	8	360	0		
-Corrupt glov 177			2	glov	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
-Corrupt glov 178			2	glov	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	225	0		
-Corrupt glov 179			2	glov	wss			corrupt	corrupted	1	1	swing2	10	10							1	100	0	8	225	0		
-Corrupt glov 180			2	glov	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	225	0		
-Corrupt glov 181			2	glov	wss			corrupt	corrupted	1	1	dmg%	30	40							1	100	0	8	225	0		
-Corrupt glov 182			2	glov	wss			corrupt	corrupted	1	1	reduce-ac	15	25							1	100	0	8	225	0		
-Corrupt glov 183			2	glov	wss			corrupt	corrupted	1	1	deadly	10	10							1	100	0	8	225	0		
-Corrupt glov 184			2	glov	wss			corrupt	corrupted	1	1	mana-kill	3	4							1	100	0	8	225	0		
-Corrupt glov 185			2	glov	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	225	0		
+Corrupt glov 162			2	glov	wss			corrupt	corrupted	1	1	ac%	50	80				corruption	162	162	1	100	0	8	540	0		
+Corrupt glov 163			2	glov	wss			corrupt	corrupted	1	1	regen-mana	20	30				corruption	163	163	1	100	0	8	540	0		
+Corrupt glov 164			2	glov	wss			corrupt	corrupted	1	1	gold%	50	100				corruption	164	164	1	100	0	8	540	0		
+Corrupt glov 165			2	glov	wss			corrupt	corrupted	1	1	mag%	10	25				corruption	165	165	1	100	0	8	540	0		
+Corrupt glov 166			2	glov	wss			corrupt	corrupted	1	1	res-fire	10	15				corruption	166	166	1	100	0	8	540	0		
+Corrupt glov 167			2	glov	wss			corrupt	corrupted	1	1	res-ltng	10	15				corruption	167	167	1	100	0	8	540	0		
+Corrupt glov 168			2	glov	wss			corrupt	corrupted	1	1	res-cold	10	15				corruption	168	168	1	100	0	8	540	0		
+Corrupt glov 169			2	glov	wss			corrupt	corrupted	1	1	res-pois	10	15				corruption	169	169	1	100	0	8	540	0		
+Corrupt glov 170			2	glov	wss			corrupt	corrupted	1	1	pierce	10	15				corruption	170	170	1	100	0	8	360	0		
+Corrupt glov 171			2	glov	wss			corrupt	corrupted	1	1	block2	10	20				corruption	171	171	1	100	0	8	360	0		
+Corrupt glov 172			2	glov	wss			corrupt	corrupted	1	1	att	100	150				corruption	172	172	1	100	0	8	360	0		
+Corrupt glov 173			2	glov	wss			corrupt	corrupted	1	1	lifesteal	2	3				corruption	173	173	1	100	0	8	360	0		
+Corrupt glov 174			2	glov	wss			corrupt	corrupted	1	1	manasteal	2	3				corruption	174	174	1	100	0	8	360	0		
+Corrupt glov 175			2	glov	wss			corrupt	corrupted	1	1	all-stats	3	6				corruption	175	175	1	100	0	8	360	0		
+Corrupt glov 176			2	glov	wss			corrupt	corrupted	1	1	hp	20	40				corruption	176	176	1	100	0	8	360	0		
+Corrupt glov 177			2	glov	wss			corrupt	corrupted	1	1	half-freeze	1	1				corruption	177	177	1	100	0	8	360	0		
+Corrupt glov 178			2	glov	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	178	178	1	100	0	8	225	0		
+Corrupt glov 179			2	glov	wss			corrupt	corrupted	1	1	swing2	10	10				corruption	179	179	1	100	0	8	225	0		
+Corrupt glov 180			2	glov	wss			corrupt	corrupted	1	1	block	10	10				corruption	180	180	1	100	0	8	225	0		
+Corrupt glov 181			2	glov	wss			corrupt	corrupted	1	1	dmg%	30	40				corruption	181	181	1	100	0	8	225	0		
+Corrupt glov 182			2	glov	wss			corrupt	corrupted	1	1	reduce-ac	15	25				corruption	182	182	1	100	0	8	225	0		
+Corrupt glov 183			2	glov	wss			corrupt	corrupted	1	1	deadly	10	10				corruption	183	183	1	100	0	8	225	0		
+Corrupt glov 184			2	glov	wss			corrupt	corrupted	1	1	mana-kill	3	4				corruption	184	184	1	100	0	8	225	0		
+Corrupt glov 185			2	glov	wss			corrupt	corrupted	1	1	res-all	5	8				corruption	185	185	1	100	0	8	225	0		
 Corrupt glov 186			2	glov	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt glov 187			2	glov	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt belt 188			2	belt	wss			corrupt	corrupted	1	1	str	7	10							1	100	0	8	540	0		
-Corrupt belt 189			2	belt	wss			corrupt	corrupted	1	1	dex	7	10							1	100	0	8	540	0		
-Corrupt belt 190			2	belt	wss			corrupt	corrupted	1	1	vit	7	10							1	100	0	8	540	0		
-Corrupt belt 191			2	belt	wss			corrupt	corrupted	1	1	enr	7	10							1	100	0	8	540	0		
-Corrupt belt 192			2	belt	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
-Corrupt belt 193			2	belt	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
-Corrupt belt 194			2	belt	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
-Corrupt belt 195			2	belt	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
-Corrupt belt 196			2	belt	wss			corrupt	corrupted	1	1	pierce	10	15							1	100	0	8	360	0		
-Corrupt belt 197			2	belt	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
-Corrupt belt 198			2	belt	wss			corrupt	corrupted	1	1	all-stats	3	6							1	100	0	8	360	0		
-Corrupt belt 199			2	belt	wss			corrupt	corrupted	1	1	half-freeze	1	1							1	100	0	8	360	0		
-Corrupt belt 200			2	belt	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
-Corrupt belt 201			2	belt	wss			corrupt	corrupted	1	1	thorns/lvl	24	24							1	100	0	8	360	0		24
-Corrupt belt 202			2	belt	wss			corrupt	corrupted	1	1	gold%	60	100							1	100	0	8	360	0		
-Corrupt belt 203			2	belt	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
-Corrupt belt 204			2	belt	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
-Corrupt belt 205			2	belt	wss			corrupt	corrupted	1	1	swing2	10	10							1	100	0	8	257	0		
-Corrupt belt 206			2	belt	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
-Corrupt belt 207			2	belt	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	257	0		
-Corrupt belt 208			2	belt	wss			corrupt	corrupted	1	1	res-all-max	2	2							1	100	0	8	257	0		
-Corrupt belt 209			2	belt	wss			corrupt	corrupted	1	1	res-all	5	8							1	100	0	8	257	0		
-Corrupt belt 210			2	belt	wss			corrupt	corrupted	1	1	red-dmg%	3	4							1	100	0	8	257	0		
+Corrupt belt 188			2	belt	wss			corrupt	corrupted	1	1	str	7	10				corruption	188	188	1	100	0	8	540	0		
+Corrupt belt 189			2	belt	wss			corrupt	corrupted	1	1	dex	7	10				corruption	189	189	1	100	0	8	540	0		
+Corrupt belt 190			2	belt	wss			corrupt	corrupted	1	1	vit	7	10				corruption	190	190	1	100	0	8	540	0		
+Corrupt belt 191			2	belt	wss			corrupt	corrupted	1	1	enr	7	10				corruption	191	191	1	100	0	8	540	0		
+Corrupt belt 192			2	belt	wss			corrupt	corrupted	1	1	res-fire	10	15				corruption	192	192	1	100	0	8	540	0		
+Corrupt belt 193			2	belt	wss			corrupt	corrupted	1	1	res-ltng	10	15				corruption	193	193	1	100	0	8	540	0		
+Corrupt belt 194			2	belt	wss			corrupt	corrupted	1	1	res-cold	10	15				corruption	194	194	1	100	0	8	540	0		
+Corrupt belt 195			2	belt	wss			corrupt	corrupted	1	1	res-pois	10	15				corruption	195	195	1	100	0	8	540	0		
+Corrupt belt 196			2	belt	wss			corrupt	corrupted	1	1	pierce	10	15				corruption	196	196	1	100	0	8	360	0		
+Corrupt belt 197			2	belt	wss			corrupt	corrupted	1	1	balance2	10	10				corruption	197	197	1	100	0	8	360	0		
+Corrupt belt 198			2	belt	wss			corrupt	corrupted	1	1	all-stats	3	6				corruption	198	198	1	100	0	8	360	0		
+Corrupt belt 199			2	belt	wss			corrupt	corrupted	1	1	half-freeze	1	1				corruption	199	199	1	100	0	8	360	0		
+Corrupt belt 200			2	belt	wss			corrupt	corrupted	1	1	att	100	150				corruption	200	200	1	100	0	8	360	0		
+Corrupt belt 201			2	belt	wss			corrupt	corrupted	1	1	thorns/lvl	24	24				corruption	201	201	1	100	0	8	360	0		24
+Corrupt belt 202			2	belt	wss			corrupt	corrupted	1	1	gold%	60	100				corruption	202	202	1	100	0	8	360	0		
+Corrupt belt 203			2	belt	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	203	203	1	100	0	8	360	0		
+Corrupt belt 204			2	belt	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	204	204	1	100	0	8	257	0		
+Corrupt belt 205			2	belt	wss			corrupt	corrupted	1	1	swing2	10	10				corruption	205	205	1	100	0	8	257	0		
+Corrupt belt 206			2	belt	wss			corrupt	corrupted	1	1	move2	10	10				corruption	206	206	1	100	0	8	257	0		
+Corrupt belt 207			2	belt	wss			corrupt	corrupted	1	1	block	10	10				corruption	207	207	1	100	0	8	257	0		
+Corrupt belt 208			2	belt	wss			corrupt	corrupted	1	1	res-all-max	2	2				corruption	208	208	1	100	0	8	257	0		
+Corrupt belt 209			2	belt	wss			corrupt	corrupted	1	1	res-all	5	8				corruption	209	209	1	100	0	8	257	0		
+Corrupt belt 210			2	belt	wss			corrupt	corrupted	1	1	red-dmg%	3	4				corruption	210	210	1	100	0	8	257	0		
 Corrupt belt 211			2	belt	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
 Corrupt belt 212			2	belt	wss			corrupt	corrupted	1	1										1	100	0	4	6000	0	100	
-Corrupt ring 213			2	ring	wss			corrupt	corrupted	1	1	str	7	10							1	100	0	8	540	0		
-Corrupt ring 214			2	ring	wss			corrupt	corrupted	1	1	dex	7	10							1	100	0	8	540	0		
-Corrupt ring 215			2	ring	wss			corrupt	corrupted	1	1	vit	7	10							1	100	0	8	540	0		
-Corrupt ring 216			2	ring	wss			corrupt	corrupted	1	1	enr	7	10							1	100	0	8	540	0		
-Corrupt ring 217			2	ring	wss			corrupt	corrupted	1	1	res-fire	10	15							1	100	0	8	540	0		
-Corrupt ring 218			2	ring	wss			corrupt	corrupted	1	1	res-ltng	10	15							1	100	0	8	540	0		
-Corrupt ring 219			2	ring	wss			corrupt	corrupted	1	1	res-cold	10	15							1	100	0	8	540	0		
-Corrupt ring 220			2	ring	wss			corrupt	corrupted	1	1	res-pois	10	15							1	100	0	8	540	0		
-Corrupt ring 221			2	ring	wss			corrupt	corrupted	1	1	att	100	150							1	100	0	8	360	0		
-Corrupt ring 222			2	ring	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
-Corrupt ring 223			2	ring	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
-Corrupt ring 224			2	ring	wss			corrupt	corrupted	1	1	red-dmg	4	6							1	100	0	8	360	0		
-Corrupt ring 225			2	ring	wss			corrupt	corrupted	1	1	red-mag	4	6							1	100	0	8	360	0		
-Corrupt ring 226			2	ring	wss			corrupt	corrupted	1	1	hp	30	40							1	100	0	8	360	0		
-Corrupt ring 227			2	ring	wss			corrupt	corrupted	1	1	gold%	40	80							1	100	0	8	360	0		
-Corrupt ring 228			2	ring	wss			corrupt	corrupted	1	1	mag%	15	20							1	100	0	8	360	0		
-Corrupt ring 229			2	ring	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
-Corrupt ring 230			2	ring	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
-Corrupt ring 231			2	ring	wss			corrupt	corrupted	1	1	manasteal	3	4							1	100	0	8	257	0		
-Corrupt ring 232			2	ring	wss			corrupt	corrupted	1	1	lifesteal	3	4							1	100	0	8	257	0		
-Corrupt ring 233			2	ring	wss			corrupt	corrupted	1	1	all-stats	4	6							1	100	0	8	257	0		
-Corrupt ring 234			2	ring	wss			corrupt	corrupted	1	1	res-all	4	6							1	100	0	8	257	0		
-Corrupt ring 235			2	ring	wss			corrupt	corrupted	1	1	red-dmg%	3	3							1	100	0	8	257	0		
+Corrupt ring 213			2	ring	wss			corrupt	corrupted	1	1	str	7	10				corruption	213	213	1	100	0	8	540	0		
+Corrupt ring 214			2	ring	wss			corrupt	corrupted	1	1	dex	7	10				corruption	214	214	1	100	0	8	540	0		
+Corrupt ring 215			2	ring	wss			corrupt	corrupted	1	1	vit	7	10				corruption	215	215	1	100	0	8	540	0		
+Corrupt ring 216			2	ring	wss			corrupt	corrupted	1	1	enr	7	10				corruption	216	216	1	100	0	8	540	0		
+Corrupt ring 217			2	ring	wss			corrupt	corrupted	1	1	res-fire	10	15				corruption	217	217	1	100	0	8	540	0		
+Corrupt ring 218			2	ring	wss			corrupt	corrupted	1	1	res-ltng	10	15				corruption	218	218	1	100	0	8	540	0		
+Corrupt ring 219			2	ring	wss			corrupt	corrupted	1	1	res-cold	10	15				corruption	219	219	1	100	0	8	540	0		
+Corrupt ring 220			2	ring	wss			corrupt	corrupted	1	1	res-pois	10	15				corruption	220	220	1	100	0	8	540	0		
+Corrupt ring 221			2	ring	wss			corrupt	corrupted	1	1	att	100	150				corruption	221	221	1	100	0	8	360	0		
+Corrupt ring 222			2	ring	wss			corrupt	corrupted	1	1	heal-kill	2	3				corruption	222	222	1	100	0	8	360	0		
+Corrupt ring 223			2	ring	wss			corrupt	corrupted	1	1	mana-kill	2	3				corruption	223	223	1	100	0	8	360	0		
+Corrupt ring 224			2	ring	wss			corrupt	corrupted	1	1	red-dmg	4	6				corruption	224	224	1	100	0	8	360	0		
+Corrupt ring 225			2	ring	wss			corrupt	corrupted	1	1	red-mag	4	6				corruption	225	225	1	100	0	8	360	0		
+Corrupt ring 226			2	ring	wss			corrupt	corrupted	1	1	hp	30	40				corruption	226	226	1	100	0	8	360	0		
+Corrupt ring 227			2	ring	wss			corrupt	corrupted	1	1	gold%	40	80				corruption	227	227	1	100	0	8	360	0		
+Corrupt ring 228			2	ring	wss			corrupt	corrupted	1	1	mag%	15	20				corruption	228	228	1	100	0	8	360	0		
+Corrupt ring 229			2	ring	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	229	229	1	100	0	8	257	0		
+Corrupt ring 230			2	ring	wss			corrupt	corrupted	1	1	move2	10	10				corruption	230	230	1	100	0	8	257	0		
+Corrupt ring 231			2	ring	wss			corrupt	corrupted	1	1	manasteal	3	4				corruption	231	231	1	100	0	8	257	0		
+Corrupt ring 232			2	ring	wss			corrupt	corrupted	1	1	lifesteal	3	4				corruption	232	232	1	100	0	8	257	0		
+Corrupt ring 233			2	ring	wss			corrupt	corrupted	1	1	all-stats	4	6				corruption	233	233	1	100	0	8	257	0		
+Corrupt ring 234			2	ring	wss			corrupt	corrupted	1	1	res-all	4	6				corruption	234	234	1	100	0	8	257	0		
+Corrupt ring 235			2	ring	wss			corrupt	corrupted	1	1	red-dmg%	3	3				corruption	235	235	1	100	0	8	257	0		
 Corrupt ring 236			2	ring	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
-Corrupt amul 237			2	amul	wss			corrupt	corrupted	1	1	str	6	12							1	100	0	8	540	0		
-Corrupt amul 238			2	amul	wss			corrupt	corrupted	1	1	dex	6	12							1	100	0	8	540	0		
-Corrupt amul 239			2	amul	wss			corrupt	corrupted	1	1	vit	6	12							1	100	0	8	540	0		
-Corrupt amul 240			2	amul	wss			corrupt	corrupted	1	1	enr	6	12							1	100	0	8	540	0		
-Corrupt amul 241			2	amul	wss			corrupt	corrupted	1	1	res-fire	15	20							1	100	0	8	540	0		
-Corrupt amul 242			2	amul	wss			corrupt	corrupted	1	1	res-ltng	15	20							1	100	0	8	540	0		
-Corrupt amul 243			2	amul	wss			corrupt	corrupted	1	1	res-cold	15	20							1	100	0	8	540	0		
-Corrupt amul 244			2	amul	wss			corrupt	corrupted	1	1	res-pois	15	20							1	100	0	8	540	0		
-Corrupt amul 245			2	amul	wss			corrupt	corrupted	1	1	pierce	10	20							1	100	0	8	360	0		
-Corrupt amul 246			2	amul	wss			corrupt	corrupted	1	1	balance2	10	10							1	100	0	8	360	0		
-Corrupt amul 247			2	amul	wss			corrupt	corrupted	1	1	block	10	10							1	100	0	8	360	0		
-Corrupt amul 248			2	amul	wss			corrupt	corrupted	1	1	heal-kill	2	3							1	100	0	8	360	0		
-Corrupt amul 249			2	amul	wss			corrupt	corrupted	1	1	mana-kill	2	3							1	100	0	8	360	0		
-Corrupt amul 250			2	amul	wss			corrupt	corrupted	1	1	all-stats	6	8							1	100	0	8	360	0		
-Corrupt amul 251			2	amul	wss			corrupt	corrupted	1	1	gold%	60	100							1	100	0	8	360	0		
-Corrupt amul 252			2	amul	wss			corrupt	corrupted	1	1	mag%	20	30							1	100	0	8	360	0		
-Corrupt amul 253			2	amul	wss			corrupt	corrupted	1	1	allskills	1	1							1	100	0	8	257	0		
-Corrupt amul 254			2	amul	wss			corrupt	corrupted	1	1	cast2	10	10							1	100	0	8	257	0		
-Corrupt amul 255			2	amul	wss			corrupt	corrupted	1	1	move2	10	10							1	100	0	8	257	0		
-Corrupt amul 256			2	amul	wss			corrupt	corrupted	1	1	dmg%	30	40							1	100	0	8	257	0		
-Corrupt amul 257			2	amul	wss			corrupt	corrupted	1	1	nofreeze	1	1							1	100	0	8	257	0		
-Corrupt amul 258			2	amul	wss			corrupt	corrupted	1	1	res-all-max	2	2							1	100	0	8	257	0		
-Corrupt amul 259			2	amul	wss			corrupt	corrupted	1	1	res-all	7	10							1	100	0	8	257	0		
+Corrupt amul 237			2	amul	wss			corrupt	corrupted	1	1	str	6	12				corruption	237	237	1	100	0	8	540	0		
+Corrupt amul 238			2	amul	wss			corrupt	corrupted	1	1	dex	6	12				corruption	238	238	1	100	0	8	540	0		
+Corrupt amul 239			2	amul	wss			corrupt	corrupted	1	1	vit	6	12				corruption	239	239	1	100	0	8	540	0		
+Corrupt amul 240			2	amul	wss			corrupt	corrupted	1	1	enr	6	12				corruption	240	240	1	100	0	8	540	0		
+Corrupt amul 241			2	amul	wss			corrupt	corrupted	1	1	res-fire	15	20				corruption	241	241	1	100	0	8	540	0		
+Corrupt amul 242			2	amul	wss			corrupt	corrupted	1	1	res-ltng	15	20				corruption	242	242	1	100	0	8	540	0		
+Corrupt amul 243			2	amul	wss			corrupt	corrupted	1	1	res-cold	15	20				corruption	243	243	1	100	0	8	540	0		
+Corrupt amul 244			2	amul	wss			corrupt	corrupted	1	1	res-pois	15	20				corruption	244	244	1	100	0	8	540	0		
+Corrupt amul 245			2	amul	wss			corrupt	corrupted	1	1	pierce	10	20				corruption	245	245	1	100	0	8	360	0		
+Corrupt amul 246			2	amul	wss			corrupt	corrupted	1	1	balance2	10	10				corruption	246	246	1	100	0	8	360	0		
+Corrupt amul 247			2	amul	wss			corrupt	corrupted	1	1	block	10	10				corruption	247	247	1	100	0	8	360	0		
+Corrupt amul 248			2	amul	wss			corrupt	corrupted	1	1	heal-kill	2	3				corruption	248	248	1	100	0	8	360	0		
+Corrupt amul 249			2	amul	wss			corrupt	corrupted	1	1	mana-kill	2	3				corruption	249	249	1	100	0	8	360	0		
+Corrupt amul 250			2	amul	wss			corrupt	corrupted	1	1	all-stats	6	8				corruption	250	250	1	100	0	8	360	0		
+Corrupt amul 251			2	amul	wss			corrupt	corrupted	1	1	gold%	60	100				corruption	251	251	1	100	0	8	360	0		
+Corrupt amul 252			2	amul	wss			corrupt	corrupted	1	1	mag%	20	30				corruption	252	252	1	100	0	8	360	0		
+Corrupt amul 253			2	amul	wss			corrupt	corrupted	1	1	allskills	1	1				corruption	253	253	1	100	0	8	257	0		
+Corrupt amul 254			2	amul	wss			corrupt	corrupted	1	1	cast2	10	10				corruption	254	254	1	100	0	8	257	0		
+Corrupt amul 255			2	amul	wss			corrupt	corrupted	1	1	move2	10	10				corruption	255	255	1	100	0	8	257	0		
+Corrupt amul 256			2	amul	wss			corrupt	corrupted	1	1	dmg%	30	40				corruption	256	256	1	100	0	8	257	0		
+Corrupt amul 257			2	amul	wss			corrupt	corrupted	1	1	nofreeze	1	1				corruption	257	257	1	100	0	8	257	0		
+Corrupt amul 258			2	amul	wss			corrupt	corrupted	1	1	res-all-max	2	2				corruption	258	258	1	100	0	8	257	0		
+Corrupt amul 259			2	amul	wss			corrupt	corrupted	1	1	res-all	7	10				corruption	259	259	1	100	0	8	257	0		
 Corrupt amul 260			2	amul	wss			corrupt	corrupted	1	1										1	100	0	8	3000	0	100	
-Corrupt cm1,uni 261			2	"cm1,uni"	tws			corrupt	corrupted	1	1	allskills	1	1							1	100	0	0	20	0		
-Corrupt cm1,uni 262			2	"cm1,uni"	tws			corrupt	corrupted	1	1	vit	20	25	enr	10	15				1	100	0	0	20	0		
-Corrupt cm1,uni 263			2	"cm1,uni"	tws			corrupt	corrupted	1	1	res-all	5	10							1	100	0	0	20	0		
-Corrupt cm1,uni 264			2	"cm1,uni"	tws			corrupt	corrupted	1	1	addxp	3	5							1	100	0	0	20	0		
+Corrupt cm1,uni 261			2	"cm1,uni"	tws			corrupt	corrupted	1	1	allskills	1	1				corruption	261	261	1	100	0	0	20	0		
+Corrupt cm1,uni 262			2	"cm1,uni"	tws			corrupt	corrupted	1	1	vit	20	25	enr	10	15	corruption	262	262	1	100	0	0	20	0		
+Corrupt cm1,uni 263			2	"cm1,uni"	tws			corrupt	corrupted	1	1	res-all	5	10				corruption	263	263	1	100	0	0	20	0		
+Corrupt cm1,uni 264			2	"cm1,uni"	tws			corrupt	corrupted	1	1	addxp	3	5				corruption	264	264	1	100	0	0	20	0		
 Corrupt cm1,uni 265			2	"cm1,uni"	tws			"corrupt,mag"	corrupted	1	1										1	100	0	0	20	0	100	
 1 Wirt's leg + 1 town portal book -> portal to cow lvl																							*clear					
 Three sigils -> Relic of the Ancients			3	sg1	sg2	sg3		rla													1	100				0		
