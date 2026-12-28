@@ -55,5 +55,6 @@ bool Finger(Uint32 nType, SDL_FingerID nFinger, float x, float y);
 void Tick();                                  // the queued clicks, each time the game polls the pad
 bool HidesCursor();
 void Ask(int nPanel);
+void ToggleKeyboard();                        // the phone's own; nothing elsewhere
 extern std::function<void(int nSkillId)> gfnQuickBind;
 }

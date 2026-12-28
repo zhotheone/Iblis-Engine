@@ -24,12 +24,16 @@
 extern "C" void* IBLIS_TouchReadFile(const char* szPath, unsigned int* pnSize);   // the game's (0652)
 extern "C" void IBLIS_TouchFreeFile(void* pData);
 extern "C" void IBLIS_TouchToCompendium();   // D2Client UI/inv.cpp (0661)
+extern "C" void IBLIS_TouchIdentify();        // (0687)
 extern "C" const char* IBLIS_TouchFontFolder();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
 extern "C" void IBLIS_PadMouseButton(int bRight, int bDown);
 extern "C" void IBLIS_PadCursorTo(int nX, int nY, int nWidth, int nHeight);
 extern "C" SDL_Texture* IBLIS_SDL_FrameTexture();
 extern "C" void IBLIS_SDL_DrawHeldItem(int nX, int nY, float fScreenX, float fScreenY, float fScale);
+#ifdef __ANDROID__
+extern "C" SDL_Window* IblisWin_MainSdlWindow();
+#endif
 
 namespace touchui
 {
@@ -59,7 +63,8 @@ float gfW = 2400, gfH = 1080;
 struct Sprite
 {
     SDL_Texture* p = nullptr;
-    int w = 0, h = 0;
+    int w = 0, h = 0;   // the art's own size
+    int k = 1;          // the texture is this many times that
 };
 
 const SDL_Color* Palette()
@@ -126,22 +131,131 @@ std::vector<Image> LoadDc6(const char* szPath)
     return aOut;
 }
 
-Sprite MakeSprite(const Image& im, SDL_ScaleMode eMode = SDL_SCALEMODE_LINEAR)
+// The art twice as large, by super-xBR (Copyright (c) 2015 Hyllian, MIT; the shader, with its licence, is
+// Shaders/edge-smoothing/xbr/shaders/super-xbr): new pixels are blended along the edge they lie on, not across it.
+struct Px
 {
-    Sprite s{ nullptr, im.w, im.h };
-    if (im.w <= 0 || im.h <= 0)
+    float c[4];   // the colours times alpha, and alpha: so a cut-out's edge takes nothing from the black around it
+    float l;      // luma
+};
+
+// One new pixel, from the 4x4 around it: e is the one up and left of it, (cx, cy) a column's step, (rx, ry) a row's
+Px XbrPixel(const std::vector<Px>& a, int w, int h, int ex, int ey, int cx, int cy, int rx, int ry, const float (&wp)[6])
+{
+    const Px* p[4][4];
+    float l[4][4];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+        {
+            int x = std::abs(ex + (c - 1) * cx + (r - 1) * rx), y = std::abs(ey + (c - 1) * cy + (r - 1) * ry);   // mirrored at the edges
+            x = std::clamp(x < w ? x : 2 * (w - 1) - x, 0, w - 1);
+            y = std::clamp(y < h ? y : 2 * (h - 1) - y, 0, h - 1);
+            p[r][c] = &a[static_cast<size_t>(y) * w + x];
+            l[r][c] = p[r][c]->l;
+        }
+    // the result never leaves the range of the middle four: all the same, it is them (most of a sheet of letters)
+    if (!std::memcmp(p[1][1], p[1][2], sizeof(Px)) && !std::memcmp(p[1][1], p[2][1], sizeof(Px)) && !std::memcmp(p[1][1], p[2][2], sizeof(Px)))
+        return *p[1][1];
+    // how much the picture changes along one diagonal; bT: the other, the grid turned over
+    auto Diagonal = [&](bool bT) {
+        auto L = [&](int r, int c) { return l[r][bT ? 3 - c : c]; };
+        auto D = [&](int r, int c, int r2, int c2) { return std::abs(L(r, c) - L(r2, c2)); };
+        return wp[0] * (D(1, 1, 0, 2) + D(1, 1, 2, 0) + D(2, 2, 3, 1) + D(2, 2, 1, 3)) + wp[1] * (D(1, 2, 0, 3) + D(3, 0, 2, 1))
+            + wp[2] * (D(2, 1, 0, 3) + D(3, 0, 1, 2)) + wp[3] * D(2, 1, 1, 2) + wp[4] * (D(2, 0, 0, 2) + D(3, 1, 1, 3))
+            + wp[5] * (D(1, 0, 0, 1) + D(3, 2, 2, 3));
+    };
+    auto Straight = [&](bool bT) {   // the same down the columns; bT: along the rows
+        auto D = [&](int r, int c, int r2, int c2) { return bT ? std::abs(l[c][r] - l[c2][r2]) : std::abs(l[r][c] - l[r2][c2]); };
+        float f = 0;
+        for (int c = 1; c < 3; ++c)
+            f += wp[3] * D(1, c, 2, c) + wp[0] * (D(1, c, 0, c) + D(2, c, 3, c)) + wp[2] * (D(1, c, 3, c) + D(0, c, 2, c));
+        return f;
+    };
+    const float d = Diagonal(false) - Diagonal(true), t = std::clamp(std::abs(d) / 0.6f, 0.0f, 1.0f), s = t * t * (3 - 2 * t);
+    const bool bRows = Straight(false) >= Straight(true);
+    constexpr float k1 = 0.129633f, k2 = 0.175068f / 2;
+    Px o;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto C = [&](int r, int c) { return p[r][c]->c[i]; };
+        const float e = C(1, 1), f = C(1, 2), g = C(2, 1), j = C(2, 2);
+        const float fDiagonal = d >= 0 ? (0.5f + k1) * (e + j) - k1 * (C(0, 0) + C(3, 3)) : (0.5f + k1) * (f + g) - k1 * (C(3, 0) + C(0, 3));
+        const float fOuter = bRows ? C(0, 1) + C(0, 2) + C(3, 1) + C(3, 2) : C(1, 0) + C(2, 0) + C(1, 3) + C(2, 3);
+        const float v = s * fDiagonal + (1 - s) * ((0.25f + k2) * (e + f + g + j) - k2 * fOuter);
+        o.c[i] = std::clamp(v, std::min({ e, f, g, j }), std::max({ e, f, g, j }));
+    }
+    o.l = 0.2126f * o.c[0] + 0.7152f * o.c[1] + 0.0722f * o.c[2];
+    return o;
+}
+
+Image Twice(const Image& im)
+{
+    static const float k0[6] = { 2, 1, -1, 4, -1, 1 }, k1[6] = { 8, 0, 0, 0, 0, 0 }, k2[6] = { 1, 0, 2, 3, -2, 1 };
+    const int w = im.w * 2, h = im.h * 2;
+    std::vector<Px> a(im.px.size()), b(a.size() * 4), o(b.size());
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        const SDL_Color c = im.px[i];
+        const float f = c.a / 255.0f / 255.0f;
+        a[i] = { { c.r * f, c.g * f, c.b * f, c.a / 255.0f }, (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * f };
+    }
+    for (int y = 0; y < im.h; ++y)   // the art's own pixels, and between each four of them one
+        for (int x = 0; x < im.w; ++x)
+        {
+            b[static_cast<size_t>(y) * 2 * w + x * 2] = a[static_cast<size_t>(y) * im.w + x];
+            b[(static_cast<size_t>(y) * 2 + 1) * w + x * 2 + 1] = XbrPixel(a, im.w, im.h, x, y, 1, 0, 0, 1, k0);
+        }
+    o = b;
+    for (int y = 0; y < h; ++y)      // the rest of the chequerboard
+        for (int x = 1 - y % 2; x < w; x += 2)
+            o[static_cast<size_t>(y) * w + x] = y % 2 ? XbrPixel(b, w, h, x, y - 1, -1, 1, 1, 1, k1) : XbrPixel(b, w, h, x - 1, y, 1, -1, 1, 1, k1);
+    b.swap(o);
+    Image out;
+    out.w = w;
+    out.h = h;
+    out.px.resize(b.size());
+    for (int y = 0; y < h; ++y)      // half a pixel back, to where the art was
+        for (int x = 0; x < w; ++x)
+        {
+            const Px p = XbrPixel(b, w, h, x - 1, y - 1, 1, 0, 0, 1, k2);
+            auto Byte = [](float f) { return static_cast<Uint8>(std::clamp(f, 0.0f, 1.0f) * 255 + 0.5f); };
+            const float f = p.c[3] > 0.002f ? 1 / p.c[3] : 0;
+            out.px[static_cast<size_t>(y) * w + x] = { Byte(p.c[0] * f), Byte(p.c[1] * f), Byte(p.c[2] * f), Byte(p.c[3]) };
+        }
+    return out;
+}
+
+Sprite MakeSprite(const Image& tArt, int nMost = 4)
+{
+    Sprite s{ nullptr, tArt.w, tArt.h };
+    if (tArt.w <= 0 || tArt.h <= 0)
         return s;
+    Image im = tArt;
+    for (; s.k < nMost && im.w * im.h <= (s.k == 1 ? 1024 * 1024 : 256 * 256); s.k *= 2)   // icons and buttons four times, a sheet of letters twice
+        im = Twice(im);
     s.p = SDL_CreateTexture(gpR, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
     if (s.p)
     {
         SDL_UpdateTexture(s.p, nullptr, im.px.data(), im.w * 4);
         SDL_SetTextureBlendMode(s.p, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(s.p, eMode);
+        SDL_SetTextureScaleMode(s.p, SDL_SCALEMODE_LINEAR);
     }
     return s;
 }
 
-std::unordered_map<std::string, std::vector<Sprite>> gaSprites;
+struct Frame
+{
+    Image im;   // until it is enlarged
+    Sprite s;
+};
+bool gbEnlarged;   // one a frame, from when it is first drawn: a screen of icons at once would hold up the game
+std::unordered_map<std::string, std::vector<Frame>> gaSprites;
+
+SDL_FRect Texels(const Sprite& s, const SDL_FRect& r)   // a part of the art, in its texture
+{
+    const float k = float(s.k);
+    return { r.x * k, r.y * k, r.w * k, r.h * k };
+}
 
 // "panel\x" is data\global\ui\panel\x.dc6. A file that isn't there is looked for once.
 const Sprite* Find(const std::string& sFile, int nFrame)
@@ -149,12 +263,24 @@ const Sprite* Find(const std::string& sFile, int nFrame)
     auto it = gaSprites.find(sFile);
     if (it == gaSprites.end())
     {
-        std::vector<Sprite> a;
-        for (const Image& im : LoadDc6(("data\\global\\ui\\" + sFile + ".dc6").c_str()))
-            a.push_back(MakeSprite(im));
+        std::vector<Frame> a;
+        for (Image& im : LoadDc6(("data\\global\\ui\\" + sFile + ".dc6").c_str()))
+            a.push_back({ std::move(im), {} });
         it = gaSprites.emplace(sFile, std::move(a)).first;
     }
-    return nFrame >= 0 && nFrame < static_cast<int>(it->second.size()) && it->second[nFrame].p ? &it->second[nFrame] : nullptr;
+    if (nFrame < 0 || nFrame >= static_cast<int>(it->second.size()))
+        return nullptr;
+    Frame& f = it->second[nFrame];
+    if (!f.im.px.empty() && !gbEnlarged)
+    {
+        gbEnlarged = true;
+        SDL_DestroyTexture(f.s.p);
+        f.s = MakeSprite(f.im);
+        f.im = {};
+    }
+    else if (!f.im.px.empty() && !f.s.p)
+        f.s = MakeSprite(f.im, 1);   // as it is, until its turn
+    return f.s.p ? &f.s : nullptr;
 }
 
 // The panels' stone, from the clear middle of the quest log's; bParchment: the same grain in a scroll's colours
@@ -197,7 +323,7 @@ struct Glyph
 struct FontData
 {
     bool bTried = false;
-    SDL_Texture* p = nullptr;
+    Sprite sheet;
     int nCell = 0, nCap = 0;   // a cell's height, a capital's
     std::vector<SDL_FRect> aCells;
     std::unordered_map<int, Glyph> aGlyphs;
@@ -255,7 +381,7 @@ FontData& LoadFont(Font eFont)
                 if (c.a)
                     sheet.px[(static_cast<size_t>(f.aCells[i].y) + py) * sheet.w + static_cast<size_t>(f.aCells[i].x) + px] = { 255, 255, 255, l };
             }
-    f.p = MakeSprite(sheet).p;
+    f.sheet = MakeSprite(sheet);
     if (f.nCap <= 0)
         f.nCap = f.nCell * 2 / 3;
     return f;
@@ -286,6 +412,8 @@ struct Step
         Left,
         Right,
         Shift,     // a left click with Shift held
+        KeyDown,   // x: the virtual key
+        KeyUp,
         Held,      // wait for an item on the cursor, else stop
         IfHeld,    // stop when none is (after the swap had time to arrive)
         Wait
@@ -310,10 +438,18 @@ void Queue(std::initializer_list<Step> a)
         gnStepMs = SDL_GetTicks();
     gaSteps.insert(gaSteps.end(), a);
 }
+void DropSteps()   // and let go of a key they hold
+{
+    for (const Step& t : gaSteps)
+        if (t.eKind == Step::KeyUp)
+            IBLIS_PadKey(t.x, 0);
+    gaSteps.clear();
+}
 Step MoveStep(int x, int y) { return { Step::Move, x, y, nullptr }; }
 Step ToStep(const char* szKey, int x = -1, int y = -1) { return { Step::MoveTo, x, y, szKey }; }
 Step Do(Step::Kind e) { return { e, 0, 0, nullptr }; }
 Step WaitStep(int nMs) { return { Step::Wait, nMs, 0, nullptr }; }
+Step KeyStep(bool bDown, int nKey) { return { bDown ? Step::KeyDown : Step::KeyUp, nKey, 0, nullptr }; }
 
 // ---------------------------------------------------------------- the screen shown and what can be touched on it
 enum class Screen
@@ -329,8 +465,11 @@ enum class Screen
     Waypoints,
     Quests,
     Gold,
-    Dialog
+    Dialog,
+    Page,   // a page a mod adds: the stats panel, the item filter, ... (0687)
+    More    // the list of them
 };
+bool gbMore;
 
 Screen Shown()
 {
@@ -340,10 +479,14 @@ Screen Shown()
         return Screen::Gold;
     if (Has("dialog") && !Int("var", 9))
         return Screen::Dialog;
+    if (Has("page") && !Int("var", 9))
+        return Screen::Page;
     if (Int("var", 12) && !Int("var", 9))   // before 8: the merchant's menu counts as open under the shop
         return Screen::Shop;
     if (Int("var", 9) || Int("var", 8) || Int("var", 23) || Int("var", 22) || Int("var", 5) || Int("var", 33))
         return Screen::None;
+    if (gbMore)
+        return Screen::More;
     if (Int("var", 20))
         return Screen::Waypoints;
     if (Int("var", 25))
@@ -478,6 +621,8 @@ std::vector<Action> Actions(Screen e)
             a.push_back({ "Sell", kDanger, [] { Carry("shop.drop"); } });
         return a;
     }
+    if (Int("hover.identify"))
+        a.push_back({ "Identify", kWarm, [] { IBLIS_TouchIdentify(); gsSelected.clear(); } });
     if (e == Screen::Stash && bBag && Int("hover.compendium"))
         a.push_back({ "To Compendium", kWarm, [] { IBLIS_TouchToCompendium(); gsSelected.clear(); } });
     if (e == Screen::Stash)
@@ -516,7 +661,7 @@ void Close(float x, float y)
 {
     const SDL_FRect r = { x - U(84), y, U(84), U(84) };
     Art("panel\\buysellbtn", 10, r, { 255, 120, 100 });
-    Tap({ r.x - U(16), r.y - U(16), r.w + U(32), r.h + U(32) }, [] { Ask(-1); });
+    Tap({ r.x - U(16), r.y - U(16), r.w + U(32), r.h + U(32) }, [] { gbMore = false; Ask(-1); });
 }
 
 void Rail(Screen e, float x, float w)
@@ -528,16 +673,17 @@ void Rail(Screen e, float x, float w)
         int nFrame, nVar;
         Screen eScreen;
     };
-    static const Tab kTabs[] = {
+    const bool bWay = e == Screen::Waypoints;   // only the world opens it: elsewhere its place leads to the mods' pages
+    const Tab kTabs[] = {
         { "Character", "panel\\minipanelbtn", 0, 2, Screen::Character }, { "Inventory", "panel\\minipanelbtn", 2, 1, Screen::Inventory },
         { "Mercenary", "Hireables\\AmazonIcon", 0, 36, Screen::Mercenary }, { "Skill Tree", "panel\\minipanelbtn", 4, 4, Screen::SkillTree },
-        { "Quest Log", "panel\\minipanelbtn", 12, 15, Screen::Quests }, { "Waypoints", "menu\\waygateicons", 0, 20, Screen::Waypoints } };
+        { "Quest Log", "panel\\minipanelbtn", 12, 15, Screen::Quests }, bWay ? Tab{ "Waypoints", "menu\\waygateicons", 0, 20, Screen::Waypoints } : Tab{ "More", "panel\\minipanelbtn", 10, 0, Screen::More } };
     const float h = (gfH - U(28)) / 6;
     for (int i = 0; i < 6; ++i)
     {
         const Tab& t = kTabs[i];
         const bool bOn = e == t.eScreen;
-        const bool bCan = bOn || (t.nVar == 36 ? Int("merc") != 0 : t.nVar != 20);
+        const bool bCan = bOn || t.nVar != 36 || Int("merc") != 0;
         const SDL_FRect r = { x, U(14) + i * h, w, h - U(8) };
         Stone(r, bOn ? Color{ 255, 206, 128 } : bCan ? Color{ 150, 146, 140 } : Color{ 84, 82, 80 });
         Outline(r, bOn ? kGold : Color{ 74, 66, 50 }, U(bOn ? 4 : 3));
@@ -551,10 +697,11 @@ void Rail(Screen e, float x, float w)
         Tap(r, [=] {
             if (bOn)
                 return;
-            if (bCan)
+            gbMore = !nVar;
+            if (!bCan)
+                Toast("You have no mercenary");
+            else if (nVar)
                 Ask(nVar);
-            else
-                Toast(nVar == 36 ? "You have no mercenary" : "Tap a waypoint in the world to travel");
         });
     }
 }
@@ -685,6 +832,8 @@ void BagSide(Screen e, const SDL_FRect& rSide)
         Label(FONT_BODY, 30, r.x + r.w / 2, card.y + card.h * 0.38f, Ascii("Holding an item"), kGold, 0);
         Label(FONT_BODY, 26, r.x + r.w / 2, card.y + card.h * 0.62f, Ascii("Tap a slot to place it"), kWhite, 0);
     }
+    else if (Int("targeting"))
+        Label(FONT_BODY, 30, r.x + r.w / 2, card.y + card.h / 2, Ascii("Tap the item to use it on"), kGold, 0);
     else if (Selected())
         Tooltip(inner);
     else
@@ -829,6 +978,50 @@ void DrawGold(float x, float w)
         });
 }
 
+void GoldButton(const SDL_FRect& r, const char* sz, bool bCan, int nAsk)
+{
+    Button(r, Ascii(sz), kPlain, bCan);
+    if (bCan)
+        Tap(r, [nAsk] { Ask(nAsk); });
+}
+
+// The framed stash (0661): its side tabs and the gold down the left, so that the grid or the tab's slots have the height
+void DrawFramedStash(const SDL_FRect& left)
+{
+    const float g = U(12), cw = U(200), kt = cw / 80, top = float(Int("stash.top")), px = float(Int("frame", 2));
+    const int nSides = Int("stash.sides"), nTabs = Int("stash.tabs");
+    const float sx = px + (Int("stash.side") == 2 ? 320 : -80);
+    float y = left.y + g;
+    for (int i = 0; i < nSides; ++i, y += 24 * kt + g)
+        AddLens({ left.x + g, y, cw, 24 * kt }, sx, top + 24 + 32 + i * 24, 80, 24, false, "panel");
+    const float bh = U(80), by = left.y + left.h - 2 * (bh + g);
+    Label(FONT_BODY, 24, left.x + g + cw / 2, by - U(58), Ascii("Stash gold"), kGrey, 0);
+    Label(FONT_BODY, 26, left.x + g + cw / 2, by - U(24), Format("%d", Int("inv.stashgold")), kGold, 0);
+    GoldButton({ left.x + g, by, cw, bh }, "Withdraw", Int("inv.stashgold") > 0, -14);
+    GoldButton({ left.x + g, by + bh + g, cw, bh }, "Deposit", Int("inv.gold") > 0, -13);
+    const SDL_FRect a = { left.x + cw + 2 * g, left.y + g, left.w - cw - 3 * g, left.h - 2 * g };
+    if (Has("grid.stash"))
+    {
+        const float k = a.w / 320, th = nTabs * k;
+        if (nTabs)
+            AddLens({ a.x, a.y, a.w, th }, px, top, 320, float(nTabs), false, "panel");
+        const float h = a.h - th - g, c = FitCell("grid.stash", a.w - g, h, U(150));
+        const float gw = c * Int("grid.stash", 4), gh = c * Int("grid.stash", 5);
+        GridBox("grid.stash", "stash", { a.x + (a.w - gw) / 2, a.y + th + g + (h - gh) / 2, gw, gh });
+        return;
+    }
+    const float ph = Int("stash.view") ? 486.f : 462.f, k = std::min(a.w / 320, a.h / ph);   // without the panel's own gold, under it
+    AddLens({ a.x + (a.w - 320 * k) / 2, a.y + (a.h - ph * k) / 2, 320 * k, ph * k }, px, top + nTabs, 320, ph, false, "panel");
+#ifdef __ANDROID__
+    if (Int("stash.view"))   // its search field
+    {
+        const SDL_FRect b = { left.x + g, by - U(180), cw, bh };
+        Button(b, Ascii("Keys"), kPlain);
+        Tap(b, [] { ToggleKeyboard(); });
+    }
+#endif
+}
+
 void DrawTwoGrids(Screen e, float x, float w)
 {
     const bool bStash = e == Screen::Stash;
@@ -842,25 +1035,18 @@ void DrawTwoGrids(Screen e, float x, float w)
     const float px = float(Int("frame", 2)), py = float(Int("frame", 1) + Int("frame", 3) - 0x1E0);
     Fill(left, kDark, 200);
     Outline(left, { 84, 74, 50 }, U(3));
-    if (!Has(szGrid))
+    if (bStash && Int("stash.side"))
+        DrawFramedStash(left);
+    else if (!Has(szGrid))
     {
         // a mod's tab without a plain grid (gems, runes): its whole panel, larger
-        // the framed stash's compendium (0661) is 526 high, its tabs with it, and has side tabs 80 wide
-        const bool bSide = bStash && Int("stash.side");
-        const float pw = bSide ? 400.f : 320.f, ph = bSide ? 526.f : 432.f, k = std::min((lw - U(20)) / pw, (r.h - U(20)) / ph);
-        AddLens({ left.x + (lw - pw * k) / 2, left.y + (r.h - ph * k) / 2, pw * k, ph * k }, px - (Int("stash.side") == 2 ? 0 : pw - 320), bStash ? float(Int("stash.top")) : py + 0x20, pw, ph, false, "panel");
+        const float k = std::min((lw - U(20)) / 320, (r.h - U(20)) / 432);
+        AddLens({ left.x + (lw - 320 * k) / 2, left.y + (r.h - 432 * k) / 2, 320 * k, 432 * k }, px, bStash ? float(Int("stash.top")) : py + 0x20, 320, 432, false, "panel");
     }
     else
     {
         float fTop = U(12), fBottom = U(12);
         const float ks = (lw - U(24)) / 320;
-        if (bStash && Int("stash.side"))   // the side tabs (0661), in a row
-        {
-            const int nSides = Int("stash.sides"), nRow = nSides > 3 ? 4 : 3;   // more than three in rows of four (0661)
-            for (int i = 0; i < nSides; ++i)
-                AddLens({ left.x + U(12) + i % nRow * (320 / nRow) * ks, left.y + fTop + i / nRow * 28 * ks, 80 * ks, 24 * ks }, px + (Int("stash.side") == 2 ? 320 : -80), float(Int("stash.top") + 24 + 32 + i * 24), 80, 24, false, "panel");
-            fTop += (24 + (nSides - 1) / nRow * 28) * ks + U(12);
-        }
         if (bStash && Int("stash.pages"))
         {
             const int nTabs = Int("stash.tabs"), nTab = Int("stash.tab");
@@ -901,12 +1087,8 @@ void DrawTwoGrids(Screen e, float x, float w)
             const float bw = (lw - U(48)) / 2, y = left.y + left.h - U(104);
             Label(FONT_BODY, 26, left.x + lw / 2, y - U(28), Format("Stash gold: %d", Int("inv.stashgold")), kGold, 0);
             const SDL_FRect a = { left.x + U(16), y, bw, U(92) }, b = { left.x + U(32) + bw, y, bw, U(92) };
-            Button(a, Ascii("Withdraw Gold"), kPlain, Int("inv.stashgold") > 0);
-            Button(b, Ascii("Deposit Gold"), kPlain, Int("inv.gold") > 0);
-            if (Int("inv.stashgold") > 0)
-                Tap(a, [] { Ask(-14); });
-            if (Int("inv.gold") > 0)
-                Tap(b, [] { Ask(-13); });
+            GoldButton(a, "Withdraw Gold", Int("inv.stashgold") > 0, -14);
+            GoldButton(b, "Deposit Gold", Int("inv.gold") > 0, -13);
             fBottom += U(150);
         }
         const float c = FitCell(szGrid, lw - U(32), r.h - fTop - fBottom, U(150));
@@ -937,6 +1119,12 @@ void SelectSkill(int nId, int x, int y)
 {
     gnTreeSel = nId;
     Queue({ MoveStep(x, y) });
+}
+
+// A click with Ctrl (5 points) or Shift (20) held long enough for the game to see the key (0675)
+void Bulk(int x, int y, int nKey)
+{
+    Queue({ MoveStep(x, y), KeyStep(true, nKey), Do(Step::Left), WaitStep(120), KeyStep(false, nKey) });
 }
 
 void DrawSkillTree(float x, float w)
@@ -1019,9 +1207,17 @@ void DrawSkillTree(float x, float w)
     const int nx = Int("tree.x", nSel), ny = Int("tree.y", nSel);
     const bool bCan = Int("tree.can", nSel) != 0;
     const SDL_FRect a = { c.x + U(20), c.y + c.h - U(216), c.w - U(40), U(96) }, b = { c.x + U(20), c.y + c.h - U(110), c.w - U(40), U(92) };
-    Button(a, Ascii("Assign Point (+)"), kLit, bCan);
+    const bool bFive = Int("bulk") && Int("tree.points") >= 5;   // Ctrl's five at a click (0675)
+    const SDL_FRect a1 = { a.x, a.y, bFive ? a.w * 0.64f : a.w, a.h }, a5 = { a.x + a.w * 0.66f, a.y, a.w * 0.34f, a.h };
+    Button(a1, Ascii("Assign Point (+)"), kLit, bCan);
     if (bCan)
-        Tap(a, [=] { Queue({ MoveStep(nx, ny), Do(Step::Left) }); });
+        Tap(a1, [=] { Queue({ MoveStep(nx, ny), Do(Step::Left) }); });
+    if (bFive)
+    {
+        Button(a5, Ascii("+5"), kLit, bCan);
+        if (bCan)
+            Tap(a5, [=] { Bulk(nx, ny, 0x11); });
+    }
     const bool bBind = !Int("tree.passive", nSel) && Int("tree.base", nSel) + Int("tree.bonus", nSel) > 0;
     const int nId = Int("tree.id", nSel);
     Button(b, Ascii("Quick Bind"), kPlain, bBind);
@@ -1064,7 +1260,16 @@ void DrawCharacter(float x, float w)
         Fill({ b.x + s * 0.24f, b.y + s * 0.44f, s * 0.52f, s * 0.12f }, tPlus);
         Fill({ b.x + s * 0.44f, b.y + s * 0.24f, s * 0.12f, s * 0.52f }, tPlus);
         if (nPoints > 0)
-            Tap({ b.x - U(16), a.y, s + U(36), a.h }, [i] { Queue({ MoveStep(Int("char.plusx", i), Int("char.plusy", i)), Do(Step::Left) }); });
+            Tap({ b.x - U(8), a.y, s + U(28), a.h }, [i] { Queue({ MoveStep(Int("char.plusx", i), Int("char.plusy", i)), Do(Step::Left) }); });
+        for (int j = 0; j < 2; ++j)   // a mod's 5 and 20 points at a click
+            if (Int("bulk") && nPoints >= (j ? 20 : 5))
+            {
+                const SDL_FRect d = { b.x - (j + 1) * (s + U(12)), b.y, s, s };
+                Stone(d, kLit);
+                Outline(d, { 40, 30, 18 }, U(5));
+                Label(FONT_BODY, 32, d.x + s / 2, d.y + s / 2, Ascii(j ? "+20" : "+5"), { 255, 240, 200 }, 0);
+                Tap({ d.x, a.y, s, a.h }, [i, j] { Bulk(Int("char.plusx", i), Int("char.plusy", i), j ? 0x10 : 0x11); });
+            }
     }
     const SDL_FRect f = { r.x, r.y + r.h - fh, c1, fh };
     Slot(f);
@@ -1226,6 +1431,55 @@ void DrawDialog()
     Tap({ c.x - U(12), c.y - U(12), c.w + U(24), c.h + U(24) }, [] { IBLIS_PadKey(0x1B, 1); IBLIS_PadKey(0x1B, 0); });
 }
 
+// The pages that open by a key alone (TEXT_IblisTouchPages, 0687), and what else has no button
+void DrawMore(float x, float w)
+{
+    const SDL_FRect r = Window(Ascii("More"), x, w);
+    static const char* const kNames[6] = { "", "Advanced Stats", "Statistics", "Item Filter", "Chronicle", "Loot Filter" };
+    struct Entry
+    {
+        Str sLabel;
+        std::function<void()> fn;
+    };
+    std::vector<Entry> a;
+    for (int i = 1; i <= 'Z'; ++i)
+        if (Int("pages", i))
+            a.push_back({ i < 6 ? Ascii(kNames[i]) : Format("Mod page %c", i), [i] { Ask(-100 - i); } });
+    a.push_back({ Ascii("Party"), [] { gbMore = false; Ask(22); } });
+    a.push_back({ Ascii("Chat"), [] { gbMore = false; Ask(5); ToggleKeyboard(); } });
+    const int nRows = std::max(4, (static_cast<int>(a.size()) + 1) / 2);
+    const float bw = (r.w - U(24)) / 2, rh = r.h / nRows, bh = std::min(rh - U(20), U(150));
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        const SDL_FRect b = { r.x + (i % 2) * (bw + U(24)), r.y + U(10) + (i / 2) * rh, bw, bh };
+        Button(b, a[i].sLabel, kLit, true, true);
+        Tap(b, a[i].fn);
+    }
+}
+
+// One of them, from the game's frame: as large as fits, with buttons of its own at its right
+void DrawPage()
+{
+    const float sw = float(std::max(1, Int("page", 2))), sh = float(std::max(1, Int("page", 3)));
+    const float k = std::min((gfW - U(420)) / sw, (gfH - U(28)) / sh);
+    const SDL_FRect r = { (gfW - sw * k) / 2, (gfH - sh * k) / 2, sw * k, sh * k };
+    Fill({ 0, 0, gfW, gfH }, { 0, 0, 0 });
+    Stone({ 0, 0, gfW, gfH }, { 44, 42, 40 });
+    AddLens(r, float(Int("page", 0)), float(Int("page", 1)), sw, sh, false, "page");
+    if (const int tw = Int("page.tabs"))
+        AddLens({ r.x - tw * k, r.y + Int("page.tabs", 1) * k, tw * k, Int("page.tabs", 2) * k }, float(Int("page", 0) - tw),
+                float(Int("page", 1) + Int("page.tabs", 1)), float(tw), float(Int("page.tabs", 2)), false, "page");
+    const float bx = r.x + r.w + U(26);
+    const SDL_FRect c = { bx, r.y + U(10), U(110), U(110) };
+    Art("panel\\buysellbtn", 10, c, { 255, 120, 100 });
+    Tap({ c.x - U(16), c.y - U(16), c.w + U(32), c.h + U(32) }, [] { Ask(-100); });
+#ifdef __ANDROID__
+    const SDL_FRect b = { bx, c.y + U(150), U(150), U(100) };   // for a page's search field
+    Button(b, Ascii("Keys"), kPlain);
+    Tap(b, [] { ToggleKeyboard(); });
+#endif
+}
+
 void DrawQuests(float x, float w)
 {
     const SDL_FRect r = Window(Ascii("Quest Log"), x, w);
@@ -1294,6 +1548,7 @@ void BeginDraw(SDL_Renderer* pRenderer, float fWidth, float fHeight)
     if (gpR != pRenderer)   // a new window: the old one's textures went with it
         gaSprites.clear();
     gpR = pRenderer;
+    gbEnlarged = false;
     gfW = fWidth;
     gfH = fHeight;
     SDL_SetRenderDrawBlendMode(gpR, SDL_BLENDMODE_BLEND);
@@ -1378,6 +1633,7 @@ void Stone(const SDL_FRect& r, Color m, bool bParchment)
                 src.x = s.w - src.w - 0.5f;
             if (j % 2)
                 src.y = s.h - src.h - 0.5f;
+            src = Texels(s, src);
             const SDL_FRect d = { r.x + i * tw, r.y + j * th, std::min(w + 1, r.x + r.w - (r.x + i * tw)), std::min(h + 1, r.y + r.h - (r.y + j * th)) };
             const int nFlip = (i % 2 ? SDL_FLIP_HORIZONTAL : 0) | (j % 2 ? SDL_FLIP_VERTICAL : 0);
             SDL_RenderTextureRotated(gpR, s.p, &src, &d, 0, nullptr, static_cast<SDL_FlipMode>(nFlip));
@@ -1402,7 +1658,7 @@ void Panel(const SDL_FRect& r)
     {
         const bool bR = i & 1, bB = i & 2;
         const SDL_FlipMode eFlip = static_cast<SDL_FlipMode>((bR ? SDL_FLIP_HORIZONTAL : 0) | (bB ? SDL_FLIP_VERTICAL : 0));
-        const SDL_FRect corner = { 0, 0, c, c }, d = { bR ? r.x + r.w - c * k : r.x, bB ? r.y + r.h - c * k : r.y, c * k, c * k };
+        const SDL_FRect corner = Texels(*s, { 0, 0, c, c }), d = { bR ? r.x + r.w - c * k : r.x, bB ? r.y + r.h - c * k : r.y, c * k, c * k };
         SDL_RenderTextureRotated(gpR, s->p, &corner, &d, 0, nullptr, eFlip);
     }
     for (int bFar = 0; bFar < 2; ++bFar)
@@ -1410,13 +1666,13 @@ void Panel(const SDL_FRect& r)
         for (float x = c * k; x < r.w - c * k; x += 128 * k)
         {
             const float w = std::min(128 * k, r.w - c * k - x);
-            const SDL_FRect a = { 72, 0, w / k, 14 }, d = { r.x + x, bFar ? r.y + r.h - 14 * k : r.y, w, 14 * k };
+            const SDL_FRect a = Texels(*s, { 72, 0, w / k, 14 }), d = { r.x + x, bFar ? r.y + r.h - 14 * k : r.y, w, 14 * k };
             SDL_RenderTextureRotated(gpR, s->p, &a, &d, 0, nullptr, bFar ? SDL_FLIP_VERTICAL : SDL_FLIP_NONE);
         }
         for (float y = c * k; y < r.h - c * k; y += 128 * k)
         {
             const float h = std::min(128 * k, r.h - c * k - y);
-            const SDL_FRect a = { 0, 100, 14, h / k }, d = { bFar ? r.x + r.w - 14 * k : r.x, r.y + y, 14 * k, h };
+            const SDL_FRect a = Texels(*s, { 0, 100, 14, h / k }), d = { bFar ? r.x + r.w - 14 * k : r.x, r.y + y, 14 * k, h };
             SDL_RenderTextureRotated(gpR, s->p, &a, &d, 0, nullptr, bFar ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
         }
     }
@@ -1435,7 +1691,10 @@ void Button(const SDL_FRect& r, const Str& s, Color m, bool bEnabled, bool bLit)
         const SDL_FRect src[3] = { { 0, 0, e, float(p->h) }, { e, 0, p->w - 2 * e, float(p->h) }, { p->w - e, 0, e, float(p->h) } };
         const SDL_FRect dst[3] = { { x0, r.y, d, r.h }, { x0 + d, r.y, x1 - x0 - 2 * d, r.h }, { x1 - d, r.y, d, r.h } };
         for (int i = 0; i < 3; ++i)
-            SDL_RenderTexture(gpR, p->p, &src[i], &dst[i]);
+        {
+            const SDL_FRect t = Texels(*p, src[i]);
+            SDL_RenderTexture(gpR, p->p, &t, &dst[i]);
+        }
     }
     else
         Stone(r, bEnabled ? m : Color{ 92, 90, 88 }), Outline(r, { 122, 104, 66 }, U(4));
@@ -1449,7 +1708,7 @@ void Button(const SDL_FRect& r, const Str& s, Color m, bool bEnabled, bool bLit)
 float TextWidth(Font eFont, float fSize, const Str& s)
 {
     const FontData& f = LoadFont(eFont);
-    if (!f.p)
+    if (!f.sheet.p)
         return U(fSize) * 0.6f * s.size();
     float w = 0;
     for (size_t i = 0; i < s.size(); ++i)
@@ -1472,34 +1731,34 @@ void Label(Font eFont, float fSize, float x, float y, const Str& s, Color c, int
     const FontData& f = LoadFont(eFont);
     const float w = TextWidth(eFont, fSize, s);
     x = std::round(nAlign < 0 ? x : nAlign ? x - w : x - w / 2);
-    if (!f.p)
+    if (!f.sheet.p)
         return;
     const float k = U(fSize) / f.nCell * kTextScale;
     // letters stand on the cell's foot, as the game draws them: centre a capital on y
     const float top = std::round(y + f.nCap * k / 2 - f.nCell * k);
     const bool bShadow = c.r + c.g + c.b > 240;
-    SDL_SetTextureAlphaMod(f.p, 255);
+    SDL_SetTextureAlphaMod(f.sheet.p, 255);
     for (int nPass = 0; nPass < 2; ++nPass)   // light text over its shadow; ink twice, for its thin strokes
     {
         float px = x;
         Color t = nPass || !bShadow ? c : Color{ 0, 0, 0 };
         const float o = nPass || !bShadow ? 0 : std::max(1.0f, U(2));
-        SDL_SetTextureColorMod(f.p, t.r, t.g, t.b);
+        SDL_SetTextureColorMod(f.sheet.p, t.r, t.g, t.b);
         for (size_t i = 0; i < s.size(); ++i)
         {
             if (s[i] == 0xFF && i + 2 < s.size() && s[i + 1] == u'c')
             {
                 if (nPass)
-                    t = GameColor(s[i + 2] - u'0'), SDL_SetTextureColorMod(f.p, t.r, t.g, t.b);
+                    t = GameColor(s[i + 2] - u'0'), SDL_SetTextureColorMod(f.sheet.p, t.r, t.g, t.b);
                 i += 2;
                 continue;
             }
             const Glyph* g = FindGlyph(f, s[i]);
             if (!g || g->nFrame >= static_cast<int>(f.aCells.size()))
                 continue;
-            const SDL_FRect& a = f.aCells[g->nFrame];
+            const SDL_FRect &a = f.aCells[g->nFrame], src = Texels(f.sheet, a);
             const SDL_FRect d = { px + o, top + (f.nCell - a.h) * k + o, a.w * k, a.h * k };
-            SDL_RenderTexture(gpR, f.p, &a, &d);
+            SDL_RenderTexture(gpR, f.sheet.p, &src, &d);
             px += g->nWidth * k;
         }
     }
@@ -1520,6 +1779,19 @@ void FrameCopy(float sx, float sy, float sw, float sh, const SDL_FRect& r)
 
 void Ask(int nPanel) { gnAsk = nPanel; }
 
+void ToggleKeyboard()
+{
+#ifdef __ANDROID__
+    if (SDL_Window* pWin = IblisWin_MainSdlWindow())
+    {
+        if (SDL_TextInputActive(pWin))
+            SDL_StopTextInput(pWin);
+        else
+            SDL_StartTextInput(pWin);
+    }
+#endif
+}
+
 bool ScreenOpen() { return Shown() != Screen::None; }
 
 // The cursor is the finger's: the hand shows only while it carries an item over the game's own view
@@ -1534,7 +1806,7 @@ void DrawScreen(float fLeft, float fRight)
     {
         geLast = e;
         gsSelected.clear();
-        gaSteps.clear();
+        DropSteps();
         gbDragging = gbFinger = false;
         gnTreeSel = gnWaySel = -1;
         gbGoldTyped = false;
@@ -1542,10 +1814,13 @@ void DrawScreen(float fLeft, float fRight)
             MoveNow(Int("frame", 0, 800) / 2, 2);
     }
     if (e == Screen::None)
-        return;
-    if (e == Screen::Dialog)
     {
-        DrawDialog();
+        gbMore = false;
+        return;
+    }
+    if (e == Screen::Dialog || e == Screen::Page)
+    {
+        e == Screen::Page ? DrawPage() : DrawDialog();
         return;
     }
     Fill({ 0, 0, gfW, gfH }, { 0, 0, 0 });
@@ -1564,6 +1839,7 @@ void DrawScreen(float fLeft, float fRight)
     case Screen::Waypoints: DrawWaypoints(x, w); break;
     case Screen::Quests: DrawQuests(x, w); break;
     case Screen::Gold: DrawGold(x, w); break;
+    case Screen::More: DrawMore(x, w); break;
     default: break;
     }
     if (Int("held"))
@@ -1614,7 +1890,7 @@ bool Finger(Uint32 nType, SDL_FingerID nFinger, float x, float y)
     const int nLens = LensAt(x, y);
     if (nType == SDL_EVENT_FINGER_MOTION)
     {
-        if (bItems && !gbDragging && gaSteps.empty() && std::hypot(x - gfDownX, y - gfDownY) > U(34))
+        if (bItems && !gbDragging && !Int("targeting") && gaSteps.empty() && std::hypot(x - gfDownX, y - gfDownY) > U(34))
         {
             gbDragging = true;
             gsSelected.clear();
@@ -1644,7 +1920,7 @@ bool Finger(Uint32 nType, SDL_FingerID nFinger, float x, float y)
         if (nLens != gnLensDown || !gaSteps.empty())
             return true;
         const Lens& l = gaLenses[nLens];
-        if (!l.bItems || Int("held"))
+        if (!l.bItems || Int("held") || Int("targeting"))
         {
             Queue({ MoveStep(gnDownX, gnDownY), Do(Step::Left) });
             gsSelected.clear();
@@ -1707,6 +1983,11 @@ void Tick()
         IBLIS_PadMouseButton(t.eKind == Step::Right, 0);
         if (t.eKind == Step::Shift)
             IBLIS_PadKey(0x10, 0);
+        Next();
+        break;
+    case Step::KeyDown:
+    case Step::KeyUp:
+        IBLIS_PadKey(t.x, t.eKind == Step::KeyDown);
         Next();
         break;
     case Step::Held:

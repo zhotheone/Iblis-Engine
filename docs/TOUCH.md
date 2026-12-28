@@ -9,7 +9,7 @@ what was done for Android and why: docs/ANDROID.md.
 | In play: stick, skill medallions, context button, toolbar, portrait, belt, quest line | `engine/platform/TouchControls.cpp` |
 | The full screens | `engine/platform/TouchUi.cpp`, `TouchUi.h` |
 | `-testtouch` | `engine/platform/TouchScript.cpp` |
-| The game's side | `engine/patches/0652-android.patch`, with the rest of the Android build's changes to the game source |
+| The game's side | `engine/patches/0652-android.patch`, with the rest of the Android build's changes to the game source; `0687-touch-mod-pages.patch`, what builds on the mods' own pages |
 
 ## How it works
 
@@ -17,6 +17,8 @@ what was done for Android and why: docs/ANDROID.md.
   open, the grids' places, stats, skills, quests, waypoints). `touchui::Shown()` picks the screen from the open panels.
 - A screen never changes the game itself. The game's panel stays open underneath, and a tap becomes the mouse move and
   click a player would make there (`Queue`), so the rules, checks and network messages are 1.14d's.
+- Icons, buttons, stone, frames and letters are the game's small pictures enlarged by super-xBR (`Twice`): icons and
+  buttons four times, the rest twice, one picture a frame as each is first shown.
 - Item grids, the shop's tabs and the game's dialogs are parts of the game's own frame, copied enlarged ("lenses");
   a touch on one is the game's mouse at the matching point.
 
@@ -38,6 +40,8 @@ what was done for Android and why: docs/ANDROID.md.
   so a mod's skills are placed when they use one of the same functions.
 - An empty slot, or the bar's Skills button, opens the sheet that fills the slots.
 - No cursor is drawn, in play or in the menus, except an item it holds.
+- The context button takes only items the loot filters label.
+- A tap on the mercenary's portrait opens his screen, with the bag beside it; with a potion held it heals him.
 
 ## The screens
 
@@ -47,6 +51,15 @@ its first action, drag to move it.
 
 Not there, as 1.14d has nothing behind them: skill reset, auto-sort, filter, sell all junk, a waypoint price.
 Trade between players keeps the game's own panels with the TAP / USE / LOOK / SHIFT buttons.
+
+- More, the last tab, lists the pages that open by a key alone: Advanced Stats, Statistics, Item Filter, Chronicle, Loot
+  Filter and a native mod's own (`TEXT_IblisTouchPages`), and party and chat. An open page is shown enlarged with its
+  side tabs, a close button and, on a phone, a Keys button for its search field. At a waypoint this tab is Waypoints.
+- A framed stash has its side tabs and gold at the left, so the grid or the tab's slots have the height. The orbs aren't
+  drawn while it is open: they would cover the foot of a compendium page.
+- With a mod's `bulkPoints`, +5 and +20 buttons spend that many points at a tap (skills: +5).
+- An unidentified item's first action is Identify while a tome or scroll is carried. After Use on a scroll, the next item
+  tapped is the one it is used on.
 
 ## Testing without a phone
 

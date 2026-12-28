@@ -47,9 +47,6 @@ extern "C" const char* IBLIS_CommandLine();
 extern "C" void IBLIS_PadKey(int nVirtualKey, int bDown);
 extern "C" void IBLIS_PadMouseButton(int bRight, int bDown);
 extern "C" void IBLIS_SDL_FrameToWindow(int* pX, int* pY);   // SdlVideo.cpp
-#ifdef __ANDROID__
-extern "C" SDL_Window* IblisWin_MainSdlWindow();
-#endif
 
 // Must match IblisPadButton in Gamepad.cpp
 enum TouchPadButton : unsigned int
@@ -736,7 +733,10 @@ void DrawStatus(const TouchState& t)
     Fill({ r.x, r.y - U(18), r.w, U(12) }, { 0, 0, 0 }, 200);
     Fill({ r.x, r.y - U(18), r.w * f, U(12) }, f > 0.5f ? Color{ 30, 170, 30 } : f > 0.25f ? Color{ 214, 170, 30 } : Color{ 210, 30, 24 });
     Outline(r, { 122, 104, 66 }, U(3));
-    Label(FONT_BODY, 22, r.x + r.w / 2, r.y + r.h + U(18), Text("char.name"), kWhite, 0);
+    float fName = 22;   // clear of the mercenary's beside it
+    while (fName > 12 && TextWidth(FONT_BODY, fName, Text("char.name")) > r.w * 1.25f)
+        fName -= 1;
+    Label(FONT_BODY, fName, r.x + r.w / 2, r.y + r.h + U(18), Text("char.name"), kWhite, 0);
 
     float fRight = t.fScreenW, fTop = 0;
     for (const RectBtn& b : t.aRects)
@@ -1281,15 +1281,7 @@ extern "C" int IBLIS_TouchHandleEvent(const SDL_Event* pEvent, int* pOutMouseX, 
                     IBLIS_PadKey(0x09 /* VK_TAB */, 1); IBLIS_PadKey(0x09 /* VK_TAB */, 0);
                     break;
                 case ButtonKind::UtilKeyboard:
-#ifdef __ANDROID__
-                    if (SDL_Window* pWin = IblisWin_MainSdlWindow())
-                    {
-                        if (SDL_TextInputActive(pWin))
-                            SDL_StopTextInput(pWin);
-                        else
-                            SDL_StartTextInput(pWin);
-                    }
-#endif
+                    touchui::ToggleKeyboard();
                     break;
                 default:
                     t.nPulseButtons |= ButtonToPadBit(r.eKind, r.nIndex);

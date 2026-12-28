@@ -51,6 +51,10 @@ then starts the game (`IblisActivity`).
    clang turns into an illegal instruction and MSVC doesn't. `-fno-strict-return` in `tools/linux_build.sh` and
    `tools/android_build.sh` gives MSVC's behaviour; four functions in the whole source end so (`-Wreturn-type`).
    With the same save in the Cold Plains, the old flags crashed in 2 runs of 2, the new in none of 2.
+7. **The mods' newer screens (2026-12-28, 0687).** What the engine and BetterDiablo gained since the HUD's second pass had
+   no touch side: the stats, statistics and filter pages opened under the full screens with no button to open them, the
+   framed stash was a third of the screen's height, the context button took items the filter hides, and identifying
+   by a scroll, 5 or 20 points at a tap, party and chat couldn't be reached. docs/TOUCH.md has how each is done now.
 
 ## Testing
 
@@ -67,6 +71,6 @@ and the basic attack.
 ## Still open
 
 - Not checked: play on a phone, and its frame rate there; aim past walls and in a
-  crowd; trade between players, repair, socketing, a mod's stash tabs.
+  crowd; trade between players, repair, socketing; a page's search field with the phone's keyboard.
 - The drag that reaches the edge of the screen is 2.4 times a button's radius (`fFull` in `IBLIS_TouchSkill`), and may
   want tuning by hand.
