@@ -55,6 +55,8 @@ then starts the game (`IblisActivity`).
    no touch side: the stats, statistics and filter pages opened under the full screens with no button to open them, the
    framed stash was a third of the screen's height, the context button took items the filter hides, and identifying
    by a scroll, 5 or 20 points at a tap, party and chat couldn't be reached. docs/TOUCH.md has how each is done now.
+8. **The app's icon.** `Source/Main/res/Iblis.ico` redrawn as vectors in `android/app/src/main/res` (`ic_launcher*`): an
+   adaptive icon, with a one-colour version for themed icons.
 
 ## Testing
 
