@@ -127,8 +127,8 @@ Flesh from any monster of Hell, rarely, more often from superuniques.
 
 After Diablo II: Resurrected's Reign of the Warlock: its fight, with this mod's own numbers, names and rewards and 1.14d's art.
 
-Each act's boss drops its Summit Stone in Hell, in about 1 kill of 9 (Andariel and Duriel about 1 of 4 when the kill is the
-quest's). One of each of the five (Rogue, Desert, Jungle, Infernal, Throne) in the cube, in Hell and in Act V, open a red portal
+Each act's boss drops its Summit Stone in Hell, in about 1 kill of 9 (Andariel about 1 of 4, and Duriel when the kill is
+the quest's). One of each of the five (Rogue, Desert, Jungle, Infernal, Throne) in the cube, in Hell and in Act V, open a red portal
 to the Colossal Summit. The altar there wakes three statues: Colossal Talic (fire, Whirlwind), Colossal Madawc (lightning,
 thrown axes) and Colossal Korlic (cold, Leap Attack). No Town Portal opens on the summit; the red one leads back.
 
@@ -170,6 +170,8 @@ fly twice as fast and hit without a delay.
 
 ## Also
 
+- Andariel drops as for her quest at every kill, in every difficulty, as in Diablo II: Resurrected: no gold or junk among her drops,
+  better odds of uniques, sets and rares, and no need of the town portal trick.
 - The cow portal opens after the Cow King's death too.
 - Baal's waves come twice as fast.
 - The four bosses' essences drop in Nightmare too.

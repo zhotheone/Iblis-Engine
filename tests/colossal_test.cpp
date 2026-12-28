@@ -269,6 +269,15 @@ void Drops()
                 gnBad += !bOk;
                 printf("%s%s: a stone in %.1f%% of kills\n", bOk ? "" : "BAD ", sClass.c_str(), fPercent);
             }
+    // Andariel, plain, champion or unique, drops as for her quest at every kill; Duriel only for it
+    for (int d = 0; d < 3; ++d)
+    {
+        const D2MonStatsTxt& tAndariel = sgptDataTables->pMonStatsTxt[156];
+        const D2MonStatsTxt& tDuriel = sgptDataTables->pMonStatsTxt[211];
+        const int nQuest = FOG_GetLinkIndex(sgptDataTables->pTreasureClassExLinker, (std::string("Andarielq") + aszDiff[d]).c_str(), 0);
+        Check(nQuest > 0 && tAndariel.wTreasureClass[d][0] == nQuest && tAndariel.wTreasureClass[d][1] == nQuest && tAndariel.wTreasureClass[d][2] == nQuest
+            && tAndariel.wTreasureClass[d][3] == nQuest && tDuriel.wTreasureClass[d][0] != tDuriel.wTreasureClass[d][3], "Andariel's class is her quest's", nQuest);
+    }
     // each Ancient's class gives its two jewels, about evenly; a random unique jewel is none of them
     static const char* const aszTC[3] = { "Summit Talic Jewel", "Summit Madawc Jewel", "Summit Korlic Jewel" };
     for (int j = 0; j < 3; ++j)
