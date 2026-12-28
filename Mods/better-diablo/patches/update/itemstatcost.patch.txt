@@ -12,3 +12,5 @@
 193	item_pierce_damage_immunity		9	0	159	3	0	ModSunderdmg	ModSunderdmg
 194	item_pierce_magic_immunity		9	0	159	3	0	ModSundermag	ModSundermag
 358	passive_mag_mastery				88	4	1	ModMagicSkillDamage	ModMagicSkillDamage
+211	ua_escalation								
+212	ua_defeated								

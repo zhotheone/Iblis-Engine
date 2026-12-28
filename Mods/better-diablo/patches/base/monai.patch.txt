@@ -1,0 +1,7 @@
+AI
+ColossalWhirlwind
+ColossalThrow
+ColossalLeap
+ColBarbWhirl
+ColBarbThrow
+ColBarbFrenzy

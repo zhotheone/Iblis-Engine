@@ -1,4 +1,4 @@
-skill	calc1	calc2	Param3	Param4	Param8	ToHit	LevToHit	splashradius	srvstfunc	cltstfunc	calc3	calc5	Param1	Param5	Param6	SrcDam	Param2	EDmgSymPerCalc	Param7	auralencalc	aurastat4	aurastatcalc4	DmgSymPerCalc	sumskill2	sumsk2calc
+skill	calc1	calc2	Param3	Param4	Param8	ToHit	LevToHit	splashradius	srvstfunc	cltstfunc	calc3	calc5	Param1	Param5	Param6	SrcDam	Param2	EDmgSymPerCalc	Param7	auralencalc	aurastat4	aurastatcalc4	DmgSymPerCalc	sumskill2	sumsk2calc	*copy	charclass	srvdofunc	calc4	calc6	calc7	cltdofunc	anim	seqtrans	aurastat1	aurastat2	EType	aurastate	auratargetstate	aurastatcalc1	aurastatcalc2	aurastat3	aurastatcalc3
 Zeal	3	ln34+skill('Sacrifice'.blvl)*par8	30	25	20	35	20	1																	
 Fend	3	ln34+skill('Jab'.blvl)*par8	100	25	20	80	6	1	37	53															
 Fury	3	ln34+skill('Feral Rage'.blvl)*par8	100	8	4	235	10	1																	
@@ -40,3 +40,12 @@ Inferno Sentry					18													(skill('Fire Trauma'.blvl)+skill('Wake of Fire
 Blade Sentinel					10																		(skill('Blade Fury'.blvl)+skill('Blade Shield'.blvl))*par8		
 Blade Fury					10																		(skill('Blade Sentinel'.blvl)+skill('Blade Shield'.blvl))*par8		
 Blade Shield					10																		(skill('Blade Sentinel'.blvl)+skill('Blade Fury'.blvl))*par8		
+Summit Whirlwind		16									(stat('ua_escalation'.accr) > 0) ? 60 : 0	(stat('ua_escalation'.accr) > 1) ? 35 : 0	-70				3									Whirlwind	*clear	168	14	234	244												
+Summit Leap												(stat('ua_escalation'.accr) > 0) ? 44 : 0														Leap Attack	*clear	170		22													
+Summit Sparks	28																									Charged Bolt	*clear	171				108											
+Summit Rally	(stat('ua_defeated'.accr) == 1) ? 70 : 100								*clear	*clear																Nest		169				*clear	NU	NU									
+Summit Frost Brand																										Enchant	*clear								coldmindam	coldmaxdam	cold						
+Summit Storm Brand																										Enchant	*clear								lightmindam	lightmaxdam	ltng						
+Summit Fire Aura			20	4																	*clear	*clear				Conviction	*clear								fireresist	*clear		summitfire	summitfire	-min(ln34,100)	*clear	*clear	*clear
+Summit Storm Aura			20	4																	*clear	*clear				Conviction	*clear								lightresist	*clear		summitstorm	summitstorm	-min(ln34,100)	*clear	*clear	*clear
+Summit Frost Aura			20	4																	*clear	*clear				Conviction	*clear								coldresist	*clear		summitfrost	summitfrost	-min(ln34,100)	*clear	*clear	*clear

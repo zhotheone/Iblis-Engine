@@ -1,3 +1,6 @@
-state	id	monstaydeath	bossstaydeath	eol	overlay1
+state	id	monstaydeath	bossstaydeath	eol	overlay1	*copy
 desecrated	185	1	1	0	
 herald	186			0	blood_mana
+summitfire	187					conviction
+summitstorm	188					conviction
+summitfrost	189					conviction

@@ -1,0 +1,15 @@
+*row	Name	Token
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	dummy	ss
++	summitaltar	4a
++	summitstatue1	61
++	summitstatue2	62
++	summitstatue3	60

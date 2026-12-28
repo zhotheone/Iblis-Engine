@@ -22,3 +22,8 @@ rla	toa			Relic of the Ancients	Relic of the Ancients	rla	invflag	flpflag			5000
 vot	toa			Vision of Terror	Vision of Terror	vot	inveye	flpeye			50000	1	Usevot	16
 vst	toa			Voidstone	Voidstone	vst	invmss	flpmss			50000	1	Usevst	16
 soh	toa			Shadow of Hatred	Shadow of Hatred	soh	invbrnz	flpbrnz			50000	1	Usesoh	16
+ss1	tes			Rogue Summit Stone	Rogue Summit Stone	ss1	invsple	flpsple	item_gem	item_gem	10000	1	Usess	
+ss2	tes			Desert Summit Stone	Desert Summit Stone	ss2	invgsgb	flpgsg	item_gem	item_gem	10000	1	Usess	
+ss3	tes			Jungle Summit Stone	Jungle Summit Stone	ss3	invgsgd	flpgsg	item_gem	item_gem	10000	1	Usess	
+ss4	tes			Infernal Summit Stone	Infernal Summit Stone	ss4	invgsrd	flpgsr	item_gem	item_gem	10000	1	Usess	
+ss5	tes			Throne Summit Stone	Throne Summit Stone	ss5	invgswb	flpgsw	item_gem	item_gem	10000	1	Usess	

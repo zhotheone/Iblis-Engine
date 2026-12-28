@@ -1,0 +1,50 @@
+--- a/Source/D2Game/Ai/AiThink4.cpp
++++ b/Source/D2Game/Ai/AiThink4.cpp
+@@ -11063,6 +11063,20 @@
+     memcpy(pState->anStatue, anStatue, sizeof(anStatue));
+ }
+ 
++// whether nLevelId is the Colossal Summit and its altar was used in this game (the statues are spent until a player joins):
++// the cube opens no second portal to it then, and keeps its items (0686)
++extern "C" int __cdecl _stricmp(const char* szLeft, const char* szRight);
++extern "C" int IBLIS_ColossalSpent(D2GameStrc* pGame, int nLevelId)
++{
++    D2LevelsTxt* pLevelsTxtRecord = DATATBLS_GetLevelsTxtRecord(nLevelId);
++    if (!pLevelsTxtRecord || _stricmp(pLevelsTxtRecord->szLevelName, "ColossalSummit"))
++        return 0;
++    for (const IblisColossal& t : gaIblisColossal)
++        if (t.pGame == pGame)
++            return t.nAltar != 0;
++    return 0;
++}
++
+ struct IblisColSummons
+ {
+     int anIds[IBLISCOL_SUMMONS * 2];
+@@ -11400,8 +11414,8 @@
+     if (nDistance < IBLISCOL_Aip(pMonStatsTxt, 0x94) && IBLISCOL_Roll(pUnit, 100) < IBLISCOL_Aip(pMonStatsTxt, 0x9A))
+     {
+         IBLISCOL_EscalationSummon(pGame, pState, pUnit, pMonStatsTxt);
+-        // the throw: attack 1 (MissA1) from the first phase on, attack 2 (MissA2) before
+-        const int nMode = STATLIST_UnitGetStatValue(pUnit, IBLISCOL_STAT_ESCALATION, 0) >= 1 ? MONMODE_ATTACK1 : MONMODE_ATTACK2;
++        // the throw: attack 1 (MissA1) from the first phase on, attack 2 (MissA2) before (1.14d's Madawc has no attack 2 and would stand in it for good)
++        const int nMode = STATLIST_UnitGetStatValue(pUnit, IBLISCOL_STAT_ESCALATION, 0) >= 1 || !IBLISCOL_HasMode(pUnit, MONMODE_ATTACK2) ? MONMODE_ATTACK1 : MONMODE_ATTACK2;
+         if (AITACTICS_ChangeModeAndTargetUnit(pGame, pUnit, nMode, pTarget))
+             return;
+     }
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp
+@@ -1168,10 +1168,13 @@
+ // Portal's does.
+ D2UnitStrc* gpIblisRedPortal;   // the last one made (0654)
+ 
++extern "C" int IBLIS_ColossalSpent(D2GameStrc* pGame, int nLevelId);   // AiThink4.cpp (0686)
++
+ int __fastcall PLRTRADE_IblisCreateRedPortal(D2GameStrc* pGame, D2UnitStrc* pUnit, int nLevelId)
+ {
+     D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
+     if (!pRoom || nLevelId <= 0 || nLevelId >= sgptDataTables->nLevelsTxtRecordCount
++        || IBLIS_ColossalSpent(pGame, nLevelId)
+         || DRLG_GetActNoFromLevelId(nLevelId) != DRLG_GetActNoFromLevelId(DUNGEON_GetLevelIdFromRoom(pRoom)))
+     {
+         SUNIT_AttachSound(pUnit, 20, pUnit);

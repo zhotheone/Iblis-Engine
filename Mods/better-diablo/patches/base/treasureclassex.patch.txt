@@ -9,12 +9,16 @@ Baal (N)	fed	1
 Baalq (N)			fed	1																	
 Duriel (N) - Base	tes	2																			
 Durielq (N) - Base			tes	2																	
-Mephisto (H)					pde	1															
-Mephistoq (H)							pde	1													
-Diablo (H)					pvs	1															
-Diabloq (H)							pvs	1													
-Baal (H)					pvs	1															
-Baalq (H)							pvs	1													
+Mephisto (H)					pde	1									ss3	1					
+Mephistoq (H)	ss3	1					pde	1													
+Diablo (H)					pvs	1									ss4	1					
+Diabloq (H)	ss4	1					pvs	1													
+Baal (H)					pvs	1									ss5	1					
+Baalq (H)	ss5	1					pvs	1													
+Andariel (H)					ss1	1															
+Andarielq (H)							ss1	1													
+Duriel (H) - Base					ss2	1															
+Durielq (H) - Base							ss2	1													
 PD2 Finds	tjb	2	sg2	2	dmi	2	sg3	2	1	0	wss	20	sg1	2	fom	2					
 PD2 Zone Finds									1	0	wss	10	tot	1							
 PD2 Uber Loot									5	0	Act 5 (H) Uitem C	4	Act 5 (H) Good	3			983	983	983	1024	
@@ -32,3 +36,9 @@ PD2 Herald Item			wss	15			PD2 Latent Sunder	8	1	0	Act 5 (H) Uitem C	360	Act 5 (
 PD2 Herald Tier 3									1	0	PD2 Herald Item	1					800	800	850	1024	stat('heraldtier'.accr)>2
 PD2 Herald Tier 5									1	0	PD2 Herald Item	1					800	800	850	1024	stat('heraldtier'.accr)>4
 PD2 Herald			PD2 Herald Tier 5	1					-4	0	PD2 Herald Item	2	PD2 Herald Tier 3	1			800	800	850	1024	
+Summit Talic Jewel									1	0	Talic's Ember	1	Talic's Fury	1							
+Summit Madawc Jewel									1	0	Madawc's Spark	1	Madawc's Flight	1							
+Summit Korlic Jewel									1	0	Korlic's Rime	1	Korlic's Bulwark	1							
+Summit Talic									-2	0	Summit Talic Jewel	1	PD2 Uber Loot	1							
+Summit Madawc									-2	0	Summit Madawc Jewel	1	PD2 Uber Loot	1							
+Summit Korlic									-2	0	Summit Korlic Jewel	1	PD2 Uber Loot	1							

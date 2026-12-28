@@ -11,3 +11,9 @@ Renewed Crack of the Heavens	100	1	1	1	0	75	75	cm3	1	3	5000	lyel	lyel	pierce-imm
 Renewed Rotting Fissure	100	1	1	1	0	75	75	cm3	1	3	5000	lgrn	lgrn	pierce-immunity-pois	300	300	res-pois	-70	-70	0	sunder-pois	1	1	sunder-find	1	1	sunder-life	1	1	sunder-speed	1	1	sunder-guard	1	1
 Renewed Bone Break	100	1	1	1	0	75	75	cm3	1	3	5000	whit	whit	pierce-immunity-dmg	300	300	red-dmg%	-10	-10	0	sunder-dmg	1	1	sunder-find	1	1	sunder-life	1	1	sunder-speed	1	1	sunder-guard	1	1
 Renewed Black Cleft	100	1	1	1	0	75	75	cm3	1	3	5000	lgry	lgry	pierce-immunity-mag	300	300	res-mag	-45	-45	0	sunder-mag	1	1	sunder-find	1	1	sunder-life	1	1	sunder-speed	1	1	sunder-guard	1	1
+Talic's Ember	100	1	1	1	0	85	75	jew		3	5000	lred	lred	extra-fire	4	7	pierce-fire	4	7	0	res-fire-max	1	2												
+Talic's Fury	100	1	1	1	0	85	75	jew		3	5000	lred	lred	swing2	10	15	dmg%	30	45	0	crush	4	7												
+Madawc's Spark	100	1	1	1	0	85	75	jew		3	5000	lyel	lyel	extra-ltng	4	7	pierce-ltng	4	7	0	res-ltng-max	1	2												
+Madawc's Flight	100	1	1	1	0	85	75	jew		3	5000	lyel	lyel	cast2	5	10	dex	8	12	0	res-all	8	12												
+Korlic's Rime	100	1	1	1	0	85	75	jew		3	5000	lblu	lblu	extra-cold	4	7	pierce-cold	4	7	0	res-cold-max	1	2												
+Korlic's Bulwark	100	1	1	1	0	85	75	jew		3	5000	lblu	lblu	red-dmg%	3	5	hp	40	60	0	vit	8	12												

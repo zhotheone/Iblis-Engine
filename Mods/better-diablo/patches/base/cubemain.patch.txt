@@ -1,4 +1,4 @@
-description	*copy	ladder	numinputs	input 1	input 2	input 3	input 4	output	mod 1	mod 1 min	mod 1 max	mod 2	mod 2 min	mod 2 max	mod 3	mod 3 min	mod 3 max	mod 4	mod 4 min	mod 4 max	enabled	version	op	param	value	*eol	lvl	mod 2 param
+description	*copy	ladder	numinputs	input 1	input 2	input 3	input 4	output	mod 1	mod 1 min	mod 1 max	mod 2	mod 2 min	mod 2 max	mod 3	mod 3 min	mod 3 max	mod 4	mod 4 min	mod 4 max	enabled	version	op	param	value	*eol	lvl	mod 2 param	input 5	min diff
 3 rune 14 + 1 chipped emerald -> rune 15		0																										
 3 rune 15 + 1 chipped diamond -> rune 16		0																										
 3 rune 16 + 1 flawed topaz -> rune 17		0																										
@@ -586,3 +586,4 @@ Latent Crack of the Heavens -> Renewed			4	Latent Crack of the Heavens	r19	gpy	w
 Latent Rotting Fissure -> Renewed			4	Latent Rotting Fissure	r18	gpg	wss	Renewed Rotting Fissure													1	100				0	75	
 Latent Bone Break -> Renewed			4	Latent Bone Break	r21	gpv	wss	Renewed Bone Break													1	100				0	75	
 Latent Black Cleft -> Renewed			6	Latent Black Cleft	r23	gpw	"wss,qty=3"	Renewed Black Cleft													1	100				0	75	
+Five Summit Stones -> portal to the Colossal Summit			5	ss1	ss2	ss3	ss4	Red Portal													1	100				0	141		ss5	2

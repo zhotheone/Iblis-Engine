@@ -123,6 +123,29 @@ Each of the last four opens once a game. The bosses are level 110 (the Ancients 
 Prime Evil Souls come from Diablo and Baal in Hell, Pure Demonic Essences from Mephisto; sigils, the Jawbone, the Insignia and the
 Flesh from any monster of Hell, rarely, more often from superuniques.
 
+## The Colossal Ancients
+
+After Diablo II: Resurrected's Reign of the Warlock: its fight, with this mod's own numbers, names and rewards and 1.14d's art.
+
+Each act's boss drops its Summit Stone in Hell, in about 1 kill of 9 (Andariel and Duriel about 1 of 4 when the kill is the
+quest's). One of each of the five (Rogue, Desert, Jungle, Infernal, Throne) in the cube, in Hell and in Act V, open a red portal
+to the Colossal Summit. The altar there wakes three statues: Colossal Talic (fire, Whirlwind), Colossal Madawc (lightning,
+thrown axes) and Colossal Korlic (cold, Leap Attack). No Town Portal opens on the summit; the red one leads back.
+
+- Below 66% and again below 33% of its life each grows stronger, and each death makes those left stronger too and heals them.
+- They call Summit Guards all along. These fall with the last Ancient, who casts a last spell as he dies: step away.
+- Only the last to die drops anything, so choose whom to leave: items as an uber boss's, and one of his two jewels.
+- One fight a game. The cube keeps the stones when the altar was used already; make a new game for the next.
+
+| Last to die | One of |
+|---|---|
+| Talic | Talic's Ember: +4-7% fire damage, -4-7% enemy fire resistance, +1-2% maximum fire resistance |
+| | Talic's Fury: +10-15% attack speed, +30-45% damage, 4-7% Crushing Blow |
+| Madawc | Madawc's Spark: as Talic's Ember, for lightning |
+| | Madawc's Flight: +5-10% faster cast rate, +8-12 dexterity, +8-12 to all resistances |
+| Korlic | Korlic's Rime: as Talic's Ember, for cold |
+| | Korlic's Bulwark: 3-5% less physical damage taken, +40-60 life, +8-12 vitality |
+
 ## Melee and bows
 
 - A hit with a melee weapon (no wand) splashes: every monster within 4 sub-tiles of the target takes the same roll of damage, 5

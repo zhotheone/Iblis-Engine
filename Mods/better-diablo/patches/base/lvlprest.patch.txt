@@ -1,0 +1,2 @@
+Name	*copy	LevelId
+Colossal Summit	Act 5 - Baal Entrance	Colossal Summit
