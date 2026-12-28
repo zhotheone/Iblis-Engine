@@ -705,7 +705,7 @@
 +        const int x = 20 + i % 3 * 95, y = 72 + i / 3 * 158;
 +        if (UiCard(x, y, &card) && e.stored)
 +        {
-+            MSG_SendShorts(0x4F, 0x70, (short)gnStashView, (short)e.row);   // D2Game PLAYER/PlrTrade.cpp: IBLIS_COMPENDIUM_TAKE
++            MSG_SendShorts(0x4F, 0x80, (short)gnStashView, (short)e.row);   // D2Game PLAYER/PlrTrade.cpp: IBLIS_COMPENDIUM_TAKE
 +            used = 1;
 +        }
 +        if (IBLIS_ChrOver(gModUi.mouseX, gModUi.mouseY, x, y, x + 90, y + 150))
@@ -4223,7 +4223,7 @@
  #define IBLIS_STASH_QUICK_MOVE 0x68     // Iblis Engine: Ctrl-click, nGold the item (0651)
  #define IBLIS_STASH_CUBE_MOVE 0x69     // Iblis Engine: into or out of the cube, nGold the item (0651)
 +#define IBLIS_COMPENDIUM_PUT 0x6F      // Iblis Engine: the cursor's item into the compendium (0661)
-+#define IBLIS_COMPENDIUM_TAKE 0x70     // Iblis Engine: a slot's item out of it, nGold its key (0661)
++#define IBLIS_COMPENDIUM_TAKE 0x80     // Iblis Engine: a slot's item out of it, nGold its key (0661)
 +extern "C" void IBLIS_CompendiumPutCursor(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // PLAYER/PlrSave.cpp
 +extern "C" void IBLIS_CompendiumTake(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned int nKey);
 +#define IBLIS_ITEM_TRANSFER 0x6A       // Iblis Engine: a mod's item hotkeys, to 0x6E, nGold the item (0661)

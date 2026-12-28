@@ -1,0 +1,157 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 18:45:46.476640814 -0800
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 18:45:46.608704750 -0800
+@@ -8577,6 +8577,71 @@
+     return AITACTICS_WalkToTargetCoordinates(pGame, pUnit, CLIENTS_GetUnitX(pBest), CLIENTS_GetUnitY(pBest)) != 0;
+ }
+ 
++// Iblis Engine: a pet that is a bomb (engine/patches/0491; Iblis: Scions' Doll Bomb): with monstats.txt `bombskill`, the Id of a skill of its owner's, a pet with Totem's AI
++// walks to the enemy nearest to it, or to the one that its AI parameter 1 names, and there, or when 10 seconds are up, leaves that skill's srvmissilea, the blast,
++// and dies. With no enemy near it stays with its owner, as the spirit does.
++#include "D2MissileData.h"
++D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount); // 0x0056BD10
++extern "C" void IBLIS_MissileSendToClients(D2GameStrc* pGame, D2UnitStrc* pMissile);
++D2SkillStrc* __stdcall SKILLS_GetHighestLevelSkillFromUnitAndId(D2UnitStrc* pUnit, int nSkillId);
++static int AITHINK_IblisBomb(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner, D2AiControlStrc* pAiControl)
++{
++    static const int nColumn = IBLIS_ModColumnId("monstats", "bombskill");
++    const int nSkill = IBLIS_ModColumnInt(nColumn, pUnit->dwClassId, 0);
++    if (nSkill <= 0 || nSkill >= sgptDataTables->nSkillsTxtRecordCount || pOwner->dwUnitType != UNIT_PLAYER || !pAiControl)
++        return 0;
++    if (!pAiControl->dwAiParam[0])
++        pAiControl->dwAiParam[0] = pGame->dwGameFrame + 250;
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit);
++    D2UnitStrc* pTarget = pAiControl->dwAiParam[1] ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, pAiControl->dwAiParam[1] - 1) : 0;
++    if (!pTarget || SUNIT_IsDead(pTarget))
++    {
++        pTarget = 0;
++        pAiControl->dwAiParam[1] = 0;
++        int nFirst = -1, nPrev = -1, nBest = 0;
++        for (int i = 0; i < 64; ++i)
++        {
++            D2UnitStrc* pNext = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, 24, 3, nPrev, 0);
++            if (!pNext || (int)pNext->dwUnitId == nFirst)
++                break;
++            nPrev = pNext->dwUnitId;
++            if (nFirst < 0)
++                nFirst = nPrev;
++            const int nFar = DRLG_UnitEdgeDistance(pUnit, pNext);
++            if (pNext->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pNext) || pTarget && nFar >= nBest)
++                continue;
++            pTarget = pNext;
++            nBest = nFar;
++        }
++    }
++    const int nFar = pTarget ? DRLG_UnitEdgeDistance(pUnit, pTarget) : -1;
++    if (pTarget && nFar <= 2 || pGame->dwGameFrame >= pAiControl->dwAiParam[0])
++    {
++        D2SkillStrc* pSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nSkill);
++        const int nLevel = pSkill ? SKILLS_GetSkillLevel(pOwner, pSkill, 1) : 0, nMissile = sgptDataTables->pSkillsTxt[nSkill].wSrvMissileA;
++        if (nLevel > 0 && nMissile >= 0 && nMissile < sgptDataTables->nMissilesTxtRecordCount)
++        {
++            D2MissileStrc tParams = {};
++            tParams.dwFlags = 0x21;
++            tParams.pOwner = pOwner;
++            tParams.nMissile = nMissile;
++            tParams.nX = tParams.nTargetX = nX;
++            tParams.nY = tParams.nTargetY = nY;
++            tParams.nSkill = nSkill;
++            tParams.nSkillLevel = nLevel;
++            if (D2UnitStrc* pBlast = MISSILES_CreateMissileFromParams(pGame, &tParams))
++                IBLIS_MissileSendToClients(pGame, pBlast);
++        }
++        SUNITDMG_KillMonster(pGame, pUnit, 0, 1);
++        return 1;
++    }
++    if (!pTarget)
++        return 0;
++    if (!AITACTICS_WalkToTargetUnit(pGame, pUnit, pTarget))
++        AITACTICS_IdleInNeutralMode(pGame, pUnit, 5);
++    return 1;
++}
++
+ void __fastcall AITHINK_Fn109_Totem(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
+     D2UnitStrc* pOwner = AIGENERAL_GetMinionOwner(pUnit);
+@@ -8586,7 +8651,7 @@
+         return;
+     }
+ 
+-    if (AITHINK_IblisFetchGold(pGame, pUnit, pOwner))   // Iblis Engine (0474)
++    if (AITHINK_IblisFetchGold(pGame, pUnit, pOwner) || AITHINK_IblisBomb(pGame, pUnit, pOwner, pAiTickParam->pAiControl))   // Iblis Engine (0474, 0491)
+     {
+         return;
+     }
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 18:45:46.478372073 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 18:45:46.603479142 -0800
+@@ -6653,7 +6653,7 @@
+     -3, -2
+ }; // 0x006E2598
+ 
+-extern int gnMissileSrvHitFnCount = 71; // 0x0073C83C
++extern int gnMissileSrvHitFnCount = 96; // 0x0073C83C
+ 
+ // Iblis Engine: D2R's server hit 49, the heraldspawner's (missiles.txt 737; docs/HERALDS.md, engine/patches/0143). D2R's
+ // own is a D2RLoader slot; as D2RLoader's HitSpawnHerald does, it brings a Herald where the missile ends, here one of
+@@ -6667,7 +6667,7 @@
+     return 1;
+ }
+ 
+-extern MISSILESRVHITFN gpfMissileSrvHitFn[71] = {
++extern MISSILESRVHITFN gpfMissileSrvHitFn[96] = {   // Iblis Engine (0491): 1.14d has 71
+     0, (MISSILESRVHITFN)&MISSMODE_SrvHit01_Fireball_ExplodingArrow_FreezingArrowExplosion, (MISSILESRVHITFN)&MISSMODE_SrvHit02_PlagueJavelin_PoisonPotion, (MISSILESRVHITFN)&MISSMODE_SrvHit03_ExplosivePotion_BombOnGround, (MISSILESRVHITFN)&MISSMODE_SrvHit04_ExplodingArrow_FreezingArrow_RoyalStrikeMeteorCenter, (MISSILESRVHITFN)&MISSMODE_SrvHit05_Unused, (MISSILESRVHITFN)&MISSMODE_SrvHit06_Unused, (MISSILESRVHITFN)&MISSMODE_SrvHit07_HolyBolt_FistOfTheHeavenBolt, (MISSILESRVHITFN)&MISSMODE_SrvHit08_Blaze, (MISSILESRVHITFN)&MISSMODE_SrvHit09_ImmolationArrow, (MISSILESRVHITFN)&sub_005AA650, (MISSILESRVHITFN)&MISSMODE_SrvHit11_Unused, (MISSILESRVHITFN)&MISSMODE_SrvHit12_ChainLightning_LightningStrike, (MISSILESRVHITFN)&MISSMODE_SrvHit13_GlacialSpike_HellMeteorDown, (MISSILESRVHITFN)&MISSMODE_SrvHit14_MeteorCenter_CatapultMeteor_RoyalStrikeMeteor, (MISSILESRVHITFN)&MISSMODE_SrvHit15_SpiderGooLay,
+     (MISSILESRVHITFN)&MISSMODE_SrvHit16_SpiderGoo_VinesTrail_VinesWither, (MISSILESRVHITFN)&sub_005AAFB0, (MISSILESRVHITFN)&MISSMODE_SrvHit18_Shout_BattleCommand_BattleOrders, (MISSILESRVHITFN)&MISSMODE_SrvHit19_FingerMageSpider, (MISSILESRVHITFN)&MISSMODE_SrvHit20_LightningFury, (MISSILESRVHITFN)&MISSMODE_SrvHit21_BattleCry, (MISSILESRVHITFN)&MISSMODE_SrvHit22_FistOfTheHeavensDelay, (MISSILESRVHITFN)&MISSMODE_SrvHit23_Unused, (MISSILESRVHITFN)&MISSMODE_SrvHit24_PantherPotOrange, (MISSILESRVHITFN)&MISSMODE_SrvHit25_PantherPotGreen, (MISSILESRVHITFN)&MISSMODE_SrvHit26_GrimWardStart, (MISSILESRVHITFN)&MISSMODE_SrvHit27_GrimWard, (MISSILESRVHITFN)&MISSMODE_SrvHit28_GrimWardScare, (MISSILESRVHITFN)&MISSMODE_SrvHit29_FrozenOrb, 0, (MISSILESRVHITFN)&MISSMODE_SrvHit31_FireHead,
+     (MISSILESRVHITFN)&MISSMODE_SrvHit32_CairnStones, (MISSILESRVHITFN)&MISSMODE_SrvHit33_TowerChestSpawner, 0, (MISSILESRVHITFN)&MISSMODE_SrvHit35_OrbMist, (MISSILESRVHITFN)&MISSMODE_SrvHit36_MissileInAir, (MISSILESRVHITFN)&MISSMODE_SrvHit37_BladeCreeper, (MISSILESRVHITFN)&MISSMODE_SrvHit38_CatapultChargedBall, (MISSILESRVHITFN)&MISSMODE_SrvHit39_ImpSpawnMonsters, (MISSILESRVHITFN)&MISSMODE_SrvHit40_CatapultSpikeBall, 0, 0, (MISSILESRVHITFN)&MISSMODE_SrvHit43_HealingVortex, (MISSILESRVHITFN)&MISSMODE_SrvHit44_ExplodingJavelin, (MISSILESRVHITFN)&MISSMODE_SrvHit45_LightningTrailingJavelin, 0, (MISSILESRVHITFN)&MISSMODE_SrvHit47_MoltenBoulder,
+@@ -6813,7 +6813,7 @@
+ 
+ static int MISSMODE_FillUnported()
+ {
+-    for (int i = 1; i < 71; ++i)   // D2R reuses slots 1.14d left empty (Miasma Bolt's hit 41)
++    for (int i = 1; i < 96; ++i)   // D2R reuses slots 1.14d left empty (Miasma Bolt's hit 41)
+         if (!gpfMissileSrvHitFn[i])
+             gpfMissileSrvHitFn[i] = &MISSMODE_SrvHitUnported;
+     for (int i = 38; i < 53; ++i)
+@@ -7732,22 +7732,38 @@
+     return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
+ }
+ 
+-static int __fastcall MISSMODE_IblisSrvHit70_Drain(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++static void IBLIS_DrainMana(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit, int nCalc)
+ {
+     D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
+     const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
+     D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
+-    if (!pUnit)
+-        return 1;
+     if (pOwner && pSkill && pOwner->dwUnitType == UNIT_PLAYER && !SUNIT_IsDead(pOwner))
+     {
+         const int nMana = STATLIST_UnitGetStatValue(pOwner, STAT_MANA, 0), nMaxMana = STATLIST_GetMaxManaFromUnit(pOwner);
+-        const int nNew = nMana + (SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[0], nSkill, nLevel) << 8);
++        const int nNew = nMana + (SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[nCalc], nSkill, nLevel) << 8);
+         if (nMana < nMaxMana)
+             STATLIST_SetUnitStat(pOwner, STAT_MANA, nNew < nMaxMana ? nNew : nMaxMana, 0);
+         if (pSkill->wSrvOverlay > 0 && pSkill->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
+             UNITS_SetOverlay(pUnit, pSkill->wSrvOverlay, 0);
+     }
++}
++
++static int __fastcall MISSMODE_IblisSrvHit70_Drain(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    if (!pUnit)
++        return 1;
++    IBLIS_DrainMana(pGame, pMissile, pUnit, 0);
+     return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
+ }
+ static const int gbIblisSrvHit69 = ((gpfMissileSrvHitFn[69] = &MISSMODE_IblisSrvHit69_Wear), (gpfMissileSrvHitFn[70] = &MISSMODE_IblisSrvHit70_Drain), 1);
++
++// Iblis Engine (engine/patches/0491): missile server hit 71, Chain Lightning's (12) that also gives its owner the skill's calc2 mana back for each it hits
++// (Iblis: Scions' Wisp Chain)
++int __fastcall MISSMODE_SrvHit12_ChainLightning_LightningStrike(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit);
++static int __fastcall MISSMODE_IblisSrvHit71_ChainDrain(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    if (pUnit)
++        IBLIS_DrainMana(pGame, pMissile, pUnit, 1);
++    return MISSMODE_SrvHit12_ChainLightning_LightningStrike(pGame, pMissile, pUnit);
++}
++static const int gbIblisSrvHit71 = ((gpfMissileSrvHitFn[71] = &MISSMODE_IblisSrvHit71_ChainDrain), 1);

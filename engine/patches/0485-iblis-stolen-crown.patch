@@ -1,0 +1,275 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 13:39:58.758833769 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 13:39:58.883618948 -0800
+@@ -7233,8 +7233,9 @@
+ }
+ 
+ // the stats of one modifier at nLevel, into a list
+-static void IBLIS_CrownStats(D2StatListStrc* pList, int nMod, int nLevel)
++static int IBLIS_CrownEach(int nMod, int nLevel, int* pStats, int* pValues, int nMax)   // fills pairs of stat and value, returns how many
+ {
++    int nStats = 0;
+     for (const char* p = IBLIS_CrownText(nMod, 0); p && *p; )
+     {
+         char szStat[64];
+@@ -7249,9 +7250,20 @@
+         while (*p && *p++ != ',')
+             ;
+         const int nStat = IBLIS_StatIdByName(szStat), nValue = anValue[0] + anValue[1] * (nLevel - 1) / 10;
+-        if (nStat >= 0 && nValue > 0)
+-            STATLIST_SetStatIfListIsValid(pList, nStat, nValue, 0);
++        if (nStat >= 0 && nValue > 0 && nStats < nMax)
++        {
++            pStats[nStats] = nStat;
++            pValues[nStats++] = nValue;
++        }
+     }
++    return nStats;
++}
++
++static void IBLIS_CrownStats(D2StatListStrc* pList, int nMod, int nLevel)
++{
++    int anStat[8], anValue[8];
++    for (int i = IBLIS_CrownEach(nMod, nLevel, anStat, anValue, 8) - 1; i >= 0; --i)
++        STATLIST_SetStatIfListIsValid(pList, anStat[i], anValue[i], 0);
+ }
+ 
+ static void __fastcall IBLIS_CrownApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
+@@ -7291,10 +7303,14 @@
+         IBLIS_CrownSay(pUnit);
+ }
+ 
++static void __fastcall IBLIS_CrownBladeApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*);   // (0485)
+ static void IBLIS_CrownUpdate(D2GameStrc* pGame)
+ {
+     if (!(pGame->dwGameFrame % 25) && IBLIS_CrownSkill() > 0)
++    {
+         SUNIT_IterateLivingPlayers(pGame, IBLIS_CrownApply, 0);
++        SUNIT_IterateLivingPlayers(pGame, IBLIS_CrownBladeApply, 0);
++    }
+ }
+ 
+ static void IBLIS_CrownTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster)
+@@ -7337,3 +7353,222 @@
+     return bKing ? nPercent : 0;
+ }
+ static const int gbIblisSrvCrown = (SKILLS_RegisterSrvDoFunction(199, &SKILLS_IblisSrvDo195_Imprint), SKILLS_RegisterEventFunction(52, &SKILLS_IblisEventFunc52_CrownCurse), 1);
++
++// Iblis Engine (engine/patches/0485): a stolen crown shared, and carried in the weapon (Iblis: Scions' Stolen Crown and Crowned Blade).
++int __fastcall SKILLS_ApplyAuraToSelf(D2GameStrc* pGame, D2UnitStrc* pUnit, AURACALLBACK pCallback, void* pArgs); // 0x0056B740
++int __fastcall SKILL_ComputePeriodicRate(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillsTxt* pSkillsTxtRecord, int nSkillId, int nSkillLevel);
++void __fastcall SKILLS_CurseStateCallback_BasicAura(D2UnitStrc* pUnit, int nState, D2StatListStrc* pStatList); // 0x005CEC50
++int __stdcall SKILLS_GetMinElemDamage(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int bApplyMastery); // 0x00644D50
++int __stdcall SKILLS_GetMaxElemDamage(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int bApplyMastery);
++
++struct IblisCrownSum
++{
++    int nStats;
++    int anStat[48];
++    int anValue[48];
++};
++
++static void IBLIS_CrownAdd(IblisCrownSum* pSum, int nMod, int nLevel, int nPercent, int nSign)
++{
++    int anStat[8], anValue[8];
++    for (int i = IBLIS_CrownEach(nMod, nLevel, anStat, anValue, 8) - 1; i >= 0; --i)
++    {
++        int j = 0;
++        while (j < pSum->nStats && pSum->anStat[j] != anStat[i])
++            ++j;
++        if (j == 48)
++            continue;
++        if (j == pSum->nStats)
++        {
++            pSum->anStat[pSum->nStats++] = anStat[i];
++            pSum->anValue[j] = 0;
++        }
++        pSum->anValue[j] += nSign * (anValue[i] * nPercent / 100);
++    }
++}
++
++struct IblisCrownAura
++{
++    int nSkillId;
++    int nSkillLevel;
++    int nDuration;
++    int nState;             // his, and theirs
++    int nPartyState;
++    IblisCrownSum tParty;   // what the others have of it
++    IblisCrownSum tOwn;     // what its wearer has: less what Crown Theft already gives him
++};
++
++static int __fastcall SKILLS_AuraCallback_IblisCrown(D2AuraCallbackStrc* pAura, D2UnitStrc* pUnit)
++{
++    IblisCrownAura* pArgs = (IblisCrownAura*)pAura->pArgs;
++    if (!pUnit)
++        return 0;
++    const int bOwner = pUnit == pAura->pOwner;
++    const IblisCrownSum* pSum = bOwner ? &pArgs->tOwn : &pArgs->tParty;
++    const int nState = bOwner ? pArgs->nState : pArgs->nPartyState;
++    if (nState <= 0 || nState >= sgptDataTables->nStatesTxtRecordCount || !bOwner && STATES_CheckState(pUnit, pArgs->nState))   // no second crown for one who wears his own
++        return 0;
++    const int bHad = STATLIST_GetStatListFromUnitAndState(pUnit, nState) != 0;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pAura->pOwner;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = pArgs->nSkillId;
++    tCurse.nSkillLevel = pArgs->nSkillLevel;
++    tCurse.nDuration = pArgs->nDuration;
++    tCurse.nStat = -1;
++    tCurse.nState = nState;
++    if (bOwner)
++        tCurse.pStateRemoveCallback = SKILLS_CurseStateCallback_BasicAura;
++    D2StatListStrc* pList = SKILLS_ApplyStateEffect(&tCurse);
++    if (!pList)
++        return 0;
++    int bChanged = 0;
++    for (int i = 0; i < pSum->nStats; ++i)
++    {
++        const int nValue = pSum->anValue[i] > 0 ? pSum->anValue[i] : 0;
++        if (STATLIST_GetStatValue(pList, pSum->anStat[i], 0) == nValue)
++            continue;
++        STATLIST_SetStatIfListIsValid(pList, pSum->anStat[i], nValue, 0);
++        bChanged = 1;
++    }
++    STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_SKILL, pArgs->nSkillId, 0);
++    STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_LEVEL, pArgs->nSkillLevel, 0);
++    if (bChanged)
++    {
++        STATES_ToggleGfxStateFlag(pUnit, nState, 1);
++        UnitUpdateAnimRateAndVel(pUnit, __FILE__, __LINE__);
++    }
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(pArgs->nSkillId);
++    if (!bHad && !bOwner && pTxt)   // the wearer's own are Crown Theft's
++    {
++        SUNITEVENT_Unregister(pAura->pGame, pUnit, 1, nState);
++        for (int i = 0; i < 3 && pTxt->wAuraEvent[i] >= 0; ++i)
++            SKILLS_RegisterUnitEvent(pAura->pGame, pUnit, pTxt->wAuraEvent[i], pArgs->nSkillId, pArgs->nSkillLevel, pTxt->wAuraEventFunc[i], 1, nState);
++    }
++    return 1;
++}
++
++// skill server do 200, an aura: the first calc1 modifiers of his crown, calc2 percent stronger, for him and what aurafilter takes in aurarangecalc. calc3 is
++// the monumod.txt row it gives while he has no crown.
++static int __fastcall SKILLS_IblisSrvDo200_StolenCrown(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || IBLIS_CrownStat(gnIblisCrownMods - 1) < 0 || pTxt->nAuraState <= 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    IblisCrownAura tArgs;
++    memset(&tArgs, 0, sizeof(tArgs));
++    tArgs.nSkillId = nSkillId;
++    tArgs.nSkillLevel = nSkillLevel;
++    tArgs.nDuration = SKILL_ComputePeriodicRate(pGame, pUnit, pTxt, nSkillId, nSkillLevel) - pGame->dwGameFrame + 1;
++    tArgs.nState = pTxt->nAuraState;
++    tArgs.nPartyState = pTxt->wAuraTargetState;
++    // every stat a crown can hold, at 0, so that what an old crown gave goes with it
++    for (int i = 1; i < sgptDataTables->nMonUModTxtRecordCount; ++i)
++        if (IBLIS_CrownText(i, 0))
++            IBLIS_CrownAdd(&tArgs.tParty, i, 1, 0, 1);
++    int nMods = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    const int nPercent = 100 + SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    const int nFirst = STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(0), 0);
++    D2SkillStrc* pThief = nFirst > 0 && IBLIS_CrownSkill() > 0 ? SKILLS_GetSkillById(pUnit, IBLIS_CrownSkill(), -1) : 0;
++    const int nThief = pThief ? SKILLS_GetSkillLevel(pUnit, pThief, 1) : 0;
++    tArgs.tOwn = tArgs.tParty;
++    for (int i = 0; i < nMods && i < gnIblisCrownMods; ++i)
++    {
++        const int nMod = i ? STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0) : nFirst ? nFirst : SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nSkillId, nSkillLevel);
++        if (nMod <= 0)
++            continue;
++        IBLIS_CrownAdd(&tArgs.tParty, nMod, nSkillLevel, nPercent, 1);
++        IBLIS_CrownAdd(&tArgs.tOwn, nMod, nSkillLevel, nPercent, 1);
++        if (!i && nThief > 0)
++        {
++            IBLIS_CrownAdd(&tArgs.tOwn, nFirst, nThief, 100, -1);
++            for (int j = 0; j < tArgs.tOwn.nStats; ++j)
++                if (tArgs.tOwn.anValue[j] < 0)
++                    tArgs.tOwn.anValue[j] = 0;
++        }
++    }
++    SKILLS_ApplyAuraToSelf(pGame, pUnit, SKILLS_AuraCallback_IblisCrown, &tArgs);
++    SKILLS_IterateAuraTargets(pGame, pUnit, 0, 0, SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel), pTxt->dwAuraFilter, SKILLS_AuraCallback_IblisCrown, &tArgs, 1, __FILE__, __LINE__);
++    return 1;
++}
++
++// Skill server do 201 marks the passive skill that puts the crown's element into his weapon: its EMin and EMax, of the elements the `crownelem` of the crown's
++// modifiers name (monumod.txt: fire, ltng, cold or all), shared among them; calc1 percent of it as magic damage when none does. calc2 is the cold's length in frames.
++static int IBLIS_CrownBladeSkill()
++{
++    static int nSkill = -2;
++    if (nSkill == -2)
++    {
++        nSkill = -1;
++        for (int i = 0; nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wSrvDoFunc == 201)
++                    nSkill = i;
++    }
++    return nSkill;
++}
++
++static void __fastcall IBLIS_CrownBladeApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("monumod", "crownelem");
++    static const int anStat[4][2] = { { STAT_FIREMINDAM, STAT_FIREMAXDAM }, { STAT_LIGHTMINDAM, STAT_LIGHTMAXDAM }, { STAT_COLDMINDAM, STAT_COLDMAXDAM }, { STAT_MAGICMINDAM, STAT_MAGICMAXDAM } };
++    const int nBlade = IBLIS_CrownBladeSkill();
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nBlade);
++    if (nBlade <= 0 || !pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || pTxt->nAuraState <= 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nBlade, -1);
++    const int nLevel = pSkill ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
++    if (!pSkill)
++        return;
++    D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pUnit, pTxt->nAuraState);
++    if (nLevel <= 0)
++    {
++        if (pList)
++            SKILLS_RemoveStatesInGroup(pUnit, pTxt->nAuraState, 1);
++        return;
++    }
++    int nElems = 0, nCount = 0;
++    for (int i = 0; i < gnIblisCrownMods; ++i)
++    {
++        const int nMod = STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0);
++        const char* szElem = nColumn >= 0 && nMod > 0 && nMod < sgptDataTables->nMonUModTxtRecordCount ? IBLIS_ModColumnText(nColumn, nMod) : 0;
++        if (szElem && szElem[0])
++            nElems |= szElem[0] == 'f' ? 1 : szElem[0] == 'l' ? 2 : szElem[0] == 'c' ? 4 : szElem[0] == 'a' ? 7 : 0;
++    }
++    const int nPercent = nElems ? 100 : SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nBlade, nLevel);
++    if (!nElems)
++        nElems = 8;
++    for (int i = 0; i < 4; ++i)
++        nCount += nElems >> i & 1;
++    const int nMin = SKILLS_GetMinElemDamage(pUnit, nBlade, nLevel, 0) >> 8, nMax = SKILLS_GetMaxElemDamage(pUnit, nBlade, nLevel, 0) >> 8;
++    int bChanged = 0;
++    if (!pList)
++    {
++        D2CurseStrc tCurse = {};
++        tCurse.pUnit = pUnit;
++        tCurse.pTarget = pUnit;
++        tCurse.nSkill = nBlade;
++        tCurse.nSkillLevel = nLevel;
++        tCurse.nDuration = 25 * 60 * 60 * 24;
++        tCurse.nStat = -1;
++        tCurse.nState = pTxt->nAuraState;
++        if ((pList = SKILLS_ApplyStateEffect(&tCurse)) == 0)
++            return;
++        bChanged = 1;
++    }
++    for (int i = 0; i < 4; ++i)
++        for (int j = 0; j < 2; ++j)
++        {
++            int nValue = nElems >> i & 1 ? (j ? nMax : nMin) * nPercent / 100 / nCount : 0;
++            if (nElems >> i & 1 && nValue <= j)
++                nValue = j + 1;
++            if (STATLIST_GetStatValue(pList, anStat[i][j], 0) == nValue)
++                continue;
++            STATLIST_SetStatIfListIsValid(pList, anStat[i][j], nValue, 0);
++            bChanged = 1;
++        }
++    STATLIST_SetStatIfListIsValid(pList, STAT_COLDLENGTH, nElems & 4 ? SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nBlade, nLevel) : 0, 0);
++    if (bChanged)
++        STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
++}
++static const int gbIblisSrvStolenCrown = (SKILLS_RegisterSrvDoFunction(200, &SKILLS_IblisSrvDo200_StolenCrown), 1);

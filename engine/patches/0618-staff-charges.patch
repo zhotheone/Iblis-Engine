@@ -1,0 +1,97 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 17:03:11.479028564 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 17:03:11.597754333 -0800
+@@ -4188,6 +4188,93 @@
+     return 0;
+ }
+ 
++// Iblis Engine (engine/patches/0618), for the player a worn behaviour is asked about, or the caster of a skill.cast: the first charged skill
++// with nSpend charges left on the item of the itemtypes.txt kind szType that he holds in either hand, nSpend of them taken and he told: its
++// name and level, and the charges left; -1 without one. 0 for nSpend only asks
++static D2UnitStrc* IBLIS_WornOrCasting()
++{
++    D2UnitStrc* pUnit = gpIblisItemPlayer ? gpIblisItemPlayer : gpIblisSkillUnit;
++    return pUnit && pUnit->dwUnitType == UNIT_PLAYER && pUnit->pInventory ? pUnit : 0;
++}
++
++extern "C" int IBLIS_HeldCharges(const char* szType, int nSpend, char* szSkill, int nSkillSize, int* pnLevel)
++{
++    D2UnitStrc* pPlayer = IBLIS_WornOrCasting();
++    if (!pPlayer || !szType || nSpend < 0)
++        return -1;
++    unsigned int dwCode = 0x20202020;
++    for (int i = 0; i < 4 && szType[i]; ++i)
++        dwCode = (dwCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szType[i] << (8 * i));
++    const int nType = FOG_GetLinkIndexByCode(sgptDataTables->pItemTypesLinker, dwCode, 0);
++    for (int nLoc = 4; nType > 0 && nLoc <= 5; ++nLoc)
++    {
++        D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(pPlayer->pInventory, nLoc);
++        D2StatListStrc* pStatList = pItem && ITEMSIsA(pItem, nType) ? STATLIST_GetStatListFromUnitStateOrFlag(pItem, 0, 0x40) : 0;
++        D2StatStrc aStats[8];
++        const int nFound = pStatList ? STATLIST_CopyStats(pItem, STAT_ITEM_CHARGED_SKILL, aStats, 8) : 0;
++        for (int i = 0; i < nFound; ++i)
++        {
++            const int nNow = aStats[i].nValue & 0xFF, nId = aStats[i].nLayer >> 6;
++            if (nNow < (nSpend > 0 ? nSpend : 1) || nId < 0 || nId >= sgptDataTables->nSkillsTxtRecordCount)
++                continue;
++            if (szSkill)
++                IBLIS_SkillLower(FOG_GetLinkNodeText(sgptDataTables->pSkillCodeLinker, nId, 0), szSkill, nSkillSize);
++            if (pnLevel)
++                *pnLevel = aStats[i].nLayer & 0x3F;
++            if (nSpend > 0)
++            {
++                const int nValue = (nNow - nSpend) | (aStats[i].nValue & ~0xFF);
++                STATLIST_SetBaseStat2(pStatList, STAT_ITEM_CHARGED_SKILL, nValue, aStats[i].nLayer, pItem);
++                D2GAME_PACKETS_SendPacket0x3E(UnitGetClient(pPlayer, ".\\SKILLS\\Skills.cpp", __LINE__), pItem, 1, STAT_ITEM_CHARGED_SKILL,
++                    (unsigned int)nValue, aStats[i].nLayer);
++            }
++            return nNow - nSpend;
++        }
++    }
++    return -1;
++}
++
++// (0618) his level in a skill, what he wears counted, 0 without it; and a skill cast by him as an item's own is, for nothing, whether he has it
++// or not, at a place or (a worn behaviour's) at the other unit: 1 when it was cast, 0 for one that no item can cast (`ItemEffect`)
++extern "C" int IBLIS_OwnSkillLevel(const char* szSkill)
++{
++    D2UnitStrc* pPlayer = IBLIS_WornOrCasting();
++    const int nSkill = pPlayer ? IBLIS_SkillIdByName(szSkill) : -1;
++    D2SkillStrc* pSkill = nSkill >= 0 ? SKILLS_GetHighestLevelSkillFromUnitAndId(pPlayer, nSkill) : 0;
++    return pSkill ? SKILLS_GetSkillLevel(pPlayer, pSkill, 1) : 0;
++}
++
++extern "C" int IBLIS_CastAs(const char* szSkill, int nLevel, int bAtTarget, int nX, int nY)
++{
++    D2UnitStrc* pPlayer = IBLIS_WornOrCasting();
++    const int nSkill = pPlayer ? IBLIS_SkillIdByName(szSkill) : -1;
++    if (nSkill < 0 || nLevel < 1 || (!gpIblisItemPlayer && nSkill == gnIblisSkillId) || (bAtTarget && (!gpIblisItemPlayer || !gpIblisItemTarget)))
++        return 0;
++    // with 0 a missile leaves from him, as with items that cast on striking; with 1, as when struck, it starts where the enemy is and goes on from there
++    // what the cast sets off (a behaviour of its own, a blow's) sets these for itself: they are put back after it
++    D2GameStrc* const pGame = gpIblisSkillGame;
++    D2UnitStrc* const pUnit = gpIblisSkillUnit;
++    D2UnitStrc* const pItemTarget = gpIblisSkillItemTarget;
++    const int nSkillId = gnIblisSkillId, nSkillLevel = gnIblisSkillLevel;
++    D2GameStrc* const pWornGame = gpIblisItemGame;
++    D2UnitStrc* const pWornPlayer = gpIblisItemPlayer;
++    D2UnitStrc* const pWornTarget = gpIblisItemTarget;
++    const int nWornStat = gnIblisItemStat, nWornValue = gnIblisItemValue;
++    const int nResult = bAtTarget ? SKILLITEM_CastSkillOnTarget(pPlayer, nSkill, nLevel, pWornTarget, 0)
++                                  : SKILLITEM_CastSkillOnPosition(pPlayer, nSkill, nLevel, nX, nY, 0);
++    gpIblisSkillGame = pGame;
++    gpIblisSkillUnit = pUnit;
++    gpIblisSkillItemTarget = pItemTarget;
++    gnIblisSkillId = nSkillId;
++    gnIblisSkillLevel = nSkillLevel;
++    gpIblisItemGame = pWornGame;
++    gpIblisItemPlayer = pWornPlayer;
++    gpIblisItemTarget = pWornTarget;
++    gnIblisItemStat = nWornStat;
++    gnIblisItemValue = nWornValue;
++    return nResult != 0;
++}
++
+ // nAdd more (or less) enhanced damage on the worn weapon asked about, as 0362 keeps it there, up to nMost; one that comes to
+ // nBreak or below crumbles. What it has then, or nBreak when it is gone
+ extern "C" int IBLIS_ItemDestroyNotify(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem);   // D2Game/ITEMS/ItemMode.cpp

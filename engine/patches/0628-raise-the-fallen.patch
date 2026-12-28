@@ -1,0 +1,138 @@
+diff -ruN a/Source/D2Game/PLAYER/PlrModes.cpp b/Source/D2Game/PLAYER/PlrModes.cpp
+--- a/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-28 03:52:35.095037872 -0800
++++ b/Source/D2Game/PLAYER/PlrModes.cpp	2026-12-28 03:52:32.530098066 -0800
+@@ -1133,6 +1133,65 @@
+     }
+ }
+ 
++// Iblis Engine (engine/patches/0628): a dead player who hasn't left for town yet stands up where he fell, as PlrMsg.cpp's Rcv0x41 brings him back in town: his
++// body's things and the experience in it are his again (as when he finds it), with nLifePercent of his most life, nManaPercent of his mana and all his stamina
++int __fastcall SUNIT_TeleportUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ActiveRoomStrc* pRoom, int nX, int nY, int bSkipCollisionSearch, int bSyncOtherPlayersOnly); // 0x00554EA0
++void __fastcall D2GAME_RefreshPassiveSkills(D2UnitStrc* pUnit);
++void __fastcall D2GAME_AssignSkill(D2UnitStrc* pUnit, int bLeftSkill, int nSkillId, int nFlags);
++int __fastcall PLRMODE_IblisRaise(D2GameStrc* pGame, D2UnitStrc* pUnit, int nLifePercent, int nManaPercent)
++{
++    if (!pUnit || pUnit->dwUnitType != UNIT_PLAYER || pUnit->dwAnimMode != 17 || STATES_CheckState(pUnit, STATE_PLAYERBODY) || !UNITS_GetRoom(pUnit))
++    {
++        return 0;
++    }
++    if (CLIENTS_CheckFlag(UnitGetClient(pUnit, __FILE__, __LINE__), 0x04))   // a hardcore player's death is for good
++    {
++        return 0;
++    }
++
++    pUnit->dwFlags |= 2 | 4;   // a target for others again
++    STATLIST_SetUnitStat(pUnit, STAT_HITPOINTS, 256, 0);   // alive from here on: what follows leaves the dead alone
++    PLRMODE_ChangeModeToCoords(pGame, pUnit, 0, DUNGEON_IsRoomInTown(UNITS_GetRoom(pUnit)) ? PLRMODE_TOWNNEUTRAL : PLRMODE_NEUTRAL, 0, 0, 1);
++
++    // the last of his bodies here (a body is made as he dies, where he lies)
++    D2UnitStrc* pBody = 0;
++    for (D2CorpseStrc* pCorpse = INVENTORY_GetFirstCorpse(pUnit->pInventory); pCorpse; pCorpse = INVENTORY_GetNextCorpse(pCorpse))
++    {
++        D2UnitStrc* pFound = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, INVENTORY_GetUnitGUIDFromCorpse(pCorpse));
++        if (pFound && (!pBody || pFound->dwUnitId > pBody->dwUnitId))
++        {
++            const int nX = CLIENTS_GetUnitX(pFound) - CLIENTS_GetUnitX(pUnit);
++            const int nY = CLIENTS_GetUnitY(pFound) - CLIENTS_GetUnitY(pUnit);
++            if (nX >= -8 && nX <= 8 && nY >= -8 && nY <= 8)
++            {
++                pBody = pFound;
++            }
++        }
++    }
++    if (pBody)
++    {
++        PLRMODE_RecoverCorpse(pGame, pUnit, pBody);
++    }
++    SUNIT_TeleportUnit(pGame, pUnit, 0, CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), 0, 0);   // in the way of others again
++
++    D2GAME_RefreshPassiveSkills(pUnit);
++    const int nLife = STATLIST_GetMaxLifeFromUnit(pUnit) / 100 * nLifePercent;
++    STATLIST_SetUnitStat(pUnit, STAT_HITPOINTS, nLife > 256 ? nLife : 256, 0);
++    STATLIST_SetUnitStat(pUnit, STAT_MANA, STATLIST_GetMaxManaFromUnit(pUnit) / 100 * nManaPercent, 0);
++    STATLIST_SetUnitStat(pUnit, STAT_STAMINA, STATLIST_GetMaxStaminaFromUnit(pUnit), 0);
++    D2SkillStrc* pLeftSkill = UNITS_GetLeftSkill(pUnit);
++    if (pLeftSkill)
++    {
++        D2GAME_AssignSkill(pUnit, 1, SKILLS_GetSkillIdFromSkill(pLeftSkill, __FILE__, __LINE__), SKILLS_GetOwnerGUIDFromSkill(pLeftSkill));
++    }
++    D2SkillStrc* pRightSkill = UNITS_GetRightSkill(pUnit);
++    if (pRightSkill)
++    {
++        D2GAME_AssignSkill(pUnit, 0, SKILLS_GetSkillIdFromSkill(pRightSkill, __FILE__, __LINE__), SKILLS_GetOwnerGUIDFromSkill(pRightSkill));
++    }
++    return 1;
++}
++
+ // 0x0057FC60
+ static inline int PLRMODE_IsOtherPlayerOrMinion(D2UnitStrc* pUnit, D2UnitStrc* pTarget)
+ {
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-28 03:52:35.141018952 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-28 03:52:32.528227669 -0800
+@@ -3077,6 +3077,65 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0628): the dead player nearest (nX, nY), within nRange sub-tiles of it and no enemy of the caster's, stands up where he fell
++// (PlrModes.cpp); with none there, the caster's own dead mercenary, as a hirer brings him back but for nothing and with nLifePercent of his life. Which, or 0
++int __fastcall PLRMODE_IblisRaise(D2GameStrc* pGame, D2UnitStrc* pUnit, int nLifePercent, int nManaPercent); // D2Game/PLAYER/PlrModes.cpp
++void __fastcall SUNITNPC_ResurrectHireling(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pPet); // 0x00579AA0
++typedef void(__fastcall* SUNIT_IterateFn)(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pArg);
++void __fastcall SUNIT_IterateLivingPlayers(D2GameStrc* pGame, SUNIT_IterateFn pfIterate, void* pArg); // 0x005538F0
++struct IblisRaiseArg
++{
++    int nX, nY, nBest;
++    D2UnitStrc* pBest;
++};
++static void __fastcall IBLIS_RaiseNearest(D2GameStrc* pGame, D2UnitStrc* pUnit, void* pVoid)
++{
++    IblisRaiseArg* pArg = (IblisRaiseArg*)pVoid;
++    if (!pUnit || pUnit->dwAnimMode != 17 || !UNITS_GetRoom(pUnit) || pUnit == gpIblisSkillUnit || SUNIT_AreUnitsHostile(pGame, gpIblisSkillUnit, pUnit)
++        || DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(pUnit)) != DUNGEON_GetLevelIdFromRoom(UNITS_GetRoom(gpIblisSkillUnit)))
++        return;
++    const int nDX = CLIENTS_GetUnitX(pUnit) - pArg->nX, nDY = CLIENTS_GetUnitY(pUnit) - pArg->nY;
++    if (nDX > 200 || nDX < -200 || nDY > 200 || nDY < -200 || nDX * nDX + nDY * nDY >= pArg->nBest)
++        return;
++    pArg->nBest = nDX * nDX + nDY * nDY;
++    pArg->pBest = pUnit;
++}
++extern "C" int IBLIS_SkillRaise(int nX, int nY, int nRange, int nLifePercent, int nManaPercent, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY)
++{
++    if (!gpIblisSkillGame || !gpIblisSkillUnit || gpIblisSkillUnit->dwUnitType != UNIT_PLAYER || !UNITS_GetRoom(gpIblisSkillUnit))
++        return 0;
++    // his passives, his gear and a mercenary's AI, all begun anew as he rises, may run a mod's behaviours: this cast's own come back after
++    D2GameStrc* const pGame = gpIblisSkillGame;
++    D2UnitStrc* const pCaster = gpIblisSkillUnit;
++    const int nSkillId = gnIblisSkillId, nSkillLevel = gnIblisSkillLevel;
++    IblisRaiseArg tArg = { nX, nY, nRange * nRange + 1, 0 };
++    SUNIT_IterateLivingPlayers(gpIblisSkillGame, IBLIS_RaiseNearest, &tArg);
++    D2UnitStrc* pRaised = tArg.pBest;
++    if (!pRaised || !PLRMODE_IblisRaise(pGame, pRaised, nLifePercent, nManaPercent))
++    {
++        pRaised = PLAYERPETS_GetFirstPetByType(pGame, pCaster, 7, 1);
++        if (!pRaised || !SUNIT_IsDead(pRaised))
++            return 0;
++        pRaised->dwFlags &= 0xFFFEFFFF;
++        SUNITNPC_ResurrectHireling(pGame, pCaster, pRaised);
++        STATLIST_SetUnitStat(pRaised, STAT_HITPOINTS, STATLIST_GetMaxLifeFromUnit(pRaised) / 100 * nLifePercent, 0);
++        D2GAME_PACKETS_SendPacket0x9B(UnitGetClient(pCaster, __FILE__, __LINE__), 0xFFFF, 0);
++    }
++    gpIblisSkillGame = pGame;
++    gpIblisSkillUnit = pCaster;
++    gnIblisSkillId = nSkillId;
++    gnIblisSkillLevel = nSkillLevel;
++    if (pnUnitType)
++        *pnUnitType = (int)pRaised->dwUnitType;
++    if (pnUnitId)
++        *pnUnitId = pRaised->dwUnitId;
++    if (pnX)
++        *pnX = CLIENTS_GetUnitX(pRaised);
++    if (pnY)
++        *pnY = CLIENTS_GetUnitY(pRaised);
++    return 1;
++}
++
+ // Iblis Engine (0327): a town portal opened by the caster, as his scroll of Town Portal opens it (SKILLITEM_pSpell02_CastPortal,
+ // with no scroll): none in a town or a level that prevents one, his earlier portal closed
+ int __fastcall SKILLITEM_pSpell02_CastPortal(D2GameStrc* game, D2UnitStrc* unit, D2UnitStrc* item, int unused1, int unused2, int unused3, int unused4);

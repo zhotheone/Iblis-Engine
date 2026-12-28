@@ -1,0 +1,56 @@
+diff -ruN a/Source/D2Game/SKILLS/SkilPal.cpp b/Source/D2Game/SKILLS/SkilPal.cpp
+--- a/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-25 21:32:54.780095818 -0800
++++ b/Source/D2Game/SKILLS/SkilPal.cpp	2026-12-25 21:32:54.876490669 -0800
+@@ -861,6 +861,9 @@
+ // everything but walls as Whirlwind moves, each enemy in reach struck once with the charge's own blow and thrown back, no swing at
+ // the end. Flag 0x4000 marks it; parameters 1 and 2 are the place it ends at, held as Whirlwind holds its own
+ extern "C" int IBLIS_ChargeThrough(D2UnitStrc* pUnit, int nSkillId);   // D2Common/DATATBLS/DataTbls.cpp
++extern "C" int IBLIS_ChargePalm(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nPercent, int nToHit);   // Skills.cpp (0621)
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
+ extern "C" void IBLIS_ChargeThroughEnd(int nFromX, int nFromY, int nPast, int* pnX, int* pnY);
+ int __fastcall SKILLS_RemoveWhirlwindStats(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillStrc* pSkill, int nSkillId, int nX, int nY);   // SkillBar.cpp
+ int __fastcall SKILLS_GetSequenceEventFrame(D2UnitStrc* pUnit);   // below
+@@ -1151,6 +1154,14 @@
+     if (pUnit && pUnit->dwUnitType == UNIT_MONSTER) nRange = 3;
+     if (UNITS_IsInMeleeRange(pUnit, pTarget, nRange) && !SUNIT_IsDead(pUnit))
+     {
++        // Iblis Engine (0621): a palm's blow, with his gloves' damage whatever he holds, that throws nobody back
++        static const int nPalmColumn = IBLIS_ModColumnId("skills", "palmhit");
++        if (nPalmColumn >= 0 && pUnit && pUnit->dwUnitType == UNIT_PLAYER && IBLIS_ModColumnInt(nPalmColumn, nSkillId, 0) > 0)
++        {
++            IBLIS_ChargePalm(pGame, pUnit, pTarget, nSkillId, nSkillLevel, SKILLS_EvaluateSkillFormula(pUnit, pRecord->dwCalc[0], nSkillId, nSkillLevel),
++                SKILLS_GetToHitFactor(pUnit, nSkillId, nSkillLevel));
++            return 1;
++        }
+         D2DamageStrc damage;
+         memset(&damage, 0, sizeof(damage));
+         if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 21:32:54.778906315 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 21:32:54.875918590 -0800
+@@ -3194,6 +3194,24 @@
+     return tDamage.wResultFlags & 1 ? nPoints : -1;
+ }
+ 
++// Iblis Engine (engine/patches/0621): that blow as the end of a charge (SkilPal.cpp, skills.txt "palmhit")
++extern "C" int IBLIS_ChargePalm(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nPercent, int nToHit)
++{
++    D2GameStrc* const pWasGame = gpIblisSkillGame;
++    D2UnitStrc* const pWasUnit = gpIblisSkillUnit;
++    const int nWasId = gnIblisSkillId, nWasLevel = gnIblisSkillLevel;
++    gpIblisSkillGame = pGame;
++    gpIblisSkillUnit = pUnit;
++    gnIblisSkillId = nSkillId;
++    gnIblisSkillLevel = nSkillLevel;
++    const int nDamage = IBLIS_SkillPalmHit(pTarget->dwUnitType, pTarget->dwUnitId, nPercent, nToHit);
++    gpIblisSkillGame = pWasGame;
++    gpIblisSkillUnit = pWasUnit;
++    gnIblisSkillId = nWasId;
++    gnIblisSkillLevel = nWasLevel;
++    return nDamage;
++}
++
+ // the enemy Chain Lightning would go to next from (nX, nY), having struck nLastId (MISSILES/MissMode.cpp SrvHit12)
+ D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount);
+ extern "C" int IBLIS_SkillNextEnemy(int nX, int nY, int nRange, unsigned int nLastId, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY)

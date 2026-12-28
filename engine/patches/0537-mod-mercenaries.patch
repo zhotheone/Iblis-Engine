@@ -1,0 +1,261 @@
+diff -ruN a/Source/D2Client/UI/Hireables.cpp b/Source/D2Client/UI/Hireables.cpp
+--- a/Source/D2Client/UI/Hireables.cpp	2026-12-25 17:24:41.567145013 -0800
++++ b/Source/D2Client/UI/Hireables.cpp	2026-12-25 17:24:41.567349838 -0800
+@@ -1701,6 +1701,8 @@
+     return INVENTORY_GetCursorItem(pPlayer->pInventory);
+ }
+ 
++extern "C" int IBLIS_ModHirelingWields(int nClassId, D2UnitStrc* pItem);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
++
+ // 0x004934D0
+ int __stdcall HIREABLES_CanEquipHirelingItem(int playSound)
+ {
+@@ -1730,6 +1732,7 @@
+     break;
+    case 560: if(ITEMSIsA(item,28) && !ITEMS_CheckWeaponIfTwoHanded(item)) result=1; break;
+    case 561: if(ITEMSIsA(item,30)) result=1; break;
++   default: if(IBLIS_ModHirelingWields(ROSTERPETS_GetHirelingClassId(petId),item)) result=1; break;   // Iblis Engine (0537)
+   }
+   if(!result) {
+    if(playSound) UNITSND_PlayEventSound(petId,1,85);
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-25 17:24:41.565664145 -0800
++++ b/Source/D2Client/UI/inv.cpp	2026-12-25 17:24:41.566867088 -0800
+@@ -7362,6 +7362,8 @@
+     }
+ }
+ 
++extern "C" int IBLIS_ModHirelingWields(int nClassId, D2UnitStrc* pItem);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
++
+ // 0x0048B290
+ static int __stdcall INV_CanMercEquipItem(D2UnitStrc* pUnit, D2UnitStrc* pItem, int* pbSlotMatch)
+ {
+@@ -7380,6 +7382,13 @@
+     }
+     switch (ROSTERPETS_GetHirelingClassId(!pUnit ? -1 : pUnit->dwUnitId))
+     {
++    default:   // Iblis Engine (0537)
++        if (IBLIS_ModHirelingWields(ROSTERPETS_GetHirelingClassId(!pUnit ? -1 : pUnit->dwUnitId), pItem))
++        {
++            bResult = 1;
++            *pbSlotMatch = bResult;
++        }
++        break;
+     case 0x10F:
+         if (ITEMSIsA(pItem, 0x1B))
+         {
+diff -ruN a/Source/D2Common/DATATBLS/DataTbls.cpp b/Source/D2Common/DATATBLS/DataTbls.cpp
+--- a/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-25 17:24:41.569750088 -0800
++++ b/Source/D2Common/DATATBLS/DataTbls.cpp	2026-12-25 17:24:41.570046020 -0800
+@@ -2475,6 +2475,8 @@
+     FOG_FreeLinker(sgtDataTables.pStatesLinker);
+ }
+ 
++extern "C" int IBLIS_ModPetClass(int nIndex, int* pnRow, int* pnSlot);   // Iblis Engine (0537): engine/platform/Mods.cpp
++
+ // 0x00618D90
+ void __fastcall DATATBLS_LoadPetTypeTxt(void* hArchive)
+ {
+@@ -2618,6 +2620,11 @@
+     DATATBLS_LoadExperienceTxt(hArchive);
+     sgtDataTables.pAnimData = DATATBLS_LoadAnimDataD2(hArchive);
+     DATATBLS_LoadSomeMonsterTxts(hArchive);
++    // Iblis Engine (0537): pettype.txt's mclass1 to mclass4 (words at 178) may name a monster of a mod's, numbered only now
++    int nPetRow = 0, nPetSlot = 0;
++    for (int i = 0, nClass; (nClass = IBLIS_ModPetClass(i, &nPetRow, &nPetSlot)) >= 0; ++i)
++        if (nPetRow < sgtDataTables.nPetTypeTxtRecordCount && nPetSlot >= 0 && nPetSlot < 4)
++            ((unsigned short*)((unsigned char*)sgtDataTables.pPetTypeTxt + 224 * nPetRow + 178))[nPetSlot] = (unsigned short)nClass;
+     DATATBLS_LoadLevelsTxt(hArchive);
+     DATATBLS_LoadLevelDefsBin(hArchive);
+     DATATBLS_LoadLevelTypesTxt(hArchive);
+diff -ruN a/Source/D2Common/DATATBLS/MonsterTbls.cpp b/Source/D2Common/DATATBLS/MonsterTbls.cpp
+--- a/Source/D2Common/DATATBLS/MonsterTbls.cpp	2026-12-25 17:24:41.563616020 -0800
++++ b/Source/D2Common/DATATBLS/MonsterTbls.cpp	2026-12-25 17:24:41.564015958 -0800
+@@ -2391,6 +2391,73 @@
+     return -1;
+ }
+ 
++// Iblis Engine (0537): the first expansion row of a mercenary whose body a mod adds: a monster, none of Diablo II's five, that
++// hireling.txt names as a Class. -1 for any other
++static int IBLIS_ModHirelingRecord(int nClassId)
++{
++    if (nClassId < 0 || nClassId == 271 || nClassId == 338 || nClassId == 359 || nClassId == 560 || nClassId == 561)
++    {
++        return -1;
++    }
++
++    for (int i = 0; i < sgtDataTables.nHirelingTxtRecordCount; ++i)
++    {
++        if (sgtDataTables.pHirelingTxt[i].dwClass == nClassId && sgtDataTables.pHirelingTxt[i].wVersion == 100)
++        {
++            return i;
++        }
++    }
++
++    return -1;
++}
++
++extern "C" int IBLIS_IsModHireling(int nClassId)
++{
++    return IBLIS_ModHirelingRecord(nClassId) >= 0;
++}
++
++// What such a man may carry in his hands: the item types his row's WType1 and WType2 name (columns 1.14d has and never reads).
++// One whose row names a shield takes one-handed weapons only, as the Iron Wolves do.
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_ModHirelingWields(int nClassId, D2UnitStrc* pItem)
++{
++    static const int naColumns[2] = { IBLIS_ModTextColumnId("hireling", "wtype1"), IBLIS_ModTextColumnId("hireling", "wtype2") };
++    const int nRecord = IBLIS_ModHirelingRecord(nClassId);
++    if (nRecord < 0 || !pItem)
++    {
++        return 0;
++    }
++
++    int bMatch = 0;
++    int bShield = 0;
++    for (int i = 0; i < 2; ++i)
++    {
++        const char* szType = IBLIS_ModColumnText(naColumns[i], nRecord);
++        if (!szType || !szType[0])
++        {
++            continue;
++        }
++
++        unsigned int nCode = 0x20202020;
++        for (int j = 0; j < 4 && szType[j]; ++j)
++        {
++            nCode = (nCode & ~(0xFFu << (8 * j))) | ((unsigned int)(unsigned char)szType[j] << (8 * j));
++        }
++
++        const int nType = FOG_GetLinkIndexByCode(sgtDataTables.pItemTypesLinker, nCode, 0);
++        if (nType <= 0)
++        {
++            continue;
++        }
++
++        bShield |= nType == ITEMTYPE_SHIELD || nType == ITEMTYPE_ANY_SHIELD;
++        bMatch |= ITEMSIsA(pItem, nType) != 0;
++    }
++
++    return bMatch && !(bShield && ITEMS_CheckWeaponIfTwoHanded(pItem));
++}
++
+ // Iblis Engine (0535): whether a townsperson hires men out: a monster a mod adds that a hireling.txt row names as its Seller.
+ // Diablo II's own four (and Tyrael, who only brings the dead back) keep their lists.
+ extern "C" int IBLIS_IsModHirer(int nClassId)
+diff -ruN a/Source/D2Common/Monsters/MONSTERS.CPP b/Source/D2Common/Monsters/MONSTERS.CPP
+--- a/Source/D2Common/Monsters/MONSTERS.CPP	2026-12-25 17:24:41.564195363 -0800
++++ b/Source/D2Common/Monsters/MONSTERS.CPP	2026-12-25 17:24:41.564279070 -0800
+@@ -441,6 +441,8 @@
+     *y=gaMonsterChainDirections[index].y;
+ }
+ 
++extern "C" int IBLIS_IsModHireling(int nClassId);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
++
+ // 0x0063EE90
+ int __stdcall MONSTERS_GetHirelingTypeId(D2UnitStrc* pHireling)
+ {
+@@ -464,6 +466,8 @@
+             return 4;
+ 
+         default:
++            if (IBLIS_IsModHireling(nClassId))   // Iblis Engine (0537)
++                return 5;
+             break;
+         }
+     }
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 17:24:41.567825281 -0800
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 17:24:41.568965954 -0800
+@@ -3420,6 +3420,7 @@
+     return -1;
+ }
+ 
++extern "C" int IBLIS_IsModHireling(int nClassId);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
+ extern "C" int IBLIS_ModRotw();   // engine/platform/Mods.cpp
+ 
+ // 0x005E4D30
+@@ -3557,6 +3558,11 @@
+         break;
+ 
+     default:
++        if (IBLIS_IsModHireling(nMonsterId) && UNITS_IsInMeleeRange(pUnit, pTarget, 0))   // Iblis Engine (0537)
++        {
++            AITACTICS_ChangeModeAndTargetUnit(pGame, pUnit, MONMODE_ATTACK1, pTarget);
++            return;
++        }
+         break;
+     }
+ 
+@@ -3579,7 +3585,9 @@
+     int nChance;
+     // Iblis (RotW): D2R tests aip1 (range type) for melee instead of the class: melee (2) always acts at 98%.
+     const int bRotwMelee = IBLIS_ModRotw() && pMonStatsTxt->wAiParam[0][pGame->nDifficulty] == 2;
+-    if (IBLIS_ModRotw() ? bRotwMelee : (nMonsterId == MONSTER_ACT2HIRE || nMonsterId > 559 && nMonsterId <= 561))
++    // Iblis Engine (0537): a mod's own mercenary is one of the fighters among them when his monstats.txt aip1 is 2, as D2R reads it
++    const int bModMelee = IBLIS_IsModHireling(nMonsterId) && pMonStatsTxt->wAiParam[0][pGame->nDifficulty] == 2;
++    if (IBLIS_ModRotw() ? bRotwMelee : (nMonsterId == MONSTER_ACT2HIRE || nMonsterId > 559 && nMonsterId <= 561 || bModMelee))
+         nChance = 98;
+     else
+     {
+diff -ruN a/Source/D2Game/PLAYER/PlrMsg.cpp b/Source/D2Game/PLAYER/PlrMsg.cpp
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-25 17:24:41.564592960 -0800
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-25 17:24:41.565139199 -0800
+@@ -4582,6 +4582,8 @@
+     return pUnit ? pUnit->dwAnimMode : 0;
+ }
+ 
++extern "C" int IBLIS_IsModHireling(int nClassId);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
++extern "C" int IBLIS_ModHirelingWields(int nClassId, D2UnitStrc* pItem);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
+ // 0x0054CED0
+ static int __stdcall D2GAME_MERCS_EquipItem(D2UnitStrc* pPlayer, D2UnitStrc* pItem, D2GameStrc* pGame, D2UnitStrc* pMerc)
+ {
+@@ -4616,7 +4618,7 @@
+ 
+     D2UnitStrc* pExchangeItem;
+     int nTargetBodyLoc;
+-    if (pMerc->dwClassId == MONSTER_ACT3HIRE && ITEMSIsA(pItem, 2))
++    if ((pMerc->dwClassId == MONSTER_ACT3HIRE || IBLIS_IsModHireling(pMerc->dwClassId)) && ITEMSIsA(pItem, 2))   // 0537
+     {
+         pExchangeItem = pItem2;
+         nTargetBodyLoc = nBodyLoc2;
+@@ -4797,6 +4799,13 @@
+         {
+             bCanBeEquipped = 1;
+         }
++        break;
++
++    default:
++        if (pMerc && IBLIS_ModHirelingWields(pMerc->dwClassId, pItem))   // Iblis Engine (0537)
++        {
++            bCanBeEquipped = 1;
++        }
+         break;
+     }
+ 
+diff -ruN a/Source/D2Game/SKILLS/SkillDruid.cpp b/Source/D2Game/SKILLS/SkillDruid.cpp
+--- a/Source/D2Game/SKILLS/SkillDruid.cpp	2026-12-25 17:24:41.569332536 -0800
++++ b/Source/D2Game/SKILLS/SkillDruid.cpp	2026-12-25 17:24:41.569526164 -0800
+@@ -2098,6 +2098,8 @@
+ 
+ 
+ 
++extern "C" int IBLIS_IsModHireling(int nClassId);   // Iblis Engine (0537): D2Common DATATBLS/MonsterTbls.cpp
++
+ // 0x005E52D0
+ extern "C" int IBLIS_ModRotw();   // engine/platform/Mods.cpp
+ 
+@@ -2189,6 +2191,11 @@
+     case MONSTER_ACT2HIRE: case MONSTER_ACT5HIRE1: case MONSTER_ACT5HIRE2: bRanged = 0; break;
+     default: bRanged = 1; break;
+     }
++    // Iblis Engine (0537): and a mod's own mercenary's is read so in any game
++    if (IBLIS_IsModHireling(nMonsterId) && pTick->pMonstatsTxt)
++    {
++        bRanged = pTick->pMonstatsTxt->wAiParam[0][pGame->nDifficulty] != 2;
++    }
+     // Iblis (RotW): D2R's Hireable reads monstats aip1 as the range type (1 ranged, 2 melee, 3 hybrid), not the class.
+     if (IBLIS_ModRotw() && pTick->pMonstatsTxt)
+     {

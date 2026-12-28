@@ -1,0 +1,140 @@
+diff -ruN a/Source/D2Client/ENGINE/Gfx.cpp b/Source/D2Client/ENGINE/Gfx.cpp
+--- a/Source/D2Client/ENGINE/Gfx.cpp	2026-12-25 18:33:42.303571825 -0800
++++ b/Source/D2Client/ENGINE/Gfx.cpp	2026-12-25 18:33:42.398288123 -0800
+@@ -4208,6 +4208,101 @@
+     return pRoom && DUNGEON_GetLevelIdFromRoom(pRoom) > 136;
+ }
+ 
++// Iblis Engine (engine/patches/0619): a unit made of light. While it is in a state whose states.txt `LightRamp` lists colours ("r,g,b;r,g,b;...",
++// 2 to 8 of them, from its darkest to its brightest), every colour of its picture is drawn as the ramp's at that brightness, by the act's own palette,
++// and the place's darkness doesn't touch it. The brightness runs through him in waves (16 tables, two frames each), black (Diablo's shadows, part of the picture) stays black, and he has a
++// glow about his edge, his picture in the ramp's dark drawn a few pixels off on every side and added up. The tables are made anew when the
++// palette changes
++struct tagPALETTEENTRY;
++extern tagPALETTEENTRY gatRGBAPalette[];   // D2Win/Src/D2WinTextBox.cpp: red, green, blue, 0 each
++unsigned int __cdecl GAME_GetTickCounter(); // 0x0044DAE0
++static unsigned char* IBLIS_LightRamp(D2UnitStrc* pUnit, unsigned char** ppGlow)
++{
++    static int nRamps = -1, anStates[4], anColours[4], aanRamp[4][8][3], abMade[4];
++    static unsigned char aaabTable[4][17][256], abPalette[1024];
++    if (nRamps < 0)
++    {
++        nRamps = 0;
++        const int nColumn = IBLIS_ModTextColumnId("states", "lightramp");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && nRamps < 4; ++i)
++        {
++            const char* sz = IBLIS_ModColumnText(nColumn, i);
++            int n = 0;   // numbers read
++            while (sz && *sz && n < 24)
++            {
++                if (*sz < '0' || *sz > '9')
++                {
++                    ++sz;
++                    continue;
++                }
++                int nValue = 0;
++                for (; *sz >= '0' && *sz <= '9'; ++sz)
++                    nValue = nValue < 256 ? nValue * 10 + *sz - '0' : nValue;
++                aanRamp[nRamps][n / 3][n % 3] = nValue > 255 ? 255 : nValue;
++                ++n;
++            }
++            if (n < 6)
++                continue;
++            anStates[nRamps] = i;
++            anColours[nRamps] = n / 3;
++            abMade[nRamps++] = 0;
++        }
++    }
++    int nRamp = 0;
++    while (nRamp < nRamps && !STATES_CheckState(pUnit, anStates[nRamp]))
++        ++nRamp;
++    if (nRamp >= nRamps)
++        return 0;
++    const unsigned char* const pPalette = (const unsigned char*)gatRGBAPalette;
++    int bSame = 1;
++    for (int i = 0; i < 1024; ++i)
++        if (abPalette[i] != pPalette[i])
++        {
++            abPalette[i] = pPalette[i];
++            bSame = 0;
++        }
++    for (int i = 0; !bSame && i < 4; ++i)
++        abMade[i] = 0;
++    if (!abMade[nRamp])
++    {
++        abMade[nRamp] = 1;
++        static const int anWave[16] = { 0, 23, 42, 55, 60, 55, 42, 23, 0, -23, -42, -55, -60, -55, -42, -23 };
++        for (int nTable = 0; nTable < 17; ++nTable)   // the last is the glow's
++        {
++            unsigned char* const pTable = aaabTable[nRamp][nTable];
++            pTable[0] = 0;
++            for (int i = 1; i < 256; ++i)
++            {
++                const unsigned char* p = pPalette + 4 * i;
++                pTable[i] = 0;
++                if (p[0] + p[1] + p[2] < 24)
++                    continue;
++                const int nBase = (p[0] * 77 + p[1] * 150 + p[2] * 29) * 3 / 512;   // half as bright again, 0 to 383
++                int nLight = nTable == 16 ? 255 / (anColours[nRamp] - 1) / 4 : nBase + anWave[(nTable + 32 - nBase / 10) & 15];
++                nLight = nLight > 255 ? 255 : nLight < 0 ? 0 : nLight;
++                const int nSteps = anColours[nRamp] - 1, nAt = nLight * nSteps, nStep = nAt >= 255 * nSteps ? nSteps - 1 : nAt / 255, nPart = nAt - nStep * 255;
++                int anWant[3];
++                for (int c = 0; c < 3; ++c)
++                    anWant[c] = (aanRamp[nRamp][nStep][c] * (255 - nPart) + aanRamp[nRamp][nStep + 1][c] * nPart) / 255;
++                int nBest = 1, nLeast = 0x7FFFFFFF;
++                for (int k = 1; k < 256; ++k)
++                {
++                    const int r = pPalette[4 * k] - anWant[0], g = pPalette[4 * k + 1] - anWant[1], b = pPalette[4 * k + 2] - anWant[2];
++                    const int nFar = 2 * r * r + 3 * g * g + 2 * b * b;
++                    if (nFar < nLeast)
++                    {
++                        nLeast = nFar;
++                        nBest = k;
++                    }
++                }
++                pTable[i] = (unsigned char)nBest;
++            }
++        }
++    }
++    *ppGlow = aaabTable[nRamp][16];
++    return aaabTable[nRamp][GAME_GetTickCounter() / 2 & 15];
++}
++
+ static int __stdcall GFX_DrawGfxUnit(unsigned int dwColor, int nArg, int bOverlay, D2UnitStrc* pUnit, int nX, int nY)
+ {
+     int nTypeValue = UNIT_INVALID;
+@@ -4278,6 +4373,13 @@
+             dwColor = 0xFFFFFFFF;
+         }
+     }
++    unsigned char* pGlow = 0;
++    unsigned char* const pLightRamp = IBLIS_LightRamp(pUnit, &pGlow);   // Iblis Engine (0619)
++    if (pLightRamp)
++    {
++        pPalShift = pLightRamp;
++        dwColor = 0xFFFFFFFF;
++    }
+     int bTransparent = CUNIT_IsSelectedUnit(pUnit);
+     int nDirection = UNITS_GetDirection(pUnit);
+     int nDirectionIndex, nDirectionCount;
+@@ -4327,8 +4429,19 @@
+         if (!GFXUTIL_InitUnitCelContext(&tCel, pUnit, 0, nDirection, nFrame, &nItemId, nComponent, -1)) continue;
+         nDrawMode = 5;
+         int bCompTrans = GFXUTIL_GetCompTransparency(pUnit, nComponent, &nDrawMode, nItemId);
+-        if (bUseItemShift && (nUnitType != 0 || pUnit->nPaletteIndex != 0x6C))
++        if (bUseItemShift && !pLightRamp && (nUnitType != 0 || pUnit->nPaletteIndex != 0x6C))
+             pPalette = GFXUTIL_GetBodyLocItemShift(pUnit, nComponent, pPalette);
++        if (pLightRamp)   // Iblis Engine (0619): the glow about his edge, added to what is behind it, then himself
++        {
++            static const signed char aaGlow[12][2] = { { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { -3, -2 }, { 3, -2 }, { -3, 2 }, { 3, 2 }, { -5, 0 }, { 5, 0 }, { 0, -4 }, { 0, 4 } };
++            for (int i = 0; i < 13; ++i)
++            {
++                D2GfxDataStrc tOne = tCel;   // drawing one changes it
++                i < 12 ? TEXTURE_CelDraw(&tOne, nDrawX + aaGlow[i][0], nDrawY + aaGlow[i][1], dwColor, 3, pGlow)
++                       : TEXTURE_CelDraw(&tOne, nDrawX, nDrawY, dwColor, 5, pLightRamp);
++            }
++            continue;
++        }
+         if (GFXUTIL_GetCofLayerOverrideTransLvl(pLayer, nComponent))
+         {
+             if (nArg) nDrawMode = 1;

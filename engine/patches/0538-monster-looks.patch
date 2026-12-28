@@ -1,0 +1,15 @@
+diff -ruN a/Source/D2Client/UNIT/CUnit.cpp b/Source/D2Client/UNIT/CUnit.cpp
+--- a/Source/D2Client/UNIT/CUnit.cpp	2026-12-25 17:24:41.599443677 -0800
++++ b/Source/D2Client/UNIT/CUnit.cpp	2026-12-25 17:24:41.599722022 -0800
+@@ -2919,8 +2919,9 @@
+ 
+ static inline D2MonsterInfo16Strc* sub_F4B0_GetMonsterInfo(D2UnitStrc* pUnit)
+ {
+-    D2MonsterDataLocalStrc* pMonsterData = pUnit->dwUnitType == UNIT_MONSTER ? (D2MonsterDataLocalStrc*)pUnit->pMonsterData : 0;
+-    return pMonsterData ? &pMonsterData->tInfo : 0;
++    // Iblis Engine (0538): the monster's looks, which of its monstats2.txt pieces each part of it wears. 1.14d has them four bytes in,
++    // past a pointer that is eight long in a 64-bit build: there every part wore the choice of the part four after it
++    return pUnit->dwUnitType == UNIT_MONSTER && pUnit->pMonsterData ? (D2MonsterInfo16Strc*)pUnit->pMonsterData->nComponent : 0;
+ }
+ 
+ static inline unsigned int sub_F4B0_SeedStep(D2SeedStrc* pSeed)

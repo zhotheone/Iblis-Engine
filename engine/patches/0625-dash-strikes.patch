@@ -1,0 +1,149 @@
+diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
+--- a/Source/D2Client/UNIT/Player.cpp	2026-12-26 11:50:19.097250262 -0800
++++ b/Source/D2Client/UNIT/Player.cpp	2026-12-26 11:50:19.139513136 -0800
+@@ -1247,6 +1247,7 @@
+ }
+ 
+ // 0x00461C70
++extern "C" int IBLIS_DashReach(D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2UnitStrc* pTarget);   // Iblis Engine (0625): D2Common SKILLS/Skills.cpp
+ static void __stdcall PLAYER_UseSkillOnTarget(int nArg1, int nArg2, D2PlayerCmdStrc* pCmd)
+ {
+     if (!PLAYER_CheckCommandSkill(pCmd, 0))
+@@ -1261,6 +1262,11 @@
+     {
+         PLAYER_SendCommand(1, pCmd);
+         return;
++    }
++    if (pCmd->pPlayer == CUNIT_GetPlayerUnit() && IBLIS_DashReach(pCmd->pPlayer, pCmd->pSkill, pCmd->pTarget))   // Iblis Engine (0625): the server puts him there
++    {
++        PLAYER_SendCommand(1, pCmd);
++        return;
+     }
+ 
+     D2SkillStrc* pSkill = pCmd->pSkill;
+diff -ruN a/Source/D2Common/SKILLS/Skills.cpp b/Source/D2Common/SKILLS/Skills.cpp
+--- a/Source/D2Common/SKILLS/Skills.cpp	2026-12-26 11:50:19.087413025 -0800
++++ b/Source/D2Common/SKILLS/Skills.cpp	2026-12-26 11:50:19.138946479 -0800
+@@ -2511,6 +2511,43 @@
+     return nRange;
+ }
+ 
++// Iblis Engine (engine/patches/0625): a player in a state with the states.txt column DashStrikes (sub-tiles) doesn't walk to one he strikes that is within them
++// and in a clear line: he is beside it at once. 1 when he would for this skill (one that needs a melee blow's reach) and unit; both sides ask
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++int __stdcall UNITS_TestCollisionWithUnit(D2UnitStrc* pUnit1, D2UnitStrc* pUnit2, int nCollisionMask);
++int __stdcall CLIENTS_GetUnitX(D2UnitStrc* pUnit);
++int __stdcall CLIENTS_GetUnitY(D2UnitStrc* pUnit);
++extern "C" int IBLIS_DashState(D2UnitStrc* pUnit)
++{
++    static int s_anStates[4], s_nStates = -1;
++    if (s_nStates < 0)
++    {
++        s_nStates = 0;
++        const int nColumn = IBLIS_ModColumnId("states", "dashstrikes");
++        for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount && s_nStates < 4; ++i)
++            if (IBLIS_ModColumnInt(nColumn, i, 0) > 0)
++                s_anStates[s_nStates++] = i;
++    }
++    if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)
++        for (int i = 0; i < s_nStates; ++i)
++            if (STATES_CheckState(pUnit, s_anStates[i]))
++                return s_anStates[i];
++    return -1;
++}
++extern "C" int IBLIS_DashReach(D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2UnitStrc* pTarget)
++{
++    const int nState = IBLIS_DashState(pUnit);
++    if (nState < 0 || !pTarget || (pTarget->dwUnitType != UNIT_MONSTER && pTarget->dwUnitType != UNIT_PLAYER) || SKILLS_GetSkillRange(pUnit, pSkill) != 1)
++        return 0;
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    if (!pRoom || DUNGEON_IsRoomInTown(pRoom))
++        return 0;
++    const int nRange = IBLIS_ModColumnInt(IBLIS_ModColumnId("states", "dashstrikes"), nState, 0);
++    const int nDx = CLIENTS_GetUnitX(pTarget) - CLIENTS_GetUnitX(pUnit), nDy = CLIENTS_GetUnitY(pTarget) - CLIENTS_GetUnitY(pUnit);
++    return nDx * nDx + nDy * nDy <= nRange * nRange && !UNITS_TestCollisionWithUnit(pUnit, pTarget, 0x804);   // walls and doors
++}
++
+ // 0x006454C0
+ static int __stdcall SKILLS_IsSelectableCorpse(int bDying, D2UnitStrc* pUnit)
+ {
+diff -ruN a/Source/D2Game/PLAYER/PlrMsg.cpp b/Source/D2Game/PLAYER/PlrMsg.cpp
+--- a/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-26 11:50:19.090176349 -0800
++++ b/Source/D2Game/PLAYER/PlrMsg.cpp	2026-12-26 11:50:19.140246333 -0800
+@@ -1927,6 +1927,28 @@
+ extern "C" int IBLIS_SecurityFixes(int bLocal);   // Iblis Engine: docs/SECURITY.md
+ int __fastcall NET_IsLocalConnection();
+ 
++// Iblis Engine (engine/patches/0625): in a state of states.txt DashStrikes he is beside the one he strikes at once, on this side of it, where there is room;
++// with the state's DashMissile (a missiles.txt row's name) left on every sub-tile of the way. 1 when he can strike it from there
++extern "C" int IBLIS_DashReach(D2UnitStrc* pUnit, D2SkillStrc* pSkill, D2UnitStrc* pTarget);   // D2Common SKILLS/Skills.cpp
++extern "C" void IBLIS_DashTrail(D2GameStrc* pGame, D2UnitStrc* pUnit, int nFromX, int nFromY);   // SKILLS/Skills.cpp
++int __fastcall SUNIT_TeleportUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2ActiveRoomStrc* pRoom, int nX, int nY, int bSkipCollisionSearch, int bSyncOtherPlayersOnly);
++int __stdcall CLIENTS_GetUnitX(D2UnitStrc* pUnit);
++int __stdcall CLIENTS_GetUnitY(D2UnitStrc* pUnit);
++int __stdcall UNITS_GetUnitSizeX(D2UnitStrc* pUnit);
++static int PLRMSG_IblisDash(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget)
++{
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit), nAtX = CLIENTS_GetUnitX(pTarget), nAtY = CLIENTS_GetUnitY(pTarget);
++    const int nDx = nX - nAtX, nDy = nY - nAtY, nLong = (nDx < 0 ? -nDx : nDx) > (nDy < 0 ? -nDy : nDy) ? (nDx < 0 ? -nDx : nDx) : (nDy < 0 ? -nDy : nDy);
++    if (nLong <= 0 || !SUNIT_AreUnitsHostile(pGame, pUnit, pTarget))
++        return 0;
++    const int nGap = 2 + UNITS_GetUnitSizeX(pTarget) / 2;
++    if (!SUNIT_TeleportUnit(pGame, pUnit, 0, nAtX + nDx * nGap / nLong, nAtY + nDy * nGap / nLong, 0, 1))   // without the fade of a long journey
++        return 0;
++    PLRMSG_SendUnitPosition(pUnit, UnitGetClient(pUnit, __FILE__, __LINE__), 0);   // SUNIT_TeleportUnit's sync goes to the others
++    IBLIS_DashTrail(pGame, pUnit, nX, nY);
++    return UNITS_IsInMeleeRange(pUnit, pTarget, UNITS_IsInMovingModeEx(pTarget));
++}
++
+ // 0x00549BA0
+ static int __stdcall PLRMSG_UseSkillOnUnit(D2GameStrc* pGame, D2UnitStrc* pUnit, D2SkillStrc* pSkill, int nUnitType, int nUnitGUID, int bCheckRange)
+ {
+@@ -1993,6 +2015,10 @@
+             {
+                 break;
+             }
++            if (IBLIS_DashReach(pUnit, pSkill, pOtherUnit) && PLRMSG_IblisDash(pGame, pUnit, pOtherUnit))   // Iblis Engine (0625)
++            {
++                break;
++            }
+ 
+         case 4:
+             PLRMSG_RunToUnitAndInteract(SKILLS_GetSkillIdFromSkill(pSkill, ".\\PLAYER\\PlrMsg.cpp", 2013), pGame, pUnit, nUnitType, nUnitGUID);
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 11:50:19.093302519 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 11:50:19.141330463 -0800
+@@ -4620,6 +4620,32 @@
+     }
+     return 0;
+ }
++// (0625) the way a player has just dashed: his state's DashMissile laid on every sub-tile from where he was
++extern "C" int IBLIS_DashState(D2UnitStrc* pUnit);   // D2Common SKILLS/Skills.cpp
++extern "C" void IBLIS_DashTrail(D2GameStrc* pGame, D2UnitStrc* pUnit, int nFromX, int nFromY)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("states", "dashmissile");
++    const int nState = nColumn >= 0 ? IBLIS_DashState(pUnit) : -1;
++    const char* szMissile = nState >= 0 ? IBLIS_ModColumnText(nColumn, nState) : 0;
++    if (!szMissile || !*szMissile)
++        return;
++    D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pUnit, nState);
++    D2GameStrc* const pWasGame = gpIblisSkillGame;
++    D2UnitStrc* const pWasUnit = gpIblisSkillUnit;
++    const int nWasId = gnIblisSkillId, nWasLevel = gnIblisSkillLevel;
++    gpIblisSkillGame = pGame;
++    gpIblisSkillUnit = pUnit;
++    gnIblisSkillId = pStatList ? STATLIST_GetSkillId(pStatList) : 0;
++    gnIblisSkillLevel = pStatList ? STATLIST_GetSkillLevel(pStatList) : 1;
++    const int nDx = CLIENTS_GetUnitX(pUnit) - nFromX, nDy = CLIENTS_GetUnitY(pUnit) - nFromY;
++    const int nLong = (nDx < 0 ? -nDx : nDx) > (nDy < 0 ? -nDy : nDy) ? (nDx < 0 ? -nDx : nDx) : (nDy < 0 ? -nDy : nDy);
++    for (int i = 0; i < nLong; ++i)
++        IBLIS_SkillMissile(szMissile, nFromX + nDx * i / nLong, nFromY + nDy * i / nLong, nFromX + nDx * i / nLong, nFromY + nDy * i / nLong);
++    gpIblisSkillGame = pWasGame;
++    gpIblisSkillUnit = pWasUnit;
++    gnIblisSkillId = nWasId;
++    gnIblisSkillLevel = nWasLevel;
++}
+ extern "C" void IBLIS_StateDeathMissiles(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+     static const int nColumn = IBLIS_ModTextColumnId("states", "deathmissile");

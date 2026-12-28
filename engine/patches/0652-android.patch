@@ -1,5 +1,6 @@
---- a/Source/D2BNClient/BnDownload.cpp
-+++ b/Source/D2BNClient/BnDownload.cpp
+diff -ruN a/Source/D2BNClient/BnDownload.cpp b/Source/D2BNClient/BnDownload.cpp
+--- a/Source/D2BNClient/BnDownload.cpp	2026-12-28 20:04:23.851850142 +0000
++++ b/Source/D2BNClient/BnDownload.cpp	2026-12-28 20:04:22.316051222 +0000
 @@ -574,7 +574,12 @@
  {
      char szBuffer[0x200];
@@ -14,8 +15,9 @@
      __builtin_va_list iblis_args;
      __builtin_va_start(iblis_args, szFormat);
      _vsnprintf(szBuffer, sizeof(szBuffer), szFormat, (char*)iblis_args);
---- a/Source/D2Client/GAME/Game.cpp
-+++ b/Source/D2Client/GAME/Game.cpp
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2026-12-28 20:04:26.130035725 +0000
++++ b/Source/D2Client/GAME/Game.cpp	2026-12-28 20:04:22.317887259 +0000
 @@ -2742,6 +2742,7 @@
      return pLevelsTxtRecord->dwBlankScreen;
  }
@@ -56,9 +58,10 @@
  // 0x00452130
  void __cdecl GAME_InitColors()
  {
---- a/Source/D2Client/UI/Hireables.cpp
-+++ b/Source/D2Client/UI/Hireables.cpp
-@@ -1970,13 +1970,14 @@
+diff -ruN a/Source/D2Client/UI/Hireables.cpp b/Source/D2Client/UI/Hireables.cpp
+--- a/Source/D2Client/UI/Hireables.cpp	2026-12-28 20:04:25.846930772 +0000
++++ b/Source/D2Client/UI/Hireables.cpp	2026-12-28 20:04:22.319927894 +0000
+@@ -1973,13 +1973,14 @@
      return 1;
  }
  
@@ -74,9 +77,10 @@
      const int nMode = UI_GetPanelSlideMode();
      if (nMode != 3 && nMode != 2 && !GAME_GetUIVarState(9) && !GAME_GetUIVarState(0xB) && gnPetIconPopupState != 2)
      {
---- a/Source/D2Client/UI/QuestLog.cpp
-+++ b/Source/D2Client/UI/QuestLog.cpp
-@@ -2636,3 +2636,29 @@
+diff -ruN a/Source/D2Client/UI/QuestLog.cpp b/Source/D2Client/UI/QuestLog.cpp
+--- a/Source/D2Client/UI/QuestLog.cpp	2026-12-28 20:04:25.779871574 +0000
++++ b/Source/D2Client/UI/QuestLog.cpp	2026-12-28 20:04:22.320646649 +0000
+@@ -2856,3 +2856,29 @@
      (const void*)"14"
  }; // 0x00723768
  struct D2CelFileStrc;
@@ -106,17 +110,9 @@
 +        return;
 +    }
 +}
---- a/Source/D2Client/UI/dialog.cpp
-+++ b/Source/D2Client/UI/dialog.cpp
-@@ -35,7 +35,7 @@
- class D2DialogWidget
- {
- public:
--    virtual void V0();
-+    virtual ~D2DialogWidget();   // Iblis Engine (0652): as UIWidget has it: a destructor is two vtable entries on Linux and Android
-     virtual void Draw();
-     virtual int OnMouseWheel(SMSGHANDLER_PARAMS* pMsg);
-     virtual int OnLButtonDown(SMSGHANDLER_PARAMS* pMsg);
+diff -ruN a/Source/D2Client/UI/dialog.cpp b/Source/D2Client/UI/dialog.cpp
+--- a/Source/D2Client/UI/dialog.cpp	2026-12-28 20:04:25.843567886 +0000
++++ b/Source/D2Client/UI/dialog.cpp	2026-12-28 20:04:22.322589999 +0000
 @@ -828,6 +828,20 @@
  }
  
@@ -150,9 +146,10 @@
  
      tContext.nDirection = 0;
      D2RectStrc tRect;
---- a/Source/D2Client/UI/inv.cpp
-+++ b/Source/D2Client/UI/inv.cpp
-@@ -11928,3 +11928,142 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-28 20:04:26.138035726 +0000
++++ b/Source/D2Client/UI/inv.cpp	2026-12-28 20:04:22.324277493 +0000
+@@ -11985,3 +11985,142 @@
      }
      return nCount;
  }
@@ -295,9 +292,10 @@
 +        IBLIS_TouchUiInt("hover.filler", 0, ITEMS_IsSocketFiller(gpHoverItem) != 0);
 +    }
 +}
---- a/Source/D2Client/UI/panel.cpp
-+++ b/Source/D2Client/UI/panel.cpp
-@@ -3847,3 +3847,19 @@
+diff -ruN a/Source/D2Client/UI/panel.cpp b/Source/D2Client/UI/panel.cpp
+--- a/Source/D2Client/UI/panel.cpp	2026-12-28 20:04:25.881665674 +0000
++++ b/Source/D2Client/UI/panel.cpp	2026-12-28 20:04:22.328187879 +0000
+@@ -3871,3 +3871,19 @@
      (const void*)"Unknown",
      (const void*)"14"
  }; // 0x00722318
@@ -317,8 +315,9 @@
 +    IBLIS_TouchUiInt("belt", 2, tRecord.beltBoxes[3].nRight + IblisHudScope::ActiveShift());
 +    IBLIS_TouchUiInt("belt", 3, tRecord.beltBoxes[3].nBottom);
 +}
---- a/Source/D2Client/UI/text_0049C9C0.cpp
-+++ b/Source/D2Client/UI/text_0049C9C0.cpp
+diff -ruN a/Source/D2Client/UI/text_0049C9C0.cpp b/Source/D2Client/UI/text_0049C9C0.cpp
+--- a/Source/D2Client/UI/text_0049C9C0.cpp	2026-12-28 20:04:23.160192706 +0000
++++ b/Source/D2Client/UI/text_0049C9C0.cpp	2026-12-28 20:04:22.329765365 +0000
 @@ -185,3 +185,42 @@
      }
  }
@@ -362,9 +361,10 @@
 +            IBLIS_TouchUiInt("way.mlvl", i, GAME_IsExpansion() ? pLevel->wMonLvlEx[nDifficulty] : pLevel->wMonLvl[nDifficulty]);
 +    }
 +}
---- a/Source/D2Client/UI/ui.cpp
-+++ b/Source/D2Client/UI/ui.cpp
-@@ -1143,6 +1143,7 @@
+diff -ruN a/Source/D2Client/UI/ui.cpp b/Source/D2Client/UI/ui.cpp
+--- a/Source/D2Client/UI/ui.cpp	2026-12-28 20:04:26.141921565 +0000
++++ b/Source/D2Client/UI/ui.cpp	2026-12-28 20:04:22.330289791 +0000
+@@ -1174,6 +1174,7 @@
  }
  
  // 0x00453910
@@ -372,7 +372,7 @@
  static int UI_CanSetUIVar(int nUIVar, int nState)
  {
      D2_ASSERT(gnUIVarCount == 0x26, 0x1397);
-@@ -1553,6 +1554,31 @@
+@@ -1584,6 +1585,31 @@
      return 1;
  }
  
@@ -404,7 +404,7 @@
  // 0x00454150
  void __fastcall UI_OpenGoldPanel(int nMode)
  {
-@@ -2882,6 +2908,8 @@
+@@ -2913,6 +2939,8 @@
      }
  
  mini_panel:
@@ -413,9 +413,10 @@
      UI_ToggleMiniPanel();
      {
          const int bWasOn = gaUIVarStates[0x22];
---- a/Source/D2Client/UNIT/Player.cpp
-+++ b/Source/D2Client/UNIT/Player.cpp
-@@ -2879,7 +2879,7 @@
+diff -ruN a/Source/D2Client/UNIT/Player.cpp b/Source/D2Client/UNIT/Player.cpp
+--- a/Source/D2Client/UNIT/Player.cpp	2026-12-28 20:04:26.143489388 +0000
++++ b/Source/D2Client/UNIT/Player.cpp	2026-12-28 20:04:22.332273739 +0000
+@@ -2896,7 +2896,7 @@
  // quests, waypoints, party, trade, messages, stash, cube, help and the hireling; or an item is on the cursor.
  static int PLAYER_IblisPadPanelOpen(D2UnitStrc* pPlayer)
  {
@@ -424,7 +425,7 @@
      for (int i = 0; i < (int)(sizeof(kPanels) / sizeof(kPanels[0])); ++i)
      {
          if (GAME_GetUIVarState(kPanels[i]))
-@@ -2915,8 +2915,8 @@
+@@ -2932,8 +2932,8 @@
  
  // What a skill aims at, as D2R's controllerskillsettings.json targetGroup does per skill, read here from the skill's
  // own skills.txt columns: TargetCorpse (corpses), TargetItem (items on the ground), TargetPet (the player's own
@@ -435,7 +436,7 @@
  enum
  {
      IBLIS_PAD_AIM_ENEMY = 1,       // hostile monsters and players
-@@ -2932,6 +2932,19 @@
+@@ -2949,6 +2949,19 @@
      return (pSkillsTxt->nFlags[nFlag >> 3] & gdwBitMasks[nFlag & 7]) != 0;
  }
  
@@ -455,7 +456,7 @@
  static unsigned int PLAYER_IblisPadSkillAim(D2SkillStrc* pSkill)
  {
      const D2SkillsTxt* pSkillsTxt = pSkill ? SKILLS_GetSkillsTxtRecordFromSkill(pSkill) : 0;
-@@ -2939,19 +2952,41 @@
+@@ -2956,19 +2969,41 @@
          return IBLIS_PAD_AIM_ENEMY;
      if (PLAYER_IblisPadSkillFlag(pSkillsTxt, 24))   // TargetCorpse
          return IBLIS_PAD_AIM_CORPSE;
@@ -500,7 +501,7 @@
  // The best target around the player toward the screen direction (fDirX, fDirY), of the kinds nAim names. Whether a
  // unit can be a target at all is the game's own test (CUNIT_IsUnitSelectable), which follows the selected skills: a
  // corpse or an ally is selectable only while a skill that takes one is selected, as with the mouse.
-@@ -3002,7 +3037,9 @@
+@@ -3019,7 +3054,9 @@
                  if (CUNIT_IsHostileTo(pPlayer, pUnit))
                  {
                      // Primary_TargetingData_MonsterMiddleGround_BaseSettings: 180°, 22, weight 0.35
@@ -511,7 +512,7 @@
                          PLAYER_IblisPadConsider(&tBest, pUnit, fDistance, fWorldX, fWorldY, fDX, fDY, 22.0f, 180.0f, 0.35f);
                      break;
                  }
-@@ -3035,9 +3072,15 @@
+@@ -3052,9 +3089,15 @@
              }
          }
      }
@@ -527,7 +528,7 @@
  // A press of the mouse button nButton (0 left, 1 right) at the target, or, without one, at a point ahead of the player.
  static void PLAYER_IblisPadPress(D2UnitStrc* pPlayer, D2UnitStrc* pTarget, int nButton, int nCommand)
  {
-@@ -3048,6 +3091,12 @@
+@@ -3065,6 +3108,12 @@
          PLAYER_IblisPadScreenPos(pTarget, &nX, &nY);
          SELECT_RefreshHoverUnit(pTarget);
      }
@@ -540,7 +541,7 @@
      else
      {
          PLAYER_IblisPadScreenPos(pPlayer, &nX, &nY);
-@@ -3055,7 +3104,12 @@
+@@ -3072,7 +3121,12 @@
          nY += (int)(gfIblisPadFaceY * 30);
          SELECT_RefreshHoverUnit(0);
      }
@@ -554,7 +555,7 @@
  }
  
  // A hotkey's skill cast at once at what it aims at (PLAYER_IblisPadSkillAim) toward the stick, then the skill its mouse
-@@ -3076,7 +3130,7 @@
+@@ -3093,7 +3147,7 @@
      // a passive skill (flag 4) or an aura (flag 5) is only selected
      if (!pSkillsTxt || (pSkillsTxt->nFlags[0] & gdwBitMasks[4]) || (pSkillsTxt->nFlags[0] & gdwBitMasks[5]) || nOldSkill < 0)
          return;
@@ -563,7 +564,7 @@
      PLAYER_ClearCommandPending();
      PLAYER_IblisPadPress(pPlayer, pTarget, bLeft ? 0 : 1, 0);
      PLAYER_ClearCommandPending();
-@@ -3192,6 +3246,480 @@
+@@ -3209,6 +3263,480 @@
                            gnScreenWidth, gnScreenHeight);
  }
  
@@ -1044,7 +1045,7 @@
  extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
  void __cdecl PLAYER_IblisControllerUpdate()
  {
-@@ -3223,6 +3751,8 @@
+@@ -3240,6 +3768,8 @@
          gbIblisPadCursor = !gbIblisPadCursor;
  
      const int bPanel = PLAYER_IblisPadPanelOpen(pPlayer);
@@ -1053,7 +1054,7 @@
      if (bPanel || gbIblisPadCursor)
      {
          PLAYER_IblisPadStopWalking();
-@@ -3269,6 +3799,13 @@
+@@ -3286,6 +3816,13 @@
          gfIblisPadFaceY = tPad.fLeftY / fStick;
      }
  
@@ -1067,7 +1068,7 @@
      // the target, highlighted as the hover unit is
      // A's: what the left skill aims at, and townsfolk, objects and items when that is enemies (D2R's
      // allowInteractOnDefaultAttack); B's: what the right skill aims at
-@@ -3302,16 +3839,36 @@
+@@ -3319,16 +3856,36 @@
          s_bIblisPadHover = 0;
      }
  
@@ -1108,9 +1109,10 @@
              return;
          }
      }
---- a/Source/D2Client/Unknown_004AA9C0.cpp
-+++ b/Source/D2Client/Unknown_004AA9C0.cpp
-@@ -1366,3 +1366,70 @@
+diff -ruN a/Source/D2Client/Unknown_004AA9C0.cpp b/Source/D2Client/Unknown_004AA9C0.cpp
+--- a/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-28 20:04:25.333349827 +0000
++++ b/Source/D2Client/Unknown_004AA9C0.cpp	2026-12-28 20:04:22.334123892 +0000
+@@ -1394,3 +1394,70 @@
      (const void*)"Unknown",
      (const void*)"14"
  }; // 0x00724BB0
@@ -1181,49 +1183,9 @@
 +    }
 +    IBLIS_TouchUiInt("tree.count", 0, nCount);
 +}
---- a/Source/D2Client/Unknown_004BC1B0.cpp
-+++ b/Source/D2Client/Unknown_004BC1B0.cpp
-@@ -234,27 +234,31 @@
- }
- 
- // 0x004BE340
-+// Iblis Engine (0652): read as the list box it is; D2TextPanelStrc has the 32-bit offsets, which counted no line here
- int __fastcall PANEL_CountLinesInView(D2TextPanelStrc* pPanel)
- {
--    const int nLineCount = pPanel->nLineCount;
-+    ListBoxImplementation* pList = (ListBoxImplementation*)pPanel;
-+    const int nLineCount = pList->nEntryCount;
-     int nTotal = 0;
-     for (int i = 0; i < nLineCount; ++i)
-     {
--        if (i >= pPanel->nFirstLine && i < nLineCount)
-+        if (i >= pList->nTopIndex)
-         {
-+            const Unicode* const aTexts[6] = { pList->aLines[i].wszText0, pList->aLines[i].wszText1, pList->aLines[i].wszText2,
-+                                               pList->aLines[i].wszText3, pList->aLines[i].wszText4, pList->aLines[i].wszText5 };
-             for (int k = 0; k < 6; ++k)
-             {
--                if (pPanel->pLines[i].wszText[k][0].wChar)
-+                if (aTexts[k][0].wChar)
-                 {
--                    nTotal += *(int*)pPanel->nLineStep;
-+                    nTotal += pList->nScrollStep;
-                 }
-             }
--            nTotal += *(int*)pPanel->nLineGap;
-+            nTotal += pList->nArg10;
-         }
- 
--        if (nTotal > pPanel->nHeight - 20)
-+        if (nTotal > pList->nRectHeight - 20)
-         {
--            i -= pPanel->nFirstLine;
-+            i -= pList->nTopIndex;
-             if (i < 1)
-             {
-                 i = 1;
---- a/Source/D2Gfx/SRC/Window.cpp
-+++ b/Source/D2Gfx/SRC/Window.cpp
+diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
+--- a/Source/D2Gfx/SRC/Window.cpp	2026-12-28 20:04:26.088925887 +0000
++++ b/Source/D2Gfx/SRC/Window.cpp	2026-12-28 20:04:22.335362474 +0000
 @@ -2060,7 +2060,9 @@
      va_list va;
  
@@ -1235,9 +1197,10 @@
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, (char*)va);
  #else
      return gpGraphicsInterface->pfOutputString(nXPos, nYPos, szFormat, va);
---- a/Source/D2Win/Src/D2WinFont.cpp
-+++ b/Source/D2Win/Src/D2WinFont.cpp
-@@ -1384,8 +1384,12 @@
+diff -ruN a/Source/D2Win/Src/D2WinFont.cpp b/Source/D2Win/Src/D2WinFont.cpp
+--- a/Source/D2Win/Src/D2WinFont.cpp	2026-12-28 20:04:26.095444135 +0000
++++ b/Source/D2Win/Src/D2WinFont.cpp	2026-12-28 20:04:22.337048446 +0000
+@@ -1423,8 +1423,12 @@
  }
  
  // 0x00503000
@@ -1250,7 +1213,7 @@
      const int nSavedFont = gnCurrentFont;
      int nFont = gnCurrentFont;
  
-@@ -1506,3 +1510,9 @@
+@@ -1545,3 +1549,9 @@
  int gnFontMetric3 = 3; // 0x0072E008
  
  extern "C" unsigned char gData_0072E00C[4] = { 0 }; // 0x0072E00C
@@ -1260,8 +1223,9 @@
 +{
 +    return gszFontLanguage;
 +}
---- a/Source/D2Win/Src/D2WinMain.cpp
-+++ b/Source/D2Win/Src/D2WinMain.cpp
+diff -ruN a/Source/D2Win/Src/D2WinMain.cpp b/Source/D2Win/Src/D2WinMain.cpp
+--- a/Source/D2Win/Src/D2WinMain.cpp	2026-12-28 20:04:26.048954933 +0000
++++ b/Source/D2Win/Src/D2WinMain.cpp	2026-12-28 20:04:22.337539569 +0000
 @@ -936,9 +936,10 @@
  }
  
@@ -1274,8 +1238,9 @@
      {
          int nX = gtMousePosition.x;
          int nY = gtMousePosition.y;
---- a/Source/Fog/Src/ErrorManager.cpp
-+++ b/Source/Fog/Src/ErrorManager.cpp
+diff -ruN a/Source/Fog/Src/ErrorManager.cpp b/Source/Fog/Src/ErrorManager.cpp
+--- a/Source/Fog/Src/ErrorManager.cpp	2026-12-28 20:04:23.382287250 +0000
++++ b/Source/Fog/Src/ErrorManager.cpp	2026-12-28 20:04:22.338095845 +0000
 @@ -3745,7 +3745,7 @@
          // int: the index came out small or negative, and the large block was freed as a slot of the chunk (a stray
          // bit cleared, or a read far outside it). Past the chunk is large, as 1.14d means.
@@ -1285,8 +1250,9 @@
          if (nIndex >= pPool->nBlocksPerChunk)
          {
              ERRORMANAGER_PoolFreeLarge(pSystem, *ppMemory, szFile, nLine);
---- a/Source/Fog/Src/System/system.cpp
-+++ b/Source/Fog/Src/System/system.cpp
+diff -ruN a/Source/Fog/Src/System/system.cpp b/Source/Fog/Src/System/system.cpp
+--- a/Source/Fog/Src/System/system.cpp	2026-12-28 20:04:23.361064418 +0000
++++ b/Source/Fog/Src/System/system.cpp	2026-12-28 20:04:22.339855316 +0000
 @@ -113,11 +113,40 @@
      }
  }
@@ -1354,8 +1320,9 @@
  }
  #endif
  
---- a/Source/Storm/SOURCE/SERR.CPP
-+++ b/Source/Storm/SOURCE/SERR.CPP
+diff -ruN a/Source/Storm/SOURCE/SERR.CPP b/Source/Storm/SOURCE/SERR.CPP
+--- a/Source/Storm/SOURCE/SERR.CPP	2026-12-28 20:04:23.363144989 +0000
++++ b/Source/Storm/SOURCE/SERR.CPP	2026-12-28 20:04:22.340175524 +0000
 @@ -489,7 +489,12 @@
  int __cdecl SErrDisplayErrorFmt(int code, const char* file, int line, int recoverable, int exitCode, const char* format, ...)
  {

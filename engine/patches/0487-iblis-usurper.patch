@@ -1,0 +1,253 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 15:39:06.458827697 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 15:39:06.553523596 -0800
+@@ -7213,6 +7213,9 @@
+     return nMods;
+ }
+ 
++static int IBLIS_UsurpPercent(D2UnitStrc* pUnit);   // Iblis Engine (engine/patches/0487), below
++static int IBLIS_UsurpFrom(D2UnitStrc* pUnit, int bAura);
++static void IBLIS_UsurpTook(D2GameStrc* pGame, D2UnitStrc* pUnit, int bAura);
+ static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)   // is there a crown to take, and not the one he has?
+ {
+     int anMod[gnIblisCrownMods] = {}, bNew = 0;
+@@ -7220,7 +7223,7 @@
+         return 0;
+     for (int i = 0; i < gnIblisCrownMods; ++i)
+         bNew |= STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0) != anMod[i];
+-    return bNew;
++    return bNew || IBLIS_UsurpFrom(pUnit, 0) < SUNIT_GetGameFromUnit(pUnit)->nDifficulty;   // (0487): or the same from a higher difficulty
+ }
+ 
+ static void IBLIS_CrownSay(D2UnitStrc* pUnit)
+@@ -7266,11 +7269,16 @@
+     return nStats;
+ }
+ 
+-static void IBLIS_CrownStats(D2StatListStrc* pList, int nMod, int nLevel)
++static int IBLIS_CrownStats(D2StatListStrc* pList, int nMod, int nLevel, int nPercent, int bSet)   // is the list right already?
+ {
+-    int anStat[8], anValue[8];
++    int anStat[8], anValue[8], bSame = 1;
+     for (int i = IBLIS_CrownEach(nMod, nLevel, anStat, anValue, 8) - 1; i >= 0; --i)
+-        STATLIST_SetStatIfListIsValid(pList, anStat[i], anValue[i], 0);
++    {
++        bSame &= STATLIST_GetStatValue(pList, anStat[i], 0) == anValue[i] * nPercent / 100;
++        if (bSet)
++            STATLIST_SetStatIfListIsValid(pList, anStat[i], anValue[i] * nPercent / 100, 0);
++    }
++    return bSame;
+ }
+ 
+ static void __fastcall IBLIS_CrownApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
+@@ -7284,7 +7292,8 @@
+     // the list has the modifier and the level it was made for
+     D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pUnit, pTxt->nAuraState);
+     const int nHas = pList ? STATLIST_GetStatValue(pList, STAT_MODIFIERLIST_SKILL, 0) : 0;
+-    if (nHas == nMod && (!nMod || STATLIST_GetStatValue(pList, STAT_MODIFIERLIST_LEVEL, 0) == nLevel))
++    const int nPercent = 100 + IBLIS_UsurpPercent(pUnit);   // (0487)
++    if (nHas == nMod && (!nMod || STATLIST_GetStatValue(pList, STAT_MODIFIERLIST_LEVEL, 0) == nLevel && IBLIS_CrownStats(pList, nMod, nLevel, nPercent, 0)))
+         return;
+     SUNITEVENT_Unregister(pGame, pUnit, 1, pTxt->nAuraState);
+     SKILLS_RemoveStatesInGroup(pUnit, pTxt->nAuraState, 1);
+@@ -7300,7 +7309,7 @@
+     tCurse.nState = pTxt->nAuraState;
+     if ((pList = SKILLS_ApplyStateEffect(&tCurse)) == 0)
+         return;
+-    IBLIS_CrownStats(pList, nMod, nLevel);
++    IBLIS_CrownStats(pList, nMod, nLevel, nPercent, 1);
+     STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_SKILL, nMod, 0);
+     STATLIST_SetStatIfListIsValid(pList, STAT_MODIFIERLIST_LEVEL, nLevel, 0);
+     for (int i = 0; i < 3 && pTxt->wAuraEvent[i] >= 0; ++i)
+@@ -7328,6 +7337,7 @@
+     const int nHad = STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(0), 0);
+     for (int i = 0; i < gnIblisCrownMods; ++i)
+         STATLIST_SetUnitStat(pUnit, IBLIS_CrownStat(i), anMod[i], 0);
++    IBLIS_UsurpTook(pGame, pUnit, 0);   // (0487)
+     IBLIS_CrownApply(pGame, pUnit, 0);
+     if (nHad == anMod[0])   // else putting it on has said it
+         IBLIS_CrownSay(pUnit);
+@@ -7474,7 +7484,8 @@
+         if (IBLIS_CrownText(i, 0))
+             IBLIS_CrownAdd(&tArgs.tParty, i, 1, 0, 1);
+     int nMods = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[0], nSkillId, nSkillLevel);
+-    const int nPercent = 100 + SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    const int nUsurp = IBLIS_UsurpPercent(pUnit);   // (0487)
++    const int nPercent = 100 + nUsurp + SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
+     const int nFirst = STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(0), 0);
+     D2SkillStrc* pThief = nFirst > 0 && IBLIS_CrownSkill() > 0 ? SKILLS_GetSkillById(pUnit, IBLIS_CrownSkill(), -1) : 0;
+     const int nThief = pThief ? SKILLS_GetSkillLevel(pUnit, pThief, 1) : 0;
+@@ -7488,7 +7499,7 @@
+         IBLIS_CrownAdd(&tArgs.tOwn, nMod, nSkillLevel, nPercent, 1);
+         if (!i && nThief > 0)
+         {
+-            IBLIS_CrownAdd(&tArgs.tOwn, nFirst, nThief, 100, -1);
++            IBLIS_CrownAdd(&tArgs.tOwn, nFirst, nThief, 100 + nUsurp, -1);
+             for (int j = 0; j < tArgs.tOwn.nStats; ++j)
+                 if (tArgs.tOwn.anValue[j] < 0)
+                     tArgs.tOwn.anValue[j] = 0;
+@@ -7629,9 +7640,10 @@
+ static int IBLIS_AuraPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)
+ {
+     const int nAura = IBLIS_AuraStat() >= 0 ? IBLIS_AuraOf(pMonster) : 0;
+-    return nAura > 0 && STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) != nAura ? nAura : 0;
++    return nAura <= 0 || STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) == nAura && IBLIS_UsurpFrom(pUnit, 1) >= SUNIT_GetGameFromUnit(pUnit)->nDifficulty ? 0 : nAura;
+ }
+ 
++static int IBLIS_UsurpAura(D2UnitStrc* pUnit, int nLevel);   // (0487), below
+ static void __fastcall IBLIS_AuraApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
+ {
+     const int nThief = IBLIS_AuraSkill(), nAura = pUnit && pUnit->dwUnitType == UNIT_PLAYER ? STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) : 0;
+@@ -7640,7 +7652,7 @@
+         return;
+     D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nThief, -1);
+     const int nHas = pSkill ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
+-    const int nLevel = nHas > 0 ? SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nThief, nHas) : 0;
++    const int nLevel = nHas > 0 ? IBLIS_UsurpAura(pUnit, SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nThief, nHas)) : 0;
+     if (nLevel > 0)
+         SKILLS_ExecuteSkill(pGame, pUnit, nAura, nLevel, 1, 1, 0);
+ }
+@@ -7659,6 +7671,7 @@
+     if (nAura <= 0 || !pTxt)
+         return;
+     STATLIST_SetUnitStat(pUnit, IBLIS_AuraStat(), nAura, 0);
++    IBLIS_UsurpTook(pGame, pUnit, 1);   // (0487)
+     if (pTxt->wSrvOverlay > 0 && pTxt->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
+         UNITS_SetOverlay(pUnit, pTxt->wSrvOverlay, 0);
+     IBLIS_AuraApply(pGame, pUnit, 0);
+@@ -7704,3 +7717,135 @@
+ }
+ static const int gbIblisSrvAuraTheft = (SKILLS_RegisterSrvDoFunction(202, &SKILLS_IblisSrvDo195_Imprint), SKILLS_RegisterSrvStartFunction(72, &SKILLS_IblisSrvSt72_Kiss),
+     SKILLS_RegisterSrvDoFunction(203, &SKILLS_IblisSrvDo203_Kiss), 1);
++
++// Iblis Engine (engine/patches/0487): what a crown and a stolen aura gain from where they were taken (Iblis: Scions' Usurper). The difficulty of the theft is kept in
++// the saved stats skill_crownfrom and skill_aurafrom, one more than its number; 0, from before there was such a stat, is Normal. Skill server do 204 marks the
++// passive skill: calc1, calc2 and calc3 percent more from a crown taken in Normal, Nightmare and Hell; aurastatcalc1 and aurastatcalc2 more levels of an aura
++// taken in Nightmare and Hell, up to level calc4.
++static int IBLIS_UsurpStat(int bAura)
++{
++    static int anStat[2] = { -2, -2 };
++    if (anStat[bAura] == -2)
++        anStat[bAura] = IBLIS_StatIdByName(bAura ? "skill_aurafrom" : "skill_crownfrom");
++    return anStat[bAura];
++}
++
++static int IBLIS_UsurpFrom(D2UnitStrc* pUnit, int bAura)   // 0 to 2; as good as any without the stat
++{
++    if (IBLIS_UsurpStat(bAura) < 0)
++        return 2;
++    const int nFrom = STATLIST_UnitGetStatValue(pUnit, IBLIS_UsurpStat(bAura), 0) - 1;
++    return nFrom < 0 ? 0 : nFrom > 2 ? 2 : nFrom;
++}
++
++static void IBLIS_UsurpTook(D2GameStrc* pGame, D2UnitStrc* pUnit, int bAura)
++{
++    if (IBLIS_UsurpStat(bAura) >= 0)
++        STATLIST_SetUnitStat(pUnit, IBLIS_UsurpStat(bAura), pGame->nDifficulty + 1, 0);
++}
++
++static int IBLIS_UsurpLevel(D2UnitStrc* pUnit, D2SkillsTxt** ppTxt, int* pSkillId)
++{
++    static int nSkill = -2;
++    if (nSkill == -2)
++    {
++        nSkill = -1;
++        for (int i = 0; nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wSrvDoFunc == 204)
++                    nSkill = i;
++    }
++    D2SkillStrc* pSkill = nSkill > 0 ? SKILLS_GetSkillById(pUnit, nSkill, -1) : 0;
++    *ppTxt = SKILLS_GetSkillsTxtRecord(nSkill);
++    *pSkillId = nSkill;
++    return pSkill && *ppTxt ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
++}
++
++static int IBLIS_UsurpPercent(D2UnitStrc* pUnit)
++{
++    D2SkillsTxt* pTxt;
++    int nSkill;
++    const int nLevel = IBLIS_UsurpLevel(pUnit, &pTxt, &nSkill);
++    return nLevel > 0 && IBLIS_UsurpStat(0) >= 0 ? SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[IBLIS_UsurpFrom(pUnit, 0)], nSkill, nLevel) : 0;
++}
++
++static int IBLIS_UsurpAura(D2UnitStrc* pUnit, int nAuraLevel)
++{
++    D2SkillsTxt* pTxt;
++    int nSkill;
++    const int nLevel = IBLIS_UsurpLevel(pUnit, &pTxt, &nSkill), nFrom = IBLIS_UsurpStat(1) >= 0 ? IBLIS_UsurpFrom(pUnit, 1) : 0;
++    if (nLevel <= 0 || nAuraLevel <= 0 || !nFrom)
++        return nAuraLevel;
++    const int nMax = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[3], nSkill, nLevel);
++    const int nMore = nAuraLevel + SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraStatCalc[nFrom - 1], nSkill, nLevel);
++    return nAuraLevel >= nMax ? nAuraLevel : nMore < nMax ? nMore : nMax;
++}
++
++// Iblis Engine (0487): the next hit hexes (Iblis: Scions' Hexed Edge). Skill server do 205 puts the skill's aurastate on its caster for auralencalc frames. With event
++// function 53 in auraevent1 and auraevent2, the first hit of his weapon meanwhile ends it and puts auratargetstate on the monster for calc2 frames: calc1 percent
++// slower (half of that for a boss), and no life regained, which Prevent Monster Heal's own exceptions are spared.
++static int __fastcall SKILLS_IblisSrvDo205_Hex(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pTxt->nAuraState <= 0 || pTxt->nAuraState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pUnit;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->nAuraState;
++    if (tCurse.nDuration <= 0 || !SKILLS_ApplyStateEffect(&tCurse))
++        return 0;
++    SUNITEVENT_Unregister(pGame, pUnit, 1, pTxt->nAuraState);
++    for (int i = 0; i < 3 && pTxt->wAuraEvent[i] >= 0; ++i)
++        SKILLS_RegisterUnitEvent(pGame, pUnit, pTxt->wAuraEvent[i], nSkillId, nSkillLevel, pTxt->wAuraEventFunc[i], 1, pTxt->nAuraState);
++    STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
++    return 1;
++}
++
++static int __fastcall SKILLS_IblisEventFunc53_Hex(D2GameStrc* pGame, int nEvent, D2UnitStrc* pAttacker, D2UnitStrc* pUnit, D2DamageStrc* pDamage, int nSkillId, int nSkillLevel)
++{
++    static const int nNoPreventHeal = IBLIS_ModColumnId("monstats", "nopreventmonsterheal");
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pAttacker || !pUnit || pUnit->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pUnit) || (pDamage && !(pDamage->dwHitFlags & 0x20))
++        || pTxt->nAuraState <= 0 || pTxt->wAuraTargetState <= 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++        return 0;
++    D2StatListStrc* pArmed = STATLIST_GetStatListFromUnitAndState(pAttacker, pTxt->nAuraState);
++    if (!pArmed || pArmed->dwExpireFrame <= pGame->dwGameFrame + 1)   // spent, or run out
++        return 0;
++    STATLIST_SetListExpireFrame(pArmed, pGame->dwGameFrame + 1);
++    EVENT_SetEvent(pGame, pAttacker, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + 1, 0, 0);
++    int nSlow = SKILLS_EvaluateSkillFormula(pAttacker, pTxt->dwCalc[0], nSkillId, nSkillLevel);
++    if (MONSTERS_IsBoss(0, pUnit))
++        nSlow /= 2;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pAttacker;
++    tCurse.pTarget = pUnit;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pAttacker, pTxt->dwCalc[1], nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->wAuraTargetState;
++    D2StatListStrc* pList = tCurse.nDuration > 0 ? SKILLS_ApplyStateEffect(&tCurse) : 0;
++    if (!pList)
++        return 0;
++    STATLIST_SetStatIfListIsValid(pList, STAT_VELOCITYPERCENT, -nSlow, 0);
++    STATLIST_SetStatIfListIsValid(pList, STAT_ATTACKRATE, -nSlow, 0);
++    STATLIST_SetStatIfListIsValid(pList, STAT_OTHER_ANIMRATE, -nSlow, 0);
++    STATES_ToggleGfxStateFlag(pUnit, pTxt->wAuraTargetState, 1);
++    UnitUpdateAnimRateAndVel(pUnit, __FILE__, __LINE__);
++    if (!IBLIS_ModColumnInt(nNoPreventHeal, pUnit->dwClassId, pUnit->dwClassId >= 704 && pUnit->dwClassId <= 709))
++    {
++        D2StatListStrc* pHeal = STATLIST_GetStatListFromUnitAndState(pUnit, STATE_PREVENTHEAL);
++        if (!STATES_CheckState(pUnit, STATE_PREVENTHEAL) || pHeal && pHeal->dwExpireFrame && pHeal->dwExpireFrame < pGame->dwGameFrame + tCurse.nDuration)   // an item's may be for good
++        {
++            tCurse.nState = STATE_PREVENTHEAL;
++            SKILLS_ApplyStateEffect(&tCurse);
++        }
++    }
++    return 1;
++}
++static const int gbIblisSrvHex = (SKILLS_RegisterSrvDoFunction(205, &SKILLS_IblisSrvDo205_Hex), SKILLS_RegisterEventFunction(53, &SKILLS_IblisEventFunc53_Hex), 1);

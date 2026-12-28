@@ -469,7 +469,7 @@ that names something the game lacks keeps 1.14d's value, and the tool lists it.
     ranged, 2 melee, 3 hybrid), `aip2` as the monstats skill slot of the basic attack and `aip3` as the mode of the
     basic attack without a skill (D2R 0x1405BEAC0, 0x1405BF6E0, 0x1405BF070), where 1.14d tests the class and only
     tells `aip1` 0 from not 0. Without 0206, D2R's tables would have sent the Rogue (`aip1` 1) into melee.
-    A row with neither `aip2` nor `aip3` (1.14d's table) keeps 1.14d's rules (engine/patches/0411).
+    A row with neither `aip2` nor `aip3` (1.14d's table) keeps 1.14d's rules (engine/patches/0641).
     `aip4` (whether the hireling's bonus damage applies to missiles) has no reader found yet, so it is inert.
   - The first version of this writer (#439) left 1.14d's SubType, Share, Resist, Resist/Lvl, weapon types and art
     columns empty. They now come from D2R's renamed columns or from 1.14d's row for that mercenary (fixed 2026-12-09).

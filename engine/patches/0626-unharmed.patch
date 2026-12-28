@@ -1,0 +1,34 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 01:15:45.761684798 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 01:15:43.432119509 -0800
+@@ -2480,6 +2480,17 @@
+         *apParts[i] = DATATBLS_ApplyRatio(*apParts[i], nPercent, 100);
+ }
+ 
++// Iblis Engine (engine/patches/0626): a unit nothing harms, while a mod's itemstatcost.txt stat `state_unharmed` is his (a state gives it), as
++// Diablo III's Serenity has its Monk: no hit of another unit's, blow, missile or spell, takes life or mana from him, chills, stuns, poisons, throws back
++// or staggers him, and nothing answers it as a hit. What he does to himself (a skill's cost in life) still counts
++extern "C" int IBLIS_IsUnharmed(D2UnitStrc* pUnit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_unharmed");
++    return nStat >= 0 && pUnit && STATLIST_UnitGetStatValue(pUnit, nStat, 0) > 0;
++}
++
+ // 0x0057C6C0
+ void __fastcall SUNITDMG_ExecuteEvents(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bMissile, D2DamageStrc* pDamage)
+ {
+@@ -2495,6 +2506,12 @@
+         return;
+     }
+ 
++    if (pAttacker != pDefender && IBLIS_IsUnharmed(pDefender))   // Iblis Engine (0626): not hit, nor killed, staggered or thrown back
++    {
++        pDamage->wResultFlags &= (unsigned short)~(1 | 2 | 4 | 8);
++        return;
++    }
++
+     if (DUNGEON_IsRoomInTown(UNITS_GetRoom(pDefender)))
+     {
+         if (!pAttacker || pAttacker->dwUnitType != UNIT_MONSTER)

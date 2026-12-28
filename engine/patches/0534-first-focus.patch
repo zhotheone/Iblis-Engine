@@ -1,0 +1,18 @@
+diff -ruN a/Source/D2Win/Src/D2WinMain.cpp b/Source/D2Win/Src/D2WinMain.cpp
+--- a/Source/D2Win/Src/D2WinMain.cpp	2026-12-25 13:14:55.099671509 -0800
++++ b/Source/D2Win/Src/D2WinMain.cpp	2026-12-25 13:14:55.112856594 -0800
+@@ -1376,7 +1376,13 @@
+             D2Win_10176_StartPaletteFlash(1);
+         }
+ 
+-        D2SOUND_SetMusicVolumeOption(gnSavedVolume);
++        // Iblis Engine: only after a loss of focus, which saved the volume. On Linux the window's first focus comes after the
++        // sound settings are read, and 1.14d's code then set the music to the 0 never saved, in the player's settings too.
++        if (gbDeactivated)
++        {
++            D2SOUND_SetMusicVolumeOption(gnSavedVolume);
++        }
++
+         gbDeactivated = 0;
+     }
+     else

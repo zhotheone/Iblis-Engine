@@ -1,0 +1,85 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 11:04:49.024565306 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 11:04:49.076966168 -0800
+@@ -2579,6 +2579,7 @@
+ 
+ // 0x0056F070
+ thread_local int gnIblisMissileVelocityPercent;   // Iblis Engine (0387): MISSILES/Missiles.cpp scales a missile's velocity by it
++static D2UnitStrc* gapIblisSideBlows[2];   // Iblis Engine (0624)
+ int __fastcall SKILLS_SrvDo001_Attack_LeftHandSwing(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     if (pUnit)
+@@ -2639,6 +2640,16 @@
+     }
+ 
+     D2UnitStrc* pTarget = SUNIT_GetTargetUnit(pGame, pUnit);
++    if (pUnit && pUnit->dwUnitType == UNIT_PLAYER)   // Iblis Engine (0624): IBLIS_WORN_SWING, and the blows WornSideBlows laid ready
++    {
++        gapIblisSideBlows[0] = gapIblisSideBlows[1] = 0;
++        IBLIS_WornEvent(pGame, pUnit, 11, pTarget, 0, 0, 0, 0);
++        D2UnitStrc* const apSide[2] = { gapIblisSideBlows[0], gapIblisSideBlows[1] };
++        gapIblisSideBlows[0] = gapIblisSideBlows[1] = 0;
++        for (D2UnitStrc* pSide : apSide)
++            if (pSide)
++                SUNITDMG_DrainItemDurability(pGame, pUnit, pSide, 0);
++    }
+     if (!pTarget)
+     {
+         return 0;
+@@ -4204,6 +4215,56 @@
+     }
+     return nDone;
+ }
++
++// Iblis Engine (engine/patches/0624), from a worn behaviour asked for IBLIS_WORN_SWING: the plain attack's swing also strikes the nearest enemy to
++// either side of the way he strikes (Hellfire's Monk with a staff: devilution's DoAttack strikes the squares to the right and the left of his way too),
++// for nPercent of what the weapon does. How many it was swung at
++int __stdcall UNITS_IsInMeleeRange(D2UnitStrc* pUnit1, D2UnitStrc* pUnit2, int nRangeBonus);
++extern "C" int IBLIS_WornSideBlows(int nPercent, int nToHit)
++{
++    D2GameStrc* const pGame = gpIblisItemGame;
++    D2UnitStrc* const pUnit = gpIblisItemPlayer;
++    int nTargetX = 0, nTargetY = 0;
++    if (!pUnit || nPercent <= 0 || gapIblisSideBlows[0] || !D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nTargetX, &nTargetY))
++        return 0;
++    const int nAtX = CLIENTS_GetUnitX(pUnit), nAtY = CLIENTS_GetUnitY(pUnit);
++    const long long nTx = nTargetX - nAtX, nTy = nTargetY - nAtY;
++    D2UnitStrc* apSide[2] = { 0, 0 };
++    long long anFar[2] = { 0, 0 };
++    int nPrev = -1;
++    for (int i = 0; i < 128; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(pGame, pUnit, nAtX, nAtY, 10, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (pTarget == gpIblisItemTarget || SUNIT_IsDead(pTarget) || !SUNIT_AreUnitsHostile(pGame, pUnit, pTarget) || !UNITS_IsInMeleeRange(pUnit, pTarget, 1))
++            continue;
++        const long long nDx = CLIENTS_GetUnitX(pTarget) - nAtX, nDy = CLIENTS_GetUnitY(pTarget) - nAtY, nFar = nDx * nDx + nDy * nDy;
++        const long long nDot = nDx * nTx + nDy * nTy, nCross = nTx * nDy - nTy * nDx, nAside = nCross < 0 ? -nCross : nCross;
++        if (nDot < 0 || nAside == 0 || nAside * 10 < nDot * 3)   // behind him, or as good as straight before him (tan 17 degrees)
++            continue;
++        const int nSide = nCross > 0;
++        if ((!apSide[nSide] || nFar < anFar[nSide]) && SKILLS_TestLineToUnit(nAtX, nAtY, pTarget, 4))
++        {
++            apSide[nSide] = pTarget;
++            anFar[nSide] = nFar;
++        }
++    }
++    int nDone = 0;
++    for (int i = 0; i < 2; ++i)
++    {
++        if (!apSide[i])
++            continue;
++        D2DamageStrc tDamage;
++        memset(&tDamage, 0, sizeof(tDamage));
++        tDamage.wResultFlags = SUNITDMG_GetResultFlags(pGame, pUnit, apSide[i], nToHit, 0);
++        const int nShare = nPercent * 128 / 100;
++        SUNITDMG_AllocCombat(pGame, pUnit, apSide[i], &tDamage, (unsigned char)(nShare > 128 ? 128 : nShare < 1 ? 1 : nShare));
++        gapIblisSideBlows[nDone++] = apSide[i];   // it falls once the behaviour is done, so that what he wears answers it as any blow of his
++    }
++    return nDone;
++}
+ 
+ // Iblis Engine (engine/patches/0606), for the player a worn behaviour is asked about: a states.txt state for nFrames, with
+ // itemstatcost stats as SkillStates takes them (null for none), or its end with nFrames 0; the frames it has left (0 without it or

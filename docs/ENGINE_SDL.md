@@ -27,7 +27,7 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
   renderer (SDL's default; under Wine it picked Direct3D) on the game's own window, which SDL wraps (`SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER`).
   D2Gfx still creates the window, and the game's message loop and input are unchanged.
 - **VSync** uses SDL 3's `SDL_SetRenderVSync` on the game window's renderer (engine/platform/VideoOptions.cpp,
-  engine patch 0409). Interval 1 follows the current display's refresh without a fixed Hz list or a timer.
+  engine patch 0640). Interval 1 follows the current display's refresh without a fixed Hz list or a timer.
   The plain frame, HUD layers and movies share the renderer. SDL can simulate the interval on a backend
   without hardware synchronization. D2Win and D2Client keep their original 40 ms updates. Between updates
   the presenter reuses the uploaded scene textures, restores the indexed surface and draws the current
@@ -61,13 +61,13 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
 
 ## What was checked
 
-- **Engine patch 0409** with SDL 3.4.22's Linux dummy driver. Instrumented runs through the menu,
+- **Engine patch 0640** with SDL 3.4.22's Linux dummy driver. Instrumented runs through the menu,
   character creation and Rogue Encampment kept a desktop-sized borderless window and interval 1.
   At a simulated 1280×800 with Classic HUD, four seconds of active play produced 240 presents
   and 100 client ticks. At 1920×1200 with Layered HUD the world filled the display. The software
   renderer averaged about 30 presents per second there. Physical monitor timing remains unverified.
   `tests/video_options_test.cpp` checks both intervals, a missing renderer, scene ownership,
-  cursor restoration and invalidation on resize. All 15 replay outputs matched the pre-0409
+  cursor restoration and invalidation on resize. All 15 replay outputs matched the pre-0640
   Linux build byte for byte. The Windows x64 Release build linked.
 
 - **Replays:** all 14 cases are identical with stock 1.14d. `-sdl` is only read at start-up, and the replays don't

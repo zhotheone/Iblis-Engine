@@ -1,0 +1,213 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 19:26:16.149327070 -0800
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-25 19:26:16.256097239 -0800
+@@ -8642,6 +8642,160 @@
+     return 1;
+ }
+ 
++// Iblis Engine (engine/patches/0492): two helpers that follow their owner, a player, as the spirits do, with Totem's AI, and use a skill of his (its Id in the column):
++// monstats.txt `healskill` (Iblis: Scions' Bound Hierophant): every calc3 frames, when somebody of his party within aurarangecalc sub-tiles of it is wounded, it casts its own
++// first skill, whose server do 208 heals them all;
++// `strikeskill` (Lantern Wisp): every calc3 frames it sends the skill's srvmissilea at the most wounded enemy, by the share of life left, within aurarangecalc sub-tiles
++// of it and in sight; between equals the one its owner aims at, then the nearest.
++static int AITHINK_IblisIsWounded(D2UnitStrc* pUnit)
++{
++    return (pUnit->dwUnitType == UNIT_PLAYER || pUnit->dwUnitType == UNIT_MONSTER) && !SUNIT_IsDead(pUnit)
++        && STATLIST_UnitGetStatValue(pUnit, STAT_HITPOINTS, 0) < STATLIST_GetMaxLifeFromUnit(pUnit);
++}
++
++// the wounded of its owner's party near the helper, himself among them: his other players, hirelings and pets
++struct IblisWounded
++{
++    D2UnitStrc* pUnits[64];
++    int nUnits;
++};
++
++static int __fastcall AITHINK_IblisAddWounded(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pUnit)
++{
++    IblisWounded* p = (IblisWounded*)pAuraCallback->pArgs;
++    if (p->nUnits < 64 && AITHINK_IblisIsWounded(pUnit))
++        p->pUnits[p->nUnits++] = pUnit;
++    return 1;
++}
++
++void __fastcall SKILLS_IterateAuraTargets(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int (__fastcall* pCallback)(D2AuraCallbackStrc*, D2UnitStrc*), void* pCallbackArgs, int bCheckMonAuraFlag, const char* szFile, int nLine); // 0x0056B7E0
++static void AITHINK_IblisFindWounded(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner, int nRange, IblisWounded* p)
++{
++    p->nUnits = 0;
++    if (DRLG_UnitEdgeDistance(pUnit, pOwner) <= nRange && AITHINK_IblisIsWounded(pOwner))
++        p->pUnits[p->nUnits++] = pOwner;
++    // 0x10003: living players and monsters on his side
++    SKILLS_IterateAuraTargets(pGame, pOwner, CLIENTS_GetUnitX(pUnit), CLIENTS_GetUnitY(pUnit), nRange, 0x10003, AITHINK_IblisAddWounded, p, 0, ".\\Ai\\AiThink4.cpp", 0);
++}
++
++static int AITHINK_IblisHelperSkill(D2UnitStrc* pUnit, D2UnitStrc* pOwner, int nColumn, int* pLevel)
++{
++    const int nSkill = IBLIS_ModColumnInt(nColumn, pUnit->dwClassId, 0);
++    if (nSkill <= 0 || nSkill >= sgptDataTables->nSkillsTxtRecordCount || pOwner->dwUnitType != UNIT_PLAYER || SUNIT_IsDead(pOwner))
++        return 0;
++    D2SkillStrc* pSkill = SKILLS_GetHighestLevelSkillFromUnitAndId(pOwner, nSkill);
++    *pLevel = pSkill ? SKILLS_GetSkillLevel(pOwner, pSkill, 1) : 0;
++    return *pLevel > 0 ? nSkill : 0;
++}
++
++void __fastcall SKILLS_RegisterSrvDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
++static int IblisHealColumn()
++{
++    static const int nColumn = IBLIS_ModColumnId("monstats", "healskill");
++    return nColumn;
++}
++
++// server do 208: the helper heals its owner's party around it with calc1 life of the skill that its `healskill` names, and shows that skill's srvoverlay on each it heals
++static int __fastcall SKILLS_IblisSrvDo208_HealParty(D2GameStrc* pGame, D2UnitStrc* pUnit, int, int)
++{
++    D2UnitStrc* pOwner = pUnit && pUnit->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pUnit) : 0;
++    int nLevel = 0;
++    const int nSkill = pOwner ? AITHINK_IblisHelperSkill(pUnit, pOwner, IblisHealColumn(), &nLevel) : 0;
++    if (!nSkill || !UNITS_GetRoom(pUnit))
++        return 0;
++    pUnit->dwFlags |= 0x00000040;   // UNITFLAG_SKSRVDOFUNC
++    D2SkillsTxt* pTxt = &sgptDataTables->pSkillsTxt[nSkill];
++    const int nHeal = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[0], nSkill, nLevel) << 8, nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkill, nLevel);
++    IblisWounded tWounded;
++    AITHINK_IblisFindWounded(pGame, pUnit, pOwner, nRange, &tWounded);
++    for (int i = 0; i < tWounded.nUnits; ++i)
++    {
++        D2UnitStrc* pHeal = tWounded.pUnits[i];
++        const int nLife = STATLIST_UnitGetStatValue(pHeal, STAT_HITPOINTS, 0), nMaxLife = STATLIST_GetMaxLifeFromUnit(pHeal);
++        STATLIST_SetUnitStat(pHeal, STAT_HITPOINTS, nMaxLife - nLife > nHeal ? nLife + nHeal : nMaxLife, 0);
++        if (pTxt->wSrvOverlay > 0 && pTxt->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
++            UNITS_SetOverlay(pHeal, pTxt->wSrvOverlay, 0);
++    }
++    return 1;
++}
++static const int gbIblisSrvDo208 = (SKILLS_RegisterSrvDoFunction(208, &SKILLS_IblisSrvDo208_HealParty), 1);
++
++static int AITHINK_IblisHelp(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pOwner, D2AiControlStrc* pAiControl, D2MonStatsTxt* pMonStatsTxt)
++{
++    static const int nStrikeColumn = IBLIS_ModColumnId("monstats", "strikeskill");
++    if (!pAiControl || !pMonStatsTxt || (unsigned int)pGame->dwGameFrame < (unsigned int)pAiControl->dwAiParam[0] || !UNITS_GetRoom(pUnit))
++    {
++        // near its owner it waits just till it is due
++        const int nWait = pAiControl ? pAiControl->dwAiParam[0] - (int)pGame->dwGameFrame : 0;
++        if (nWait <= 0 || nWait > 12 || !UNITS_GetRoom(pUnit) || DRLG_UnitEdgeDistance(pUnit, pOwner) > 6)
++            return 0;
++        AITACTICS_IdleInNeutralMode(pGame, pUnit, nWait);
++        return 1;
++    }
++    int nLevel = 0;
++    if (const int nSkill = AITHINK_IblisHelperSkill(pUnit, pOwner, IblisHealColumn(), &nLevel))
++    {
++        D2SkillsTxt* pTxt = &sgptDataTables->pSkillsTxt[nSkill];
++        const int nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkill, nLevel);
++        IblisWounded tWounded;
++        AITHINK_IblisFindWounded(pGame, pUnit, pOwner, nRange, &tWounded);
++        D2UnitStrc* pWounded = tWounded.nUnits ? tWounded.pUnits[0] : 0;
++        if (!pWounded || pMonStatsTxt->nSkill[0] < 0)
++            return 0;
++        pAiControl->dwAiParam[0] = pGame->dwGameFrame + SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[2], nSkill, nLevel);
++        return AITACTICS_UseSkill(pGame, pUnit, pMonStatsTxt->nSkillMode[0], pMonStatsTxt->nSkill[0], pWounded, 0, 0), 1;
++    }
++    const int nSkill = AITHINK_IblisHelperSkill(pUnit, pOwner, nStrikeColumn, &nLevel);
++    if (!nSkill)
++        return 0;
++    D2SkillsTxt* pTxt = &sgptDataTables->pSkillsTxt[nSkill];
++    const int nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit), nRange = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraRangeCalc, nSkill, nLevel);
++    D2UnitStrc *pTarget = 0, *pAim = SUNIT_GetTargetUnit(pGame, pOwner);
++    int nFirst = -1, nPrev = -1, nBest = 0;
++    for (int i = 0; i < 64; ++i)
++    {
++        D2UnitStrc* pNext = SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, nRange, 3, nPrev, 0);
++        if (!pNext || (int)pNext->dwUnitId == nFirst)
++            break;
++        nPrev = pNext->dwUnitId;
++        if (nFirst < 0)
++            nFirst = nPrev;
++        if (pNext->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pNext) || UNITS_TestCollisionWithUnit(pUnit, pNext, 4))
++            continue;
++        const int nMaxLife = STATLIST_GetMaxLifeFromUnit(pNext) >> 8, nFar = DRLG_UnitEdgeDistance(pUnit, pNext);
++        // its share of life in hundredths first; then his own target, then the nearest
++        const int nShare = nMaxLife > 0 ? DATATBLS_ApplyRatio(100, STATLIST_UnitGetStatValue(pNext, STAT_HITPOINTS, 0) >> 8, nMaxLife) : 100;
++        const int nValue = nShare * 256 + (pNext == pAim ? 0 : nFar + 1 > 255 ? 255 : nFar + 1);
++        if (pTarget && nValue >= nBest)
++            continue;
++        pTarget = pNext;
++        nBest = nValue;
++    }
++    const int nMissile = pTxt->wSrvMissileA;
++    if (!pTarget || nMissile < 0 || nMissile >= sgptDataTables->nMissilesTxtRecordCount)
++        return 0;
++    D2MissileStrc tParams = {};
++    tParams.dwFlags = 0x21;
++    tParams.pOwner = pOwner;
++    tParams.pOrigin = pUnit;
++    tParams.nMissile = nMissile;
++    tParams.nX = nX;
++    tParams.nY = nY;
++    tParams.nTargetX = CLIENTS_GetUnitX(pTarget);
++    tParams.nTargetY = CLIENTS_GetUnitY(pTarget);
++    tParams.nSkill = nSkill;
++    tParams.nSkillLevel = nLevel;
++    D2UnitStrc* pBolt = MISSILES_CreateMissileFromParams(pGame, &tParams);
++    if (pBolt)
++    {
++        MISSILE_SetTargetX(pBolt, pTarget->dwUnitId + 1);
++        IBLIS_MissileSendToClients(pGame, pBolt);
++    }
++    pAiControl->dwAiParam[0] = pGame->dwGameFrame + SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[2], nSkill, nLevel);
++    AITACTICS_IdleInNeutralMode(pGame, pUnit, 10);
++    return 1;
++}
++
+ void __fastcall AITHINK_Fn109_Totem(D2GameStrc* pGame, D2UnitStrc* pUnit, D2AiTickParamStrc* pAiTickParam)
+ {
+     D2UnitStrc* pOwner = AIGENERAL_GetMinionOwner(pUnit);
+@@ -8651,7 +8805,8 @@
+         return;
+     }
+ 
+-    if (AITHINK_IblisFetchGold(pGame, pUnit, pOwner) || AITHINK_IblisBomb(pGame, pUnit, pOwner, pAiTickParam->pAiControl))   // Iblis Engine (0474, 0491)
++    if (AITHINK_IblisFetchGold(pGame, pUnit, pOwner) || AITHINK_IblisBomb(pGame, pUnit, pOwner, pAiTickParam->pAiControl)
++        || AITHINK_IblisHelp(pGame, pUnit, pOwner, pAiTickParam->pAiControl, pAiTickParam->pMonstatsTxt))   // Iblis Engine (0474, 0491, 0492)
+     {
+         return;
+     }
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 19:26:16.149960828 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 19:26:16.255594732 -0800
+@@ -7767,3 +7767,35 @@
+     return MISSMODE_SrvHit12_ChainLightning_LightningStrike(pGame, pMissile, pUnit);
+ }
+ static const int gbIblisSrvHit71 = ((gpfMissileSrvHitFn[71] = &MISSMODE_IblisSrvHit71_ChainDrain), 1);
++
++// Iblis Engine (engine/patches/0492): missile server hit 72 kills outright a monster at calc1 percent of its life or less, acts' bosses aside (Iblis: Scions' Lantern Wisp): with
++// the least life there is, the missile's own damage ends it; what lightning, fire, cold or poison cannot hurt dies without it.
++// Sent at one monster (its GUID and 1 where Chain Lightning counts its hits), it passes the others by. The skill's srvoverlay shows on what it hits.
++int __stdcall MONSTERS_IsPrimeEvil(D2UnitStrc* pMonster);
++#define IBLIS_MONSTATSFLAG_BOSS 6
++static int __fastcall MISSMODE_IblisSrvHit72_Finish(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    if (!pUnit)
++        return 1;
++    const int nTarget = MISSILE_GetTargetX(pMissile);
++    if (nTarget > 0 && (pUnit->dwUnitType != UNIT_MONSTER || (int)pUnit->dwUnitId + 1 != nTarget))
++        return 0;
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (pSkill && pSkill->wSrvOverlay > 0 && pSkill->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
++        UNITS_SetOverlay(pUnit, pSkill->wSrvOverlay, 0);
++    const int nResult = sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
++    if (!pOwner || !pSkill || pUnit->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pUnit) || pUnit->dwClassId >= (unsigned int)sgptDataTables->nMonStatsTxtRecordCount || MONSTERS_IsPrimeEvil(pUnit)
++        || sgptDataTables->pMonStatsTxt[pUnit->dwClassId].nMonStatsFlags[IBLIS_MONSTATSFLAG_BOSS >> 3] & gdwBitMasks[IBLIS_MONSTATSFLAG_BOSS & 7])
++        return nResult;
++    const int nLife = STATLIST_UnitGetStatValue(pUnit, STAT_HITPOINTS, 0), nMaxLife = STATLIST_GetMaxLifeFromUnit(pUnit);
++    if (nLife <= 0 || (nLife >> 8) > DATATBLS_ApplyRatio(nMaxLife >> 8, SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[0], nSkill, nLevel), 100))
++        return nResult;
++    STATLIST_SetUnitStat(pUnit, STAT_HITPOINTS, 1, 0);
++    const int nResist = pSkill->nEType == 1 ? STAT_FIRERESIST : pSkill->nEType == 2 ? STAT_LIGHTRESIST : pSkill->nEType == 4 ? STAT_COLDRESIST : pSkill->nEType == 5 ? STAT_POISONRESIST : -1;
++    if (nResist < 0 || STATLIST_UnitGetStatValue(pUnit, nResist, 0) >= 100)
++        SUNITDMG_KillMonster(pGame, pUnit, pOwner, 1);
++    return nResult;
++}
++static const int gbIblisSrvHit72 = ((gpfMissileSrvHitFn[72] = &MISSMODE_IblisSrvHit72_Finish), 1);

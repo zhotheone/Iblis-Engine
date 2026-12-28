@@ -1,0 +1,60 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 22:20:00.578696572 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 22:20:00.616341393 -0800
+@@ -4455,6 +4455,37 @@
+ {
+     return IBLIS_SkillLink(sgptDataTables->pStatesLinker, szState);
+ }
++
++// Iblis Engine (engine/patches/0622): what a dying monster leaves where it stands for each state it is in with a states.txt DeathMissile (a missiles.txt
++// row's name): that missile, of the unit that put the state on it, with the state's skill and level. Whoever kills it
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" void IBLIS_StateDeathMissiles(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("states", "deathmissile");
++    for (int i = 0; nColumn >= 0 && i < sgptDataTables->nStatesTxtRecordCount; ++i)
++    {
++        const char* szMissile = IBLIS_ModColumnText(nColumn, i);
++        if (!szMissile || !*szMissile)
++            continue;
++        D2StatListStrc* pStatList = STATLIST_GetStatListFromUnitAndState(pUnit, i);
++        D2UnitStrc* pOwner = pStatList ? SUNIT_GetServerUnit(pGame, pStatList->dwOwnerType, pStatList->dwOwnerId) : 0;
++        if (!pOwner)
++            continue;
++        D2GameStrc* const pWasGame = gpIblisSkillGame;
++        D2UnitStrc* const pWasUnit = gpIblisSkillUnit;
++        const int nWasId = gnIblisSkillId, nWasLevel = gnIblisSkillLevel, nX = CLIENTS_GetUnitX(pUnit), nY = CLIENTS_GetUnitY(pUnit);
++        gpIblisSkillGame = pGame;
++        gpIblisSkillUnit = pOwner;
++        gnIblisSkillId = STATLIST_GetSkillId(pStatList);
++        gnIblisSkillLevel = STATLIST_GetSkillLevel(pStatList);
++        IBLIS_SkillMissile(szMissile, nX, nY, nX, nY);
++        gpIblisSkillGame = pWasGame;
++        gpIblisSkillUnit = pWasUnit;
++        gnIblisSkillId = nWasId;
++        gnIblisSkillLevel = nWasLevel;
++    }
++}
+ extern "C" int IBLIS_SkillAs(const char* szSkill, int nLevel)
+ {
+     const int nSkill = IBLIS_SkillIdByName(szSkill);
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-25 22:20:00.577953842 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-25 22:20:00.617012456 -0800
+@@ -2859,6 +2859,7 @@
+ 
+ // 0x0057CCB0
+ extern "C" void IBLIS_ColossalDeath(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine: AiThink4.cpp
++extern "C" void IBLIS_StateDeathMissiles(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0622): SKILLS/Skills.cpp
+ 
+ extern "C" int IBLIS_ModHasQuestEvents();
+ extern "C" void IBLIS_GameQuestEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pAt, int nEvent, int nPreviousLevelId, int nExit,
+@@ -2923,6 +2924,7 @@
+     {
+         D2ModeChangeStrc modeChange;
+         MONSTERMODE_GetModeChangeInfo(pDefender, MONMODE_DEATH, &modeChange);
++        IBLIS_StateDeathMissiles(pGame, pDefender);   // Iblis Engine (0622), while its states are still on it
+ 
+         if (pAttacker)
+         {

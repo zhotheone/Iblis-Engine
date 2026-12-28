@@ -1,0 +1,281 @@
+diff -ruN a/Source/D2Client/UI/npcmenu.cpp b/Source/D2Client/UI/npcmenu.cpp
+--- a/Source/D2Client/UI/npcmenu.cpp	2026-12-26 00:00:05.584526180 -0800
++++ b/Source/D2Client/UI/npcmenu.cpp	2026-12-26 00:00:05.585592466 -0800
+@@ -2565,8 +2565,10 @@
+ }
+ 
+ // 0x004B45D0
++static int gnModMenuAsked = -1;   // Iblis Engine (0540): the row of a mod's whose question is up in a townsperson's menu
+ int __cdecl NPCMENU_NpcMenuCancel()
+ {
++    gnModMenuAsked = -1;
+     if (gtNpcMenu.pMainMenuDialog)
+     {
+         DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
+@@ -2582,6 +2584,7 @@
+ // 0x004B4620
+ int __cdecl NPCMENU_NpcMenuCancelB()
+ {
++    gnModMenuAsked = -1;   // Iblis Engine (0540)
+     if (gtNpcMenu.pMainMenuDialog)
+     {
+         DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
+@@ -2661,6 +2664,62 @@
+ 
+ extern "C" int IBLIS_IsModHirer(int nClassId);   // Iblis Engine (0535): D2Common DATATBLS/MonsterTbls.cpp
+ 
++// Iblis Engine (0540): the rows a mod's manifest adds to a townsperson's menu ("npcMenus"; engine/platform/Mods.cpp). A chosen row ends the
++// talk, as Cancel does, and goes to the server (PLAYER/PlrTrade.cpp), which tells the mod; one with a question asks it first, in the menu's place.
++extern "C" int IBLIS_NpcMenuRows(int nClassId);
++extern "C" int IBLIS_NpcMenuString(int nClassId, int nRow, int nWhich);   // 0 its text, 1 its question, 2 yes, 3 no; 0 for none
++extern "C" int IBLIS_NpcMenuPrice(int nClassId, int nRow, int nLevel);
++void __fastcall MSG_SendShorts(char nHeader, short nArg1, short nArg2, short nArg3); // 0x00478600
++static int NPCMENU_ModRow(int nRow, int bAsked)
++{
++    const int nClassId = gtNpcMenu.nInteractNpcClassId;
++    const unsigned int nNpcId = gtNpcMenu.nInteractNpcId;
++    if (!bAsked && IBLIS_NpcMenuString(nClassId, nRow, 1))
++    {
++        SOUNDINST_PlaySound(1, 0, 0, 0, 0);
++        DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
++        gtNpcMenu.pMainMenuDialog = 0;
++        gnModMenuAsked = nRow;
++        NPCMENU_BuildNpcMenu();
++        return 1;
++    }
++    NPCMENU_NpcMenuCancel();
++    MSG_SendShorts(0x4F, (short)(0x70 + nRow), (short)(nNpcId >> 16), (short)nNpcId);
++    return 1;
++}
++static int __cdecl NPCMENU_ModRow0() { return NPCMENU_ModRow(0, 0); }
++static int __cdecl NPCMENU_ModRow1() { return NPCMENU_ModRow(1, 0); }
++static int __cdecl NPCMENU_ModRow2() { return NPCMENU_ModRow(2, 0); }
++static int __cdecl NPCMENU_ModRow3() { return NPCMENU_ModRow(3, 0); }
++static int __cdecl NPCMENU_ModRowYes()
++{
++    const int nRow = gnModMenuAsked;
++    gnModMenuAsked = -1;
++    return NPCMENU_ModRow(nRow, 1);
++}
++static int __cdecl NPCMENU_ModRowNo()
++{
++    SOUNDINST_PlaySound(1, 0, 0, 0, 0);
++    gnModMenuAsked = -1;
++    DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
++    gtNpcMenu.pMainMenuDialog = 0;
++    NPCMENU_BuildNpcMenu();
++    return 1;
++}
++static void NPCMENU_AddModRows(int nClassId)
++{
++    static int (__cdecl* const s_apfRows[4])() = { NPCMENU_ModRow0, NPCMENU_ModRow1, NPCMENU_ModRow2, NPCMENU_ModRow3 };
++    const int nRows = IBLIS_NpcMenuRows(nClassId);
++    for (int i = 0; i < nRows && i < 4; ++i)
++    {
++        Unicode wszLine[512];
++        const int nPrice = IBLIS_NpcMenuPrice(nClassId, i, STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), STAT_LEVEL, 0));
++        UNICODE_Sprintf(512, wszLine, D2LANG_GetStringFromTblIndex((unsigned short)IBLIS_NpcMenuString(nClassId, i, 0)), nPrice);
++        const int bEnough = nPrice <= STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), STAT_GOLD, 0) + STATLIST_UnitGetStatValue(CUNIT_GetPlayerUnit(), STAT_GOLDBANK, 0);
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog, wszLine, 15, 0, 0, 1, s_apfRows[i], bEnough);
++    }
++}
++
+ static __forceinline int NPC_FindIndex_Inline(D2UnitStrc* pNpc)
+ {
+     if(!pNpc)return -1;
+@@ -2698,9 +2757,25 @@
+     sub_005267E0(wszName,CUNIT_GetUnitName(NPC_GetInteractUnit_Inline()));
+     UNICODE_StrLen(wszName);
+     DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,wszName,21,0,4,1,0,0);
++    const int nModClass=gtNpcMenu.nInteractNpcClassId;   // Iblis Engine (0540)
++    if(gnModMenuAsked>=0 && gnModMenuAsked<IBLIS_NpcMenuRows(nModClass))
++    {
++        gtNpcMenu.nMenuState=1;
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,D2LANG_GetStringFromTblIndex((unsigned short)IBLIS_NpcMenuString(nModClass,gnModMenuAsked,1)),15,0,0,1,0,0);
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,D2LANG_GetStringFromTblIndex((unsigned short)IBLIS_NpcMenuString(nModClass,gnModMenuAsked,2)),15,0,0,1,NPCMENU_ModRowYes,1);
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,D2LANG_GetStringFromTblIndex((unsigned short)IBLIS_NpcMenuString(nModClass,gnModMenuAsked,3)),15,0,0,1,NPCMENU_ModRowNo,1);
++        return;
++    }
++    gnModMenuAsked=-1;
+     int nIndex=NPC_FindIndex_Inline(NPC_GetInteractUnit_Inline());
+     if(nIndex<0 || nIndex>=gnNpcIndexCount)return;
+     gtNpcMenu.nMenuState=1;
++    NPCMENU_AddModRows(nModClass);
++    if(gaNpcIndex[nIndex].nId!=nModClass && IBLIS_NpcMenuRows(nModClass))   // one with nothing of Diablo II's own to choose
++    {
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,D2LANG_GetStringFromTblIndex(0x102E),15,0,0,1,NPCMENU_NpcMenuCancel,1);
++        return;
++    }
+     for(int i=0;i<gaNpcIndex[nIndex].nCount-1;++i)
+     {
+         Unicode wszLine[512];
+@@ -3456,6 +3531,7 @@
+     pUnit->dwFlags &= ~2;
+     gnIblisTradeNpc = nNpcId;
+     gnIblisTradeFlags = nFlags;
++    gnModMenuAsked = -1;   // Iblis Engine (0540)
+     if (!UI_SetUIVar(8, 0, 0))
+     {
+         gtNpcMenu.nMenuState = 0;
+@@ -3560,6 +3636,7 @@
+         break;
+     }
+ 
++    gnModMenuAsked = -1;   // Iblis Engine (0540)
+     if (!UI_SetUIVar(8, 0, 0))
+     {
+         gtNpcMenu.nMenuState = 0;
+diff -ruN a/Source/D2Game/PLAYER/PlrSave2.cpp b/Source/D2Game/PLAYER/PlrSave2.cpp
+--- a/Source/D2Game/PLAYER/PlrSave2.cpp	2026-12-26 00:00:05.586804720 -0800
++++ b/Source/D2Game/PLAYER/PlrSave2.cpp	2026-12-26 00:00:05.586978913 -0800
+@@ -476,7 +476,8 @@
+     saveHeader.nSwitchRightSkillId = nSkillId;
+     saveHeader.nSwitchRightSkillItemIndex = PLRSAVE2_GetItemIndex(pGame, pPlayer, nGUID);
+ 
+-    saveHeader.nTown[pGame->nDifficulty] = CLIENTS_GetActNo(pClient) | 0x80;
++    int IBLIS_HomeAct(D2GameStrc* pGame, D2UnitStrc* pUnit, int nAct);   // Iblis Engine: SKILLS/Skills.cpp (0540)
++    saveHeader.nTown[pGame->nDifficulty] = (unsigned char)IBLIS_HomeAct(pGame, pPlayer, CLIENTS_GetActNo(pClient)) | 0x80;   // Iblis Engine (0540): the town he travelled from
+ 
+     memset(saveHeader.nComponent, 0xFF, 16);
+     memset(saveHeader.nCompColor, 0xFF, 16);
+diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-26 00:00:05.586073552 -0800
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-26 00:00:05.586474050 -0800
+@@ -2662,6 +2662,10 @@
+ extern "C" void IBLIS_GameQuestEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pAt, int nEvent, int nPreviousLevelId, int nExit,
+     const char* szMonster, int bUnique, int nSuperUnique, unsigned int nUnitId, const char* szItem, const char* szObject);
+ 
++extern "C" int IBLIS_NpcMenuRows(int nClassId);   // engine/platform/Mods.cpp (0540)
++const char* __stdcall FOG_GetLinkNodeText(D2TxtLinkStrc* pLink, int nIndex, int bUseFallback);
++int __stdcall UNITS_GetDistanceToOtherUnit(D2UnitStrc* pUnit1, D2UnitStrc* pUnit2);
++
+ // 0x00568060
+ int __fastcall PLRTRADE_HandleTradeButton(D2GameStrc* pGame, D2UnitStrc* pPlayer, unsigned short nButton, unsigned int nGold)
+ {
+@@ -2680,6 +2684,15 @@
+         return 0;
+     }
+ 
++    if (nButton >= 0x70 && nButton < 0x74)   // Iblis Engine (0540): a row of a mod's in a townsperson's menu, nGold who
++    {
++        D2UnitStrc* pNpc = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, nGold);
++        if (pNpc && pNpc->nAct == pPlayer->nAct && nButton - 0x70 < IBLIS_NpcMenuRows(pNpc->dwClassId) && UNITS_GetDistanceToOtherUnit(pPlayer, pNpc) <= 20)
++            IBLIS_GameQuestEvent(pGame, pPlayer, pPlayer, 9, -1, nButton - 0x70, FOG_GetLinkNodeText(sgptDataTables->pMonStatsLinker, pNpc->dwClassId, 0), 0, -1,
++                                 pNpc->dwUnitId, "", "");
++        return 0;
++    }
++
+     int nUnitType;
+     int nUnitGUID;
+     if (SUNIT_GetInteractInfo(pPlayer, &nUnitType, &nUnitGUID))
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 00:00:05.587591577 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 00:00:05.588823404 -0800
+@@ -3760,6 +3760,67 @@
+ // Iblis Engine 0301: one of the player's items recharged, its charged skills full, as Diablo II's own recharge
+ // (D2GAME_RechargeItem: the cube's recipe, a vendor's) does, its client told; 1 when a charge was added
+ int __fastcall D2GAME_RechargeItem(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem); // D2Game/ITEMS/ItemMode.cpp
++extern "C" int IBLIS_UserRechargeItem(unsigned int nItemId);
++// Iblis Engine 0540: the player to a level, in his act or another, as a waypoint takes him; 0 is home, the town of the act he first
++// travelled from. While he is in a mod's level he came to so, his save says that act, so his next game starts in its town.
++void __fastcall LEVEL_WarpUnit(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nDestinationLevelId, int nTileCalc);   // D2Game/GAME/Level.cpp
++unsigned char __stdcall DRLG_GetActNoFromLevelId(int nLevelId);
++int __stdcall DUNGEON_GetTownLevelIdFromActNo(unsigned char nAct);
++int __stdcall DUNGEON_GetLevelIdFromRoom(D2ActiveRoomStrc* pRoom);
++void __fastcall PLAYERSTATS_ResetToBaseStats(D2GameStrc* pGame, D2UnitStrc* pPlayer);
++static struct { D2GameStrc* pGame; int nGameId; unsigned int nPlayerId; int nAct; } gaIblisHomes[64];
++static int IBLIS_HomeSlot(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    for (int i = 0; i < 64; ++i)
++        if (gaIblisHomes[i].pGame == pGame && gaIblisHomes[i].nGameId == pGame->nGameId && gaIblisHomes[i].nPlayerId == pUnit->dwUnitId)
++            return i;
++    return -1;
++}
++int IBLIS_HomeAct(D2GameStrc* pGame, D2UnitStrc* pUnit, int nAct)
++{
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
++    const int i = pRoom && DUNGEON_GetLevelIdFromRoom(pRoom) > 136 ? IBLIS_HomeSlot(pGame, pUnit) : -1;
++    return i < 0 ? nAct : gaIblisHomes[i].nAct;
++}
++extern "C" int IBLIS_UserTravel(int nLevelId)
++{
++    D2UnitStrc* pUnit = gpIblisSkillUnit;
++    D2ActiveRoomStrc* pRoom = pUnit && gpIblisSkillGame && pUnit->dwUnitType == UNIT_PLAYER ? UNITS_GetRoom(pUnit) : 0;
++    if (!pRoom || nLevelId < 0 || nLevelId >= sgptDataTables->nLevelsTxtRecordCount)
++        return 0;
++    const int nFrom = DUNGEON_GetLevelIdFromRoom(pRoom);
++    int i = IBLIS_HomeSlot(gpIblisSkillGame, pUnit);
++    if (!nLevelId)
++        nLevelId = DUNGEON_GetTownLevelIdFromActNo((unsigned char)(i < 0 ? DRLG_GetActNoFromLevelId(nFrom) : gaIblisHomes[i].nAct));
++    if (nLevelId == nFrom)
++        return 0;
++    if (nLevelId > 136 && nFrom <= 136)
++    {
++        static int s_nNext;
++        if (i < 0)
++        {
++            i = s_nNext;
++            s_nNext = (s_nNext + 1) % 64;
++        }
++        gaIblisHomes[i].pGame = gpIblisSkillGame;
++        gaIblisHomes[i].nGameId = gpIblisSkillGame->nGameId;
++        gaIblisHomes[i].nPlayerId = pUnit->dwUnitId;
++        gaIblisHomes[i].nAct = DRLG_GetActNoFromLevelId(nFrom);
++    }
++    LEVEL_WarpUnit(gpIblisSkillGame, pUnit, nLevelId, 0);
++    pRoom = UNITS_GetRoom(pUnit);
++    return pRoom && DUNGEON_GetLevelIdFromRoom(pRoom) == nLevelId;
++}
++// Iblis Engine 0540: his skill and stat points back, as Akara gives them (UNIT/SUNITNPC.CPP), without her quest
++extern "C" int IBLIS_UserRespec()
++{
++    if (!gpIblisSkillUnit || !gpIblisSkillGame || gpIblisSkillUnit->dwUnitType != UNIT_PLAYER)
++        return 0;
++    SKILLS_ResetSkillsAndRefundPoints(gpIblisSkillGame, gpIblisSkillUnit);
++    PLAYERSTATS_ResetToBaseStats(gpIblisSkillGame, gpIblisSkillUnit);
++    SUNIT_AttachSound(gpIblisSkillUnit, 2, gpIblisSkillUnit);
++    return 1;
++}
+ extern "C" int IBLIS_UserRechargeItem(unsigned int nItemId)
+ {
+     if (!gpIblisSkillUnit || !gpIblisSkillGame || !gpIblisSkillUnit->pInventory)
+@@ -3916,8 +3977,11 @@
+ }
+ 
+ // gold added to the player's, up to what he can carry; the gold added
++int __fastcall SUNITNPC_SpendGold(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nCost);   // UNIT/SUNITNPC.CPP
+ extern "C" int IBLIS_UserGold(int nGold)
+ {
++    if (gpIblisSkillUnit && gpIblisSkillGame && nGold < 0)   // 0540: spent as in a shop, what he carries and then the stash's; the gold spent, 0 without enough
++        return nGold > -0x7FFFFFFF && SUNITNPC_SpendGold(gpIblisSkillGame, gpIblisSkillUnit, -nGold) ? -nGold : 0;
+     if (!gpIblisSkillUnit || nGold <= 0)
+         return 0;
+     const int nHas = STATLIST_UnitGetStatValue(gpIblisSkillUnit, STAT_GOLD, 0);
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-26 00:00:05.589386980 -0800
++++ b/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-26 00:00:05.589580540 -0800
+@@ -976,6 +976,8 @@
+     int bFarthest;         // 0509: the piece farthest from the level's middle, not the nth
+     int nNear;             // 0513: the piece nearest the level's first of this lvlprest.txt Def, or 0
+     int bExact;            // 0523: its object goes on the spot itself, whatever is there
++    const int* pnAt;       // 0540
++    int nAt;
+ };
+ unsigned short __stdcall COLLISION_CheckMask(D2ActiveRoomStrc* pRoom, int nX, int nY, unsigned short nMask); // 0x0064CB30
+ extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, int nFixture, void* pOut);
+@@ -1138,6 +1140,15 @@
+             return;
+         if (!nIs)
+             continue;
++        if (tFixture.nAt && pLevel->nDrlgType == 2 && pLevel->pPreset && pLevel->pPreset->pDrlgMap)   // 0540: a spot for each map the level may have picked
++        {
++            const int nPicked = pLevel->pPreset->pDrlgMap->nPickedFile;
++            if (nPicked >= 0 && nPicked < tFixture.nAt)
++            {
++                tFixture.nX = tFixture.pnAt[2 * nPicked];
++                tFixture.nY = tFixture.pnAt[2 * nPicked + 1];
++            }
++        }
+         int nX = 5 * pLevel->nPosX + tFixture.nX, nY = 5 * pLevel->nPosY + tFixture.nY;
+         if (tFixture.nPieces)
+         {

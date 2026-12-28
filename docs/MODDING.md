@@ -699,6 +699,110 @@ engine/patches/0484-iblis-crowns.patch; Iblis: Scions' Crown Theft and Regicide:
   chance to curse what it hits with Amplify Damage.
 - **`skill_regicide`**, a stat by name, from a passive: that percent more damage, of every kind, to champions, uniques, superuniques and bosses.
 
+### A crown shared, and carried in the weapon
+
+engine/patches/0485-iblis-stolen-crown.patch; Iblis: Scions' Stolen Crown and Crowned Blade. Both use the crown of the section above.
+
+- **The aura**: skill server do 200, on a row set up as Might's (`aura`, `immediate`, `perdelay`, `aurafilter`, `aurarangecalc`). `calc1` is how many of the crown's modifiers it gives, `calc2` how many percent
+  stronger, and `calc3` the monumod.txt row it gives while its wearer has no crown. The amounts are the `crown` column's at the aura's level.
+- `aurastate` is the wearer's state and `auratargetstate` the others'; one who wears such an aura gets nothing from another's. The wearer's first modifier is not counted twice: he has the better of the aura's and
+  the theft skill's. With event function 52 in `auraevent1` and `auraevent2` a shared `skill_crowncurse` works for the others too.
+- **The weapon**: skill server do 201 on a passive skill with an `aurastate`. Its `EMin` and `EMax` go into his weapon's damage, shared evenly among the elements of all his crown's modifiers: `crownelem` in
+  monumod.txt, a column of the engine's own, `fire`, `ltng`, `cold` or `all`. With none of them, `calc1` percent of it as magic damage. `calc2` is the length of the cold in frames.
+
+### A unique's aura, stolen, and a strike that steals life
+
+engine/patches/0486-iblis-aura-theft.patch; Iblis: Scions' Aura Theft and Mosquito's Kiss:
+
+- **The theft** is the held cast of "Skills copied from monsters" with skill server do 202 instead of 195 (start 71, client start 15 and do 122, `calc1`, `calc2` and `calc4` as there). It takes the aura of a
+  champion, unique or superunique with the Aura Enchanted modifier: whichever of the Paladin's auras is among its skills. The monster keeps its own.
+- **The aura** is kept as a skill id in a stat that the mod adds, `skill_crownaura` (`Saved` 1, `CSvBits` 9); a new one takes its place. For as long as he has the skill he wears it at level `calc3`, as
+  an item's aura is worn, so beside the aura of his right button. `blvl` in `calc3` is his hard points alone.
+- `srvoverlay` plays on him when he takes one. The mod strings `iblis_aura_got` and `iblis_aura_none` are what he sees.
+- **The strike**: skill server start 72 is start 32 (Bash) and also steals `aurastatcalc1` percent of the blow's damage as life, under the rules of an item's life steal. Do 203 is do 2 and also
+  gives back `aurastatcalc2` mana for a hit, whatever was hit.
+
+### A crown worth more from a harder difficulty, and a hexing hit
+
+engine/patches/0487-iblis-usurper.patch; Iblis: Scions' Usurper and Hexed Edge:
+
+- **Where it was taken**: with the stats `skill_crownfrom` and `skill_aurafrom` (`Saved` 1, `CSvBits` 2) in a mod, a crown and a stolen aura remember their difficulty. The same crown or aura can then be
+  taken again in a higher one. One from before there were such stats counts as Normal's.
+- **The passive**: skill server do 204. `calc1`, `calc2` and `calc3` are the percent that a crown taken in Normal, Nightmare and Hell gives more, to the thief and to a shared crown's party;
+  `aurastatcalc1` and `aurastatcalc2` the levels more of an aura taken in Nightmare and Hell, up to level `calc4`.
+- **The hex**: skill server do 205 puts `aurastate` on the caster for `auralencalc` frames. With event function 53 in `auraevent1` (`domeleedamage`) and `auraevent2` (`domissiledamage`), the first hit
+  of his weapon ends it and puts `auratargetstate` on the monster for `calc2` frames: `calc1` percent slower to move and attack (half of that for a boss), and no life regained. A monster that Prevent
+  Monster Heal leaves alone (monstats.txt's `nopreventmonsterheal`) goes on healing.
+
+### Two crowns at once, and a sweep to look at
+
+engine/patches/0488-iblis-twin-crowns.patch; Iblis: Scions' Twin Crowns and Molten Edge:
+
+- **The second crown**: with the stats `skill_crownb1` to `skill_crownb3` (`Saved` 1, `CSvBits` 8) and `skill_crownbfrom` (2 bits) in a mod, a new crown sends the one before it there. The same crown from a
+  higher difficulty only takes its own place.
+- **Wearing it**: skill server do 206 puts `aurastate` on the caster for `auralencalc` frames. Meanwhile the second crown's first modifier is his at the theft skill's level, do 200's aura shares as many of
+  its modifiers as of the first's, and do 201's weapon has the elements of both. With no second crown it does nothing and says `iblis_twin_none`; use `usemanaondo`, so that it costs nothing
+  then. `iblis_twin_got` goes before the second crown's names.
+- **The sweep**: skill client do 123 sends `cltcalc1` of `cltmissilea` out over the `cltcalc2` degrees in front of the caster. They are only to look at: pair it with a server function that hits what is in
+  front of him, as do 164 does (Cleave: `calc5` of `calc6` of the circle, `calc7` further than a blow reaches).
+
+### Inferno as a cone, a flame that wears resistance down, a bolt that returns mana
+
+engine/patches/0489-iblis-fetish-flame.patch; Iblis: Scions' Fetish Flame and Gloam Drain:
+
+- **The cone**: `flamecone` in skills.txt, a column of the engine's own, on a skill with Inferno's functions (server start 11 and do 19, client start 15 and do 24): how many degrees wide it is. Beside
+  each flame to the target goes a second one, by turns further to either side.
+- **The wear**: missile server hit 69 (`pSrvHitFunc`). Each hit takes the skill's `calc3` percent more off the monster's fire resistance, `calc4` at most, in the skill's `auratargetstate`, until `auralencalc`
+  frames after the last hit. An immune monster loses a fifth of it, as with Lower Resist. Needs the stat `skill_statestacks` in the mod to count in.
+- **The mana**: missile server hit 70 gives the player the skill's `calc1` mana for each hit, and shows the skill's `srvoverlay` on what was hit.
+- After either the missile goes on, unless it has `CollideKill`.
+
+### A heal for an ally or oneself
+
+engine/patches/0490-iblis-mercy.patch; Iblis: Scions' Zakarum's Mercy. Skill server do 207 gives `calc1` life to the ally that the caster aims at (a player, a hireling or a pet; the row needs `TargetAlly`
+and `TargetPet`), or to himself when he aims at nobody of his own, and shows the skill's `srvoverlay` on the one healed.
+
+### A pet that is a bomb, and a chain that returns mana
+
+engine/patches/0491-iblis-doll-bomb.patch; Iblis: Scions' Doll Bomb and Wisp Chain:
+
+- **The bomb**: `bombskill` in monstats.txt, a column of the engine's own, on a pet with the AI `Totem`: the Id of a skill of its owner's. The pet walks to the enemy nearest to it, within 24 sub-tiles, and
+  there leaves the skill's `srvmissilea` where it stands, at the owner's level of the skill, and dies. After 10 seconds it bursts wherever it is. With no enemy near it stays with its owner. The missile is
+  the blast: one with `Range` 1, `AlwaysExplode` and server hit 3 with a radius in `sHitPar1`, and `ResultFlags` 5, or it does no damage.
+- **The chain**: missile server hit 71 on a missile of Chain Lightning's functions (skill server do 26, client do 27) also gives the player the skill's `calc2` mana for each enemy it hits, and shows the skill's
+  `srvoverlay` on it. `calc1` is how many it hits, as there.
+
+### Pets that heal and pets that strike
+
+engine/patches/0492-iblis-helpers.patch; Iblis: Scions' Bound Hierophant and Lantern Wisp. Two columns of the engine's own in monstats.txt, on a pet with the AI `Totem`, which follows its owner as the
+druid's spirits do. Each holds the Id of a skill of its owner's, and works at his level of it; `calc3` is the frames between two uses and `aurarangecalc` how far from the pet it reaches, in sub-tiles.
+
+- **`healskill`**: when a player, hireling or pet of its owner's side, or he himself, is wounded near it, the pet uses its own `Skill1` in `Sk1mode`; give that skill server do 208, which heals all of
+  those by the owner's skill's `calc1` life and shows its `srvoverlay` on each.
+- **`strikeskill`**: the pet sends the skill's `srvmissilea` at the enemy in sight with the smallest share of its life left; between equals, the one its owner aims at, then the nearest. The damage and the
+  kill are its owner's.
+- **Missile server hit 72**, for that missile: it hits only the one it was sent at, shows the skill's `srvoverlay` on it, and kills it outright at `calc1` percent of its life or less, unless it is a boss
+  (`boss` or `primeevil` in monstats.txt).
+
+A pet of skill server do 173 leaves after the skill's `auralencalc` frames, and the skill's `aurastate` is put on the pet: Lantern Wisp is the invisible `k9` with an overlay of 16 directions in that state.
+
+### A pack of bombs, and a pool that holds
+
+engine/patches/0493-iblis-doll-parade.patch; Iblis: Scions' Doll Parade and Drowning Pool:
+
+- **Skill server do 209**: `petmax` of the skill's `summon` at once where the player points, each a pet with `bombskill` (above) naming this skill. The enemies within `aurarangecalc` sub-tiles of the place
+  are shared out among them, the nearest first, and round again when there are more pets than enemies; with `calc3` above 0 at most that many go to each (engine/patches/0494). One whose enemy dies on the
+  way goes for the nearest.
+- **`Param3` above 0 on a missile of server do 51** (quicksand and caltrops): an enemy without the skill's `auratargetstate` is held where it stands for the skill's `calc2` frames before it is slowed. It is
+  not held again while that state lasts. Bosses, champions and uniques are only slowed.
+- **Client do 81**: with a `CltSubMissile2`, the first ones it lays face eight ways in turn, and every `CltParam3` frames one of the second comes up at one of the same spots. Poison that such a missile deals
+  over and over should have its `EMin` and `EMax` alike: 1.14d doesn't renew a poison with a weaker one, so a range leaves gaps.
+
+### A thief who has it already
+
+engine/patches/0494-iblis-have-it.patch: the casts that copy a skill, a crown or an aura (server do 195, 199 and 202) tell a monster with nothing to take from one whose skills, crown or aura the player has.
+The mod strings `iblis_imprint_have`, `iblis_crown_have` and `iblis_aura_have` are shown over his head in the second case, `iblis_imprint_none`, `iblis_crown_none` and `iblis_aura_none` in the first.
+
 ### A blow that rallies his pets
 
 A skills.txt row with server do function 175 (engine/patches/0302-rally-pets.patch; Iblis: Scions' Taskmaster's
@@ -1419,7 +1523,9 @@ framework step D4 in docs/DARKENING.md). Its `places` entry names three files:
   his facing, to mark what he sees); and while the automap is open, again to draw (bDraw 1) with `DrawLine` and
   `SetPixel` in the place's own colour indexes, each drawn as its nearest Diablo II colour. It is given the level as
   the engine keeps it (squares, pillars, SOL) and the megatiles its level.generate gave (`pMegatiles` in the request,
-  since 0309), so it reads nothing the server's thread may change. Diablo II's automap text (the level's name) stays.
+  since 0309), so it reads nothing the server's thread may change. Since engine/patches/0629 it also gets the local
+  player's unit id and the level's top corner in sub-tiles, so a `missile.move` behaviour running on the client can have
+  the map mark squares for its owner alone. Diablo II's automap text (the level's name) stays.
   The Darkening's levels give Diablo's map.
 - **Not yet:** the automap of a place drawn from a map (Old Tristram has Diablo II's).
 
@@ -1542,6 +1648,31 @@ as its `Class` and `StaffMods` gives its items skills of that class, as Diablo I
 them by their place among a class's thirty; for a class with another number of skills they go by `reqlevel` (1, 6, 12, 18, 24,
 30), from the nearest tier below when the one rolled has none left. An item a behaviour names gets them too, though it has
 no other skills of the game's own (0326).
+
+**A mod's townsperson who hires men out** (engine/patches/0535-mod-hirers.patch) needs no code: add rows to hireling.txt (`Version` 100) with his monstats.txt Id
+as `Seller`, and a click on him opens Diablo II's hire menu, with the player's fallen man to bring back above it. `Class`, the man's own monster, may be an Id
+too. Give the rows an `Act` no shipped hireling has (4), `Id`s of their own past 29, each Id's rows together and the Ids going up, and `NameFirst` and
+`NameLast` two strings of the mod's with the names between them next to one another in its file: more than ten, at most 69. A character's save keeps the
+Id and the name's number, so keep the Ids, and keep the names first in the mod's strings. 
+
+**A trader who recharges items** (engine/patches/0539-rechargers.patch) needs no code either. The manifest's `"rechargers"` is a list of
+
+    { "npc": "jamella", "perSkillLevelSquared": 5, "perItemLevel": 1,
+      "rarity": { "magic": 1, "rare": 1.5, "crafted": 1.5, "tempered": 1.5, "set": 2, "unique": 2, "runeword": 2 },
+      "strings": ["MyRecharge", "MyRechargeAll", "MyRechargeCost", "MyRechargeAsk"] }
+
+`npc` is the monstats.txt Id of a townsperson who already has a shop (the mod must patch monstats.txt). Her shop gets a smith's two buttons, which fill charges and
+mend nothing. A missing charge costs (`perSkillLevelSquared` x the skill's level squared + `perItemLevel` x the item's level) x the rarity's factor (1 where none is
+given), less the buyer's share off prices; an item's price is rounded to whole gold. As with a smith, an ethereal item isn't taken, and the second button does what
+is worn. The strings are the button, the second button with `%d` for its price, the words before an item's price, and the question's first line.
+
+**A mercenary with a body of the mod's own** (engine/patches/0537-mod-mercenaries.patch): name a monster the mod adds as the rows' `Class`, and he is one of
+Diablo II's mercenaries: equipped, healed, revived, saved and drawn with his bag as they are. In monstats.txt give him the `Hireable` AI and `aip1` 2 for a man
+who fights hand to hand or 1 for one who keeps his distance (D2R's meaning of it). hireling.txt's `WType1` and `WType2`, which 1.14d never reads, name the item
+types he may hold (itemtypes.txt codes); with a shield among them he takes one-handed weapons only, as the Iron Wolves do. `NoShldBlock` and a blank `ToBlock`
+let him block with his shield's own chance. In monstats2.txt list each piece's looks (`LGv` "hvy,med"). As with the shipped five, he always has the
+first head, body, weapon and shield, and of every other piece one at random whenever the game makes him, whatever he wears. Only the names in compcode.txt work there; `fileAliases` can point one at any art. His portrait is
+pettype.txt's: on the row `hireable`, `mclass4` (the free one of four) with his monstats.txt Id and `micon4` with a file of data\global\ui\Hireables.
 
 **Diablo II's trade window for a mod's townsperson** (engine/patches/0290-mod-traders.patch), from a `quest.event`
 behaviour, such as a row of the box above. `TradeBegin(npcId)` empties the player's own stock at him, `TradeAdd(&item,
@@ -1916,7 +2047,8 @@ A mod puts an object, a townsperson or guards in any level, Diablo II's own incl
   (engine/patches/0509-quest-places.patch), `"near": 811` the one nearest the level's first piece of that `Def`
   (engine/patches/0513-pieces-near.patch). A level with none of them goes without the fixture. `at` is a spot in sub-tiles from the
   piece's corner (without it, the piece's middle), or with no `pieces` from the level's corner, for a level that is
-  always the same map. `"exact": true` puts an `object` with an `at` on that spot itself, clear or not, as a piece of a bridge needs
+  always the same map; or a list of them, `[[135, 41], [154, 65]]`, for one that picks among a few, a spot for each `File1`, `File2` ... of its
+  lvlprest.txt row (0540). `"exact": true` puts an `object` with an `at` on that spot itself, clear or not, as a piece of a bridge needs
   (engine/patches/0523-rising-road.patch).
 - **What:** `object` (an objects.txt `Name`) goes on the nearest spot in the room that is clear all round and joined to
   open ground, so never on a ledge; `monster` (a monstats.txt `Id`) stands on the spot itself, as a townsperson does
@@ -1932,6 +2064,35 @@ A mod puts an object, a townsperson or guards in any level, Diablo II's own incl
 A mod's own object needs two things of its tables: rows 573 to 582 of objects.txt are 1.14d's numbers for its random
 shrine and chest spawners, so a mod's objects come after ten empty rows (`Name` dummy, `Token` NU0); and objtype.txt gives
 an object its art token by the same row number, so it gets the same rows.
+
+### A townsperson's menu
+
+`"npcMenus"` (engine/patches/0540-npc-menus-travel.patch) adds up to four rows to the menu of anyone who can be talked to, above what Diablo II
+has there; a mod's own townsperson needs nothing else to have one:
+
+```json
+"npcMenus": [
+  { "npc": "my_crier", "rows": [ { "text": "MyEnterHall" } ] },
+  { "npc": "my_seer", "rows": [
+    { "text": "MyRespec", "goldPerLevelSquared": 50, "ask": ["MyRespecAsk", "MyYes", "MyNo"] } ] } ]
+```
+
+- `npc` is a monstats.txt `Id`, `text` a string key. `goldPerLevelSquared` times the player's level squared is the price put where the text has
+  `%d`; without that much, carried and in his stash, the row can't be chosen. `ask` puts a question in the menu's place first: its text, yes and no.
+- A chosen row ends the talk and comes to the mod's `quest.event` behaviour as `IBLIS_QUEST_MENU`, `szMonster` who it was and `nExit` the row, 0 up.
+  The engine takes no gold: the mod does, with `UserGold` of less than 0, and says so if there isn't enough.
+- `UserTravel(level)` sends that player to a level of any act, so one hall can serve every town, and `UserTravel(0)` home, to the town of the act he
+  left; a game saved in the level starts there too. The level is a place with `"town": true` and `"fromOpen": false`, and a levels.txt `Position` of 1
+  has him arrive at its map's own start tile (orientation 10, style 30, sequence 0). `UserRespec()` gives back his skill and stat points as Akara does.
+
+- **A list in the menu** (engine/patches/0541-npc-lists.patch): with `"list": true` a row keeps the talk open, and the mod answers its
+  `IBLIS_QUEST_MENU` event with a list of its own, `QuestMenuText` and `QuestMenuShow` as for Diablo's store box. It stands in the menu's place, under
+  the townsperson's name and above Cancel, with at most 8 rows. A row chosen in it is the next event, `nUnitId` the id the list was shown with; the mod
+  shows another list or ends the talk with `QuestMenuClose()`.
+
+From a kill event (0541), `QuestMonsterKind()` tells a champion, a unique and a unique's minion apart (`IBLIS_KIND_CHAMPION`, `_UNIQUE`, `_MINION`), and
+`QuestMonstersLeft(level)` counts what is left in a level as the Den of Evil's quest does, -1 while parts of it haven't been seen.
+`UserMessageText(text)` is `UserMessage` with the mod's own words.
 
 ### An object that rises
 
@@ -2186,6 +2347,38 @@ cast, block or be thrown back, and is drawn standing still; the state's `colorpr
 his own skill gives him; blows still hurt him, unless a `worn.effect` of a stat of the state takes them. One such state is looked for.
 `SkillStateSooner(nUnitType, nUnitId, szState, nFrames)`, from a `skill.cast` behaviour, ends a unit's state so many frames sooner.
 
+**A palm's blow, and who is before him** (engine/patches/0620), from a `skill.cast` behaviour. `SkillFront(nX, nY, nRange, nParts, ...)` lists the caster's enemies in sight within `nRange`
+sub-tiles and `nParts` 64ths of a circle about the way to a point, the nearest first. `SkillPalmHit(nUnitType, nUnitId, nPercent, nToHit)` strikes one with his bare hands, whatever he holds:
+his gloves' damage ("Gloves that strike"), rolled to hit and blocked as a melee blow is, from any distance. `WornWeapon` says bare hands while it lands. `WornWears("tors")`, from a
+`worn.effect` or `worn.item` behaviour, is 1 while he wears an item of that itemtypes.txt kind anywhere.
+
+**A charge that ends in a palm's blow** (engine/patches/0621): the skills.txt column **`PalmHit`** 1 on a skill with Charge's functions: a player's charge ends in `SkillPalmHit`'s blow,
+`calc1` percent harder and with the row's `ToHit` and `LevToHit`, and throws nobody back. Not for a charge that runs through the line (`ThroughStat`).
+
+**What a monster leaves as it dies** (engine/patches/0622): the states.txt column **`DeathMissile`** (a missiles.txt row's name): a monster that dies in that state leaves the missile where
+it stands, whoever killed it. The missile is of the unit that put the state on it, with the state's skill and level; give its row `ClientSend` so that it is drawn.
+Its `missile.move` behaviour has the dead one's most life in `nDeadLife` on the server (engine/patches/0623).
+
+**A swing that takes in those beside** (engine/patches/0624): `IBLIS_WORN_SWING` asks a `worn.effect` or `worn.item` behaviour as the plain attack's blow is about to fall, with
+or without a target, never for a bow. `WornSideBlows(nPercent, nToHit)`, from there, has the swing also strike the nearest enemy to each side of the way he strikes that a
+melee blow reaches, for `nPercent` of what the weapon does, each rolled to hit for itself. As Hellfire's Monk does with a staff.
+
+**Beside whom he strikes, at once** (engine/patches/0625): while a player is in a state with the states.txt column **`DashStrikes`**, a skill of a melee blow's reach (skills.txt `range`
+h2h; the plain attack without a bow) used on an enemy up to that many sub-tiles off, with no wall or door between, sets him beside it instead of having him walk there, and the blow falls. **`DashMissile`**, a missiles.txt
+row's name, is laid on every sub-tile of the way. Skills of no reach of their own (`none`) and those that shoot stay as they are.
+
+**A unit nothing harms** (engine/patches/0626): while the itemstatcost.txt stat **`state_unharmed`** is above 0 on a unit (a state gives it), no hit of another unit's, blow, missile or spell,
+takes life or mana from him, chills, stuns, poisons, staggers or throws him back, and nothing answers it as a hit. What a skill of his own costs him still counts. Poison and the like already on
+him go on, and curses still take: end the first with `SkillStateSooner`, and give him `curse_resistance` 100 against the second. `state_untouched` (0611) is its lesser: blows and arrows alone.
+
+**The fallen raised** (engine/patches/0628): `SkillRaise(nX, nY, nRange, nLifePercent, nManaPercent, ...)`, from a player's `skill.cast` behaviour, has the dead player nearest that point stand up
+where he fell, if he is in the caster's level, no enemy of his and hasn't pressed Escape yet. What his body held and the experience in it are his again, as when he finds it. A hardcore player stays dead. With no player there the
+caster's own dead mercenary comes back beside him, as a hirer brings one back but without the gold. It tells who and where he is, so the behaviour can go on with him (a state, a missile), and returns 0 with no one to raise.
+
+**A unit made of light** (engine/patches/0619): while a unit is in a state with the states.txt column **`LightRamp`**, 2 to 8 colours from dark to bright (`"4,12,76;120,130,250;255,255,255"`), its
+picture is drawn in those colours by its own brightness, whatever it wears, at full light. The brightness runs through it in waves, a little over a second each, and it glows about its edge
+in the ramp's darkest colours. Black stays, so Diablo's sprites keep the shadow in their picture. Up to four such states.
+
 **A unit no blow touches** (engine/patches/0611): while the itemstatcost.txt stat **`state_untouched`** is above 0 on a unit (a state gives it), every melee
 blow at it misses, and every arrow (a missile with `ToHit` and no `EType`) and every other missile that carries no elemental damage. Spells reach it.
 
@@ -2205,6 +2398,12 @@ from where it is to where it is headed, `nPixels` at the middle. Only the pictur
 **What he holds** (engine/patches/0615): `WornItemType("staf")`, from a `worn.effect` or `worn.item` behaviour, is 1 while he holds an item of that itemtypes.txt kind in either
 hand. A passive's own `passiveitype` binds a stat to blows with such a weapon: Diablo II keeps it where a spell's damage doesn't look, so a mastery of an element
 "while holding a staff" is a state given while this is 1 (`WornState`).
+
+**A staff's charges as fuel, and one skill that casts another** (engine/patches/0618), from a `worn.effect`, `worn.item` or `skill.cast` behaviour. `HeldCharges("staf", nSpend, ...)`
+finds the first charged skill with `nSpend` charges left on an item of that itemtypes.txt kind in either hand, takes them, tells his client, and gives the skill's name and level and the
+charges left; -1 without one, and 0 for `nSpend` only asks. `OwnSkillLevel` is his level in a skill. `CastAs(szSkill, nLevel, bAtTarget, nX, nY)` casts another skill as an item does, for
+nothing and whether he has it or not, at a place or at the other unit of a worn behaviour. It leaves from him, as with items that cast on striking. It gives 0 for a skill no item can cast:
+one whose skills.txt `ItemEffect` is empty. A blow taken whole by Energy Shield is still `IBLIS_WORN_STRUCK`, with `nDamage` 0.
 
 **A mastery of magic** (engine/patches/0616): the stat `passive_mag_mastery`, which 1.14d's itemstatcost.txt has and its code never reads, adds its percent to a skill's or
 missile's magic damage as `passive_fire_mastery` does to fire.

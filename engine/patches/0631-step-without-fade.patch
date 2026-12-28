@@ -1,0 +1,26 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp
++++ b/Source/D2Game/SKILLS/Skills.cpp
+@@ -3309,11 +3309,21 @@
+     return 1;
+ }
+ 
++void __fastcall PLRMSG_SendUnitPosition(D2UnitStrc* pUnit, D2ClientStrc* pClient, unsigned char bReassign); // 0x00548010
+ extern "C" int IBLIS_SkillMove(int nX, int nY)
+ {
+     if (!gpIblisSkillUnit)
+         return 0;
+-    return SUNIT_TeleportUnit(gpIblisSkillGame, gpIblisSkillUnit, 0, nX, nY, 0, 0) ? 1 : 0;
++    // (0631) the client leaves out the fade of a long journey only for the `warp` skill in his hand (D2Client's CUNIT_SetUnitPosition); a `warp`
++    // skill that acts for him from elsewhere (an item's cast, CastAs, its missile) has none either
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(gnIblisSkillId);
++    D2SkillStrc* pUsed = UNITS_GetUsedSkill(gpIblisSkillUnit);
++    const int bNoFade = pTxt && (pTxt->nFlags[38 >> 3] & gdwBitMasks[38 & 7]) && (!pUsed || SKILLS_GetSkillsTxtRecordFromSkill(pUsed) != pTxt);
++    if (!SUNIT_TeleportUnit(gpIblisSkillGame, gpIblisSkillUnit, 0, nX, nY, 0, bNoFade))
++        return 0;
++    if (bNoFade && gpIblisSkillUnit->dwUnitType == UNIT_PLAYER)   // SUNIT_TeleportUnit's sync goes to the others then
++        PLRMSG_SendUnitPosition(gpIblisSkillUnit, UnitGetClient(gpIblisSkillUnit, __FILE__, __LINE__), 0);
++    return 1;
+ }
+ 
+ extern "C" int IBLIS_SkillState(int nUnitType, unsigned int nUnitId, const char* szState, int nFrames, const char* szStat, int nValue)

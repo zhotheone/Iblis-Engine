@@ -1,0 +1,18 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 01:15:48.471395575 -0800
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 01:15:45.888472893 -0800
+@@ -2363,12 +2363,12 @@
+ // 1 when a behaviour was asked; *pnPercent is scaled by each that was, *pbKeep set by any
+ extern "C" int IBLIS_WornEvent(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nEvent, D2UnitStrc* pTarget, int bMissile, int nDamage, int* pnPercent, int* pbKeep)
+ {
+-    static int s_anStats[16];
++    static int s_anStats[64];   // Iblis Engine (0627): 16 until then, and a behaviour past them was never asked
+     static int s_nStats = -1;
+     if (s_nStats < 0)
+     {
+         s_nStats = 0;
+-        for (const char* sz; s_nStats < 16 && (sz = IBLIS_ModWornStat(s_nStats)) != 0; ++s_nStats)
++        for (const char* sz; s_nStats < 64 && (sz = IBLIS_ModWornStat(s_nStats)) != 0; ++s_nStats)
+             s_anStats[s_nStats] = IBLIS_StatIdByName(sz);
+     }
+     if (!s_nStats || !pGame || !pPlayer || pPlayer->dwUnitType != UNIT_PLAYER || gpIblisWornPlayer)

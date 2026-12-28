@@ -1,0 +1,197 @@
+diff -ruN a/Source/D2Client/UNIT/Missile.cpp b/Source/D2Client/UNIT/Missile.cpp
+--- a/Source/D2Client/UNIT/Missile.cpp	2026-12-25 20:23:40.350294527 -0800
++++ b/Source/D2Client/UNIT/Missile.cpp	2026-12-25 20:23:40.426291031 -0800
+@@ -8864,7 +8864,8 @@
+ static const int gbIblisCltHit15 = ((gpfnCltHitFuncs[15] = (CLTHITFUNC)&MISSILE_CltHit15_Bounce), 1);
+ 
+ // Iblis Engine: things strewn on the ground, missile client do 81 (engine/patches/0469; Iblis: Scions' Caltrops): once, CltParam2 (32 at most)
+-// of its CltSubMissile1 up to CltParam1 sub-tiles round it, each to last as long as it does
++// of its CltSubMissile1 up to CltParam1 sub-tiles round it, each to last as long as it does. With a CltSubMissile2 (engine/patches/0493; Iblis:
++// Scions' Drowning Pool) they face each their own way, and every CltParam3 frames one of those comes up at one of the spots.
+ static void __fastcall MISSILE_CltDo81_Strewn(D2UnitStrc* pMissile)
+ {
+     static const signed char aSpot[32][2] = { {8,0},{-10,9},{2,-18},{13,17},{-24,-4},{22,-14},{-7,28},{-14,-27},{31,11},{-32,13},{16,-33},{11,37},{-35,-20},{41,-9},{-25,35},{-6,-44},
+@@ -8891,9 +8892,28 @@
+             {
+                 MISSILE_SetTotalFrames(pOne, nLeft);
+                 MISSILE_SetCurrentFrame(pOne, nLeft);
++                if (pTxt->wCltSubMissile[1] >= 0)
++                    PATH_SetDirection(pOne->pDynamicPath, (i & 7) * 8);
+             }
+         }
+     }
++    if (pTxt && pOwner && pTxt->wCltSubMissile[1] >= 0 && pTxt->dwCltParam[2] > 0)
++    {
++        const int nFrame = MISSILE_GetCurrentFrame(pMissile), n = nFrame / pTxt->dwCltParam[2] * 11 & 31;
++        if (nFrame > 14 && !(nFrame % pTxt->dwCltParam[2]))
++        {
++            D2MissileStrc tParams;
++            memset(&tParams, 0, sizeof(tParams));
++            tParams.dwFlags = 0x40000021;
++            tParams.pOwner = pOwner;
++            tParams.pOrigin = pMissile;
++            tParams.nMissile = pTxt->wCltSubMissile[1];
++            tParams.nX = tParams.nTargetX = GetUnitXPosition_Inline(pMissile) + aSpot[n][0] * pTxt->dwCltParam[0] / 64;
++            tParams.nY = tParams.nTargetY = GetUnitYPosition_Inline(pMissile) + aSpot[n][1] * pTxt->dwCltParam[0] / 64;
++            tParams.nSkillLevel = 1;
++            MISSILE_CreateClientMissile(&tParams);
++        }
++    }
+     MISSILE_CltDoCommon(pMissile);
+ }
+ static const int gbIblisCltDo81 = ((gpfnCltDoFuncs[81] = &MISSILE_CltDo81_Strewn), 1);
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 20:23:40.328655094 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 20:23:40.428378084 -0800
+@@ -7396,6 +7396,10 @@
+ // With Param1 above 0 it is spikes on the ground (engine/patches/0469; Iblis: Scions' Caltrops): nobody is moved, and every
+ // Param1 frames each in it takes the missile's damage, as from a storm (do 52, below).
+ void __fastcall IBLIS_QuicksandHold(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nX, int nY, int nSkillId, int nSkillLevel, int bStay, int bPull);
++// With Param3 above 0 (engine/patches/0493; Iblis: Scions' Drowning Pool) one that is not slowed by such a skill yet is first held where it stands
++// for the skill's calc2 frames, a boss aside.
++void __fastcall IBLIS_HoldStill(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nHold);
++int __fastcall IBLIS_SlowFor(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel, int nHold);
+ static int __fastcall MISSMODE_IblisSrvDo51_Quicksand(D2GameStrc* pGame, D2UnitStrc* pMissile)
+ {
+     D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
+@@ -7426,6 +7430,12 @@
+                 apHeld[j] = apHeld[j - 1];
+                 apHeld[j - 1] = pSwap;
+             }
++        if (sgptDataTables->pMissilesTxt[pMissile->dwClassId].dwParam[2] > 0 && pSkill->wAuraTargetState > 0)
++            for (int i = 0; i < nHeld; ++i)
++                if (!STATES_CheckState(apHeld[i], pSkill->wAuraTargetState) && IBLIS_SlowFor(pGame, pOwner, apHeld[i], nSkill, nLevel, 15) == 1 && apHeld[i]->dwUnitType == UNIT_MONSTER)
++                {
++                    IBLIS_HoldStill(pGame, pOwner, apHeld[i], SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[1], nSkill, nLevel));
++                }
+         for (int i = 0; i < nHeld; ++i)
+             IBLIS_QuicksandHold(pGame, pOwner, apHeld[i], nX, nY, nSkill, nLevel, nHurt > 0, nEvery > 0);
+     }
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 20:23:40.334989784 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 20:23:40.443062235 -0800
+@@ -6146,6 +6146,26 @@
+     }
+ }
+ 
++// Iblis Engine: a monster held, stunned where it stands, for so many frames (0471; its own function since 0493)
++void __fastcall IBLIS_HoldStill(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pTarget, int nHold)
++{
++    if (nHold <= 0 || STATES_CheckState(pTarget, STATE_UNINTERRUPTABLE))
++        return;
++    if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, STATE_STUNNED))
++        STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + nHold);
++    else if (D2StatListStrc* pNew = STATLIST_AllocStatList(pGame->pMemoryPool, 2, pGame->dwGameFrame + nHold, pUnit->dwUnitType, pUnit->dwUnitId))
++    {
++        STATLIST_SetState(pNew, STATE_STUNNED);
++        STATLIST_SetStatRemoveCallback(pNew, SKILLS_RemoveStateAndRefreshPassives);
++        D2COMMON_10475_PostStatToStatList(pTarget, pNew, 1);
++        STATES_ToggleState(pTarget, STATE_STUNNED, 1);
++    }
++    EVENT_SetEvent(pGame, pTarget, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + nHold, 0, 0);
++    D2ModeChangeStrc tMode;
++    MONSTERMODE_GetModeChangeInfo(pTarget, 1 /* neutral */, &tMode);
++    D2GAME_ModeChange(pGame, &tMode, 1);
++}
++
+ // Iblis Engine: a snare, skill server do 188 (engine/patches/0471; Iblis: Scions' Root Snare, whose trap casts it): the user's target, or
+ // the enemy nearest him within aurarangecalc sub-tiles, is slowed by the skill's calc1 percent (hit 67's slow, 0470) and held, stunned where it
+ // stands, for auralencalc frames; a boss is only slowed. The player whose trap it is marks it (0464).
+@@ -6164,22 +6184,8 @@
+     int nHold = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
+     nHold = nHold < 1 ? 1 : nHold > 250 ? 250 : nHold;
+     const int nSlowed = IBLIS_SlowFor(pGame, pUnit, pTarget, nSkillId, nSkillLevel, nHold);
+-    if (nSlowed == 1 && !STATES_CheckState(pTarget, STATE_UNINTERRUPTABLE))
+-    {
+-        if (D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, STATE_STUNNED))
+-            STATLIST_SetListExpireFrame(pList, pGame->dwGameFrame + nHold);
+-        else if (D2StatListStrc* pNew = STATLIST_AllocStatList(pGame->pMemoryPool, 2, pGame->dwGameFrame + nHold, pUnit->dwUnitType, pUnit->dwUnitId))
+-        {
+-            STATLIST_SetState(pNew, STATE_STUNNED);
+-            STATLIST_SetStatRemoveCallback(pNew, SKILLS_RemoveStateAndRefreshPassives);
+-            D2COMMON_10475_PostStatToStatList(pTarget, pNew, 1);
+-            STATES_ToggleState(pTarget, STATE_STUNNED, 1);
+-        }
+-        EVENT_SetEvent(pGame, pTarget, EVENTTYPE_REMOVESTATE, pGame->dwGameFrame + nHold, 0, 0);
+-        D2ModeChangeStrc tMode;
+-        MONSTERMODE_GetModeChangeInfo(pTarget, 1 /* neutral */, &tMode);
+-        D2GAME_ModeChange(pGame, &tMode, 1);
+-    }
++    if (nSlowed == 1)
++        IBLIS_HoldStill(pGame, pUnit, pTarget, nHold);
+     D2UnitStrc* pOwner = pUnit->dwUnitType == UNIT_MONSTER ? AIGENERAL_GetMinionOwner(pUnit) : pUnit;
+     if (pOwner && pOwner->dwUnitType == UNIT_PLAYER)
+         IBLIS_MarkAsOwn(pGame, pOwner, pTarget);
+@@ -8022,3 +8028,72 @@
+     return 1;
+ }
+ static const int gbIblisSrvMercy = (SKILLS_RegisterSrvDoFunction(207, &SKILLS_IblisSrvDo207_Mercy), 1);
++
++// Iblis Engine (engine/patches/0493): skill server do 209, a pack of pets that are bombs (0491; Iblis: Scions' Doll Parade): petmax of the skill's summon where he points, each
++// sent at an enemy of its own of those within aurarangecalc sub-tiles of the place, the nearest first; with more pets than enemies they go round again.
++static int __fastcall SKILLS_IblisSrvDo209_Parade(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pUnit || pUnit->dwUnitType != UNIT_PLAYER || (signed char)pTxt->nPetType <= 0 || (signed char)pTxt->nPetType >= sgptDataTables->nPetTypeTxtRecordCount)
++        return 0;
++    int nX = 0, nY = 0, nMode;
++    if (!D2GAME_GetXAndYFromTargetUnit(pGame, pUnit, &nX, &nY) || !nX || !nY)
++    {
++        nX = CLIENTS_GetUnitX(pUnit);
++        nY = CLIENTS_GetUnitY(pUnit);
++    }
++    const int nMonster = D2GAME_GetSummonIdFromSkill(pUnit, 0, nSkillId, nSkillLevel, &nMode, 0, 0);
++    if (nMonster < 0)
++        return 0;
++    pUnit->dwFlags |= UNITFLAG_SKSRVDOFUNC;
++    const int nRange = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraRangeCalc, nSkillId, nSkillLevel);
++    int anEnemy[32], anFar[32], nEnemies = 0, nPrev = -1, nFirst = -1;
++    for (int i = 0; i < 64; ++i)
++    {
++        D2UnitStrc* pNext = SKILLS_FindNextAuraTarget(pGame, pUnit, nX, nY, nRange > 0 ? nRange : 16, 3, nPrev, 0);
++        if (!pNext || (int)pNext->dwUnitId == nFirst)
++            break;
++        nPrev = pNext->dwUnitId;
++        if (nFirst < 0)
++            nFirst = nPrev;
++        if (pNext->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pNext))
++            continue;
++        const int nFar = PATH_ComputeSquaredDistance(nX, nY, CLIENTS_GetUnitX(pNext), CLIENTS_GetUnitY(pNext));
++        if (nEnemies == 32 && nFar >= anFar[31])
++            continue;
++        int n = nEnemies < 32 ? nEnemies++ : 31;
++        for (; n > 0 && anFar[n - 1] > nFar; --n)
++        {
++            anFar[n] = anFar[n - 1];
++            anEnemy[n] = anEnemy[n - 1];
++        }
++        anFar[n] = nFar;
++        anEnemy[n] = nPrev;
++    }
++    const int nPack = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwPetMax, nSkillId, nSkillLevel);
++    int nLevel = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel), nMade = 0;
++    nLevel = nLevel < 1 ? 1 : nLevel;
++    for (int i = 0; i < nPack && i < 32; ++i)
++    {
++        D2SummonArgStrc tArg = {};
++        tArg.nHcIdx = nMonster;
++        tArg.nAiSpecialState = AISPECIALSTATE_NONE;
++        tArg.pOwner = pUnit;
++        tArg.nMonMode = nMode;
++        tArg.nPetType = pTxt->nPetType;
++        tArg.nPetMax = nPack;
++        D2UnitStrc* pPet = D2GAME_SummonPet(pGame, &tArg);
++        if (!pPet)
++            break;
++        pPet->dwFlags &= 0xFFFFFFFBu;   // as Raven's (do 114)
++        STATLIST_SetUnitStat(pPet, STAT_HPREGEN, 0, 0);
++        D2GAME_SKILLS_SetSummonBaseStats(pGame, pUnit, pPet, nLevel, nSkillLevel);
++        D2GAME_SetSummonPassiveStats(pGame, pUnit, pPet, nSkillId, nSkillLevel, 0);
++        D2AiControlStrc* pAiControl = pPet->pMonsterData ? pPet->pMonsterData->pAiControl : 0;
++        if (pAiControl && nEnemies)
++            pAiControl->dwAiParam[1] = anEnemy[i % nEnemies] + 1;
++        ++nMade;
++    }
++    return nMade > 0;
++}
++static const int gbIblisSrvDo209 = (SKILLS_RegisterSrvDoFunction(209, &SKILLS_IblisSrvDo209_Parade), 1);

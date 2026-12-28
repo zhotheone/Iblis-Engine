@@ -359,6 +359,9 @@ typedef struct IblisMissile
      * level as its side knows it), 0 without an owner, for a missile whose doing grows with its caster (Diablo's
      * Guardian lasting longer, Apocalypse hitting harder) */
     int nOwnerLevel;
+    /* since engine/patches/0623 (check nSize covers it): on the server, the most life in whole points of the monster whose death
+     * left the missile (states.txt DeathMissile), 0 for any other */
+    int nDeadLife;
 } IblisMissile;
 
 /* A unit a missile found (MissileFindUnits) */
@@ -539,7 +542,8 @@ typedef int (*IblisMonsterDropFn)(IblisMonsterDrop* pDrop);
 #define IBLIS_QUEST_JOIN 8      /* the player is in the game, his character and its state loaded (once a game, 0139):
                                    the time to send him his quest log (QuestLogSet) */
 #define IBLIS_QUEST_MENU 9      /* the player chose in Diablo's store box (QuestMenuShow, 0154): nUnitId the menu's id,
-                                   nExit the row chosen, -1 for Esc */
+                                   nExit the row chosen, -1 for Esc; or a row of the mod's in a townsperson's menu
+                                   (the manifest's "npcMenus", 0540): szMonster and nUnitId him, nExit the row */
 #define IBLIS_QUEST_TRADE 10    /* the player bought an item of the stock the mod gave him at a trader (TradeAdd,
                                    engine/patches/0290): nUnitId the trader, nExit the item's tag */
 typedef struct IblisQuestEvent
@@ -625,6 +629,11 @@ typedef struct IblisAutomap
     int nRadius;
     int nViewers;
     const int* pViewers;
+    /* since engine/patches/0629 (check nSize covers them): the local player's unit id, as a missile's nOwnerId, and the
+     * level's top corner in sub-tiles (a square is 2 x 2: ((nX - nOriginX) / 2, (nY - nOriginY) / 2)), so what a missile
+     * of his shows on this client can be marked on his map */
+    unsigned int nPlayerId;
+    int nOriginX, nOriginY;
 } IblisAutomap;
 typedef void (*IblisAutomapFn)(const IblisAutomap* pMap);
 
@@ -704,6 +713,7 @@ typedef struct IblisTemper
 #define IBLIS_WORN_CAST 9       /* he is about to pay for a skill that costs mana, his target the other unit if he has one: nDamage is the
                                  * cost in 256ths, and nPercent scales it (engine/patches/0527) */
 #define IBLIS_WORN_SECOND 10    /* a second has passed, the wearer alive (0527) */
+#define IBLIS_WORN_SWING 11     /* his plain attack's blow is about to fall, his target the other unit if there is one: with a bow never (0624) */
 
 typedef struct IblisWornEffect
 {
@@ -773,7 +783,7 @@ typedef struct IblisEngine
     int (*SkillHit)(int nUnitType, unsigned int nUnitId, int nPercent);   /* the skill's own damage (its row), nPercent of it */
     int (*SkillDamage)(int nUnitType, unsigned int nUnitId, int nAmount, const char* szElement);   /* phys, fire, ltng, mag or cold */
     int (*SkillHeal)(int nUnitType, unsigned int nUnitId, int nLife, int nMana);   /* added, up to the maximum */
-    int (*SkillMove)(int nX, int nY);                    /* the caster, to the nearest free spot there */
+    int (*SkillMove)(int nX, int nY);                    /* the caster, to the nearest free spot there; without the fade of a long journey for a `warp` skill (0631) */
     int (*SkillState)(int nUnitType, unsigned int nUnitId, const char* szState, int nFrames, const char* szStat, int nValue);
                                                          /* a states.txt state for nFrames (0: until removed), with an itemstatcost stat at nValue while it lasts (szStat null for none) */
     int (*SkillRandom)(int nRange);                      /* 0 to nRange - 1 from the caster's seed */
@@ -879,7 +889,8 @@ typedef struct IblisEngine
     /* From an object.operate behaviour, more for the operating player (engine/patches/0114): one of his items
      * identified, as a scroll does; him moved to a square of his Diablo I level (the nearest free place to it); a skill
      * cast by him as an item's effect (no cost, no need to know it: a Diablo shrine's Mana Shield or Nova); gold added
-     * up to what he can carry (returns the gold added). */
+     * up to what he can carry (returns the gold added); since engine/patches/0540 less than 0 is gold spent, what he
+     * carries first and then his stash's, as a shop takes it (returns the gold spent, 0 when he hasn't enough). */
     int (*UserIdentifyItem)(unsigned int nItemId);
     int (*UserTeleport)(int nSquareX, int nSquareY);
     int (*UserCastSkill)(int nSkillId, int nSkillLevel);
@@ -1270,7 +1281,48 @@ typedef struct IblisEngine
     /* engine/patches/0615, from a worn.effect or worn.item behaviour: 1 while he holds in either hand an item of the itemtypes.txt kind
      * szCode names ("staf"), or of one that is of it */
     int (*WornItemType)(const char* szCode);
+    /* engine/patches/0618, from a worn.effect, worn.item or skill.cast behaviour, for the wearer or the caster. HeldCharges: the first charged
+     * skill with nSpend charges left on the item of the itemtypes.txt kind szType ("staf") he holds in either hand; nSpend of them are taken
+     * (0 only asks). Its skills.txt name in lower case, its level, and the charges left; -1 without one. OwnSkillLevel: his level in a skill,
+     * what he wears counted, 0 without it. CastAs: another skill cast by him as an item's own is, for nothing, whether he has it or not, at a place
+     * in sub-tiles or, with bAtTarget from a worn behaviour, at the other unit: 1 when it was cast, 0 for one no item can cast (ItemEffect). */
+    int (*HeldCharges)(const char* szType, int nSpend, char* szSkill, int nSkillSize, int* pnLevel);
+    int (*OwnSkillLevel)(const char* szSkill);
+    int (*CastAs)(const char* szSkill, int nLevel, int bAtTarget, int nX, int nY);
+    /* engine/patches/0620, from a skill.cast behaviour. SkillFront: the caster's enemies in sight within nRange sub-tiles of him and nParts 64ths of a
+     * circle about the way to (nX, nY), the nearest first; how many. SkillPalmHit: a blow of his bare hands, whatever he holds, with the damage of his
+     * gloves (0288), nPercent more than its own and nToHit percent more to hit: -1 when it misses, else its damage in whole points.
+     * WornWears: from a worn.effect or worn.item behaviour, 1 while he wears anywhere an item of the itemtypes.txt kind szCode names ("tors"). */
+    int (*SkillFront)(int nX, int nY, int nRange, int nParts, IblisFoundUnit* aUnits, int nMax);
+    int (*SkillPalmHit)(int nUnitType, unsigned int nUnitId, int nPercent, int nToHit);
+    int (*WornWears)(const char* szCode);
+    /* engine/patches/0540, from a quest.event behaviour, for its player. UserTravel: he goes to a level, in his act or another, as by a waypoint; 0 is
+     * home, the town of the act he first travelled to a mod's level from. While he is in that level his save keeps that act, so his next game
+     * starts there. From an OBJECT event only for an object with no code of its own (OperateFn 0). UserRespec: all his skill and stat points
+     * back, as Akara gives them, her quest untouched. Each returns 1 when done. */
+    int (*UserTravel)(int nLevelId);
+    int (*UserRespec)(void);
+    /* engine/patches/0541, from a quest.event behaviour. QuestMonsterKind: of a KILL's monster, Diablo II's own flags (IBLIS_KIND_...).
+     * QuestMonstersLeft: how many monsters are left in a level of the event's game, counted as the Den of Evil counts them, -1 while part of
+     * it hasn't been seen. UserMessageText: UserMessage with the mod's own words (Windows-1252, at most 255). And in Diablo II's own places
+     * QuestMenuShow shows its rows (0 to 7) in the menu of the townsperson the player talks to, after a row of "npcMenus" with "list": true;
+     * QuestMenuClose ends that talk. */
+    int (*QuestMonsterKind)(void);
+    int (*QuestMonstersLeft)(int nLevelId);
+    int (*UserMessageText)(const char* szText);
+    /* engine/patches/0624, from a worn.effect or worn.item behaviour asked for IBLIS_WORN_SWING: the same swing also strikes the nearest enemy to either
+     * side of the way he strikes (between 17 and 90 degrees off it) that a melee blow reaches, never the one he aims at: each rolled to hit for itself,
+     * nToHit percent more likely, for nPercent (1 to 100) of what the weapon does. Returns how many it was swung at, 0 to 2. */
+    int (*WornSideBlows)(int nPercent, int nToHit);
+    /* engine/patches/0628, from a player's skill.cast behaviour: the dead player nearest (nX, nY), within nRange sub-tiles of it, in the caster's level and no
+     * enemy of his, who hasn't left for town yet, stands up where he fell, with nLifePercent of his life and nManaPercent of his mana, the things and the
+     * experience of the body he left there his again. Never a hardcore one. With none there, the caster's own dead mercenary comes back beside him, for
+     * nothing, with nLifePercent of his life. 1 and who and where he is (any pointer may be null), or 0 with no one to raise. */
+    int (*SkillRaise)(int nX, int nY, int nRange, int nLifePercent, int nManaPercent, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
 } IblisEngine;
+#define IBLIS_KIND_CHAMPION 4
+#define IBLIS_KIND_UNIQUE 8
+#define IBLIS_KIND_MINION 16
 #define IBLIS_QUESTSTATE_DONE 0
 #define IBLIS_QUESTSTATE_REWARD 1
 #define IBLIS_QUESTSTATE_GOAL 13

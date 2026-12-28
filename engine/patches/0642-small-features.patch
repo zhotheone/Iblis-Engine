@@ -1,5 +1,26 @@
---- a/Source/D2Client/SKILLS/SkillsMon.cpp
-+++ b/Source/D2Client/SKILLS/SkillsMon.cpp
+diff -ruN a/Source/D2Client/GAME/SCmd.cpp b/Source/D2Client/GAME/SCmd.cpp
+--- a/Source/D2Client/GAME/SCmd.cpp	2026-12-28 20:04:14.684289863 +0000
++++ b/Source/D2Client/GAME/SCmd.cpp	2026-12-28 20:03:39.874484308 +0000
+@@ -1267,10 +1267,12 @@
+             GAME_ExtendDelay(3000);
+         }
+     }
+-    else
+-    {
+-        D2_ASSERT(pRoom, 0x538);
+-    }
++    // Iblis Engine (0642): CUNIT_SetUnitPosition returns early for dead/dying units
++    // (dwFlags & 0x10000, DEATH, DEAD) and accepts (0, 0) without a room. When a
++    // level transition unloads the unit's old room (DUNGEON_FreeRoom clears pRoom)
++    // before a stale packet 0x15 arrives (e.g. a dead/dying mercenary or pet when
++    // entering a dungeon), UNITS_GetRoom returns NULL; skip the rest instead of
++    // halting on 1.14d's D2_ASSERT(pRoom, 0x538).
+ }
+ 
+ // 0x0045D2E0
+diff -ruN a/Source/D2Client/SKILLS/SkillsMon.cpp b/Source/D2Client/SKILLS/SkillsMon.cpp
+--- a/Source/D2Client/SKILLS/SkillsMon.cpp	2026-12-28 20:04:13.559558367 +0000
++++ b/Source/D2Client/SKILLS/SkillsMon.cpp	2026-12-28 20:03:39.873768901 +0000
 @@ -116,7 +116,7 @@
  unsigned char __stdcall INVENTORY_GetEightWayDirection(unsigned char nIndex); // 0x0063E7A0
  
@@ -18,27 +39,9 @@
  
          int nDeltaX;
          int nDeltaY;
---- a/Source/D2Client/GAME/SCmd.cpp
-+++ b/Source/D2Client/GAME/SCmd.cpp
-@@ -1267,10 +1267,12 @@
-             GAME_ExtendDelay(3000);
-         }
-     }
--    else
--    {
--        D2_ASSERT(pRoom, 0x538);
--    }
-+    // Iblis Engine (0642): CUNIT_SetUnitPosition returns early for dead/dying units
-+    // (dwFlags & 0x10000, DEATH, DEAD) and accepts (0, 0) without a room. When a
-+    // level transition unloads the unit's old room (DUNGEON_FreeRoom clears pRoom)
-+    // before a stale packet 0x15 arrives (e.g. a dead/dying mercenary or pet when
-+    // entering a dungeon), UNITS_GetRoom returns NULL; skip the rest instead of
-+    // halting on 1.14d's D2_ASSERT(pRoom, 0x538).
- }
- 
- // 0x0045D2E0
---- a/Source/D2Client/UI/CmdTbl.cpp
-+++ b/Source/D2Client/UI/CmdTbl.cpp
+diff -ruN a/Source/D2Client/UI/CmdTbl.cpp b/Source/D2Client/UI/CmdTbl.cpp
+--- a/Source/D2Client/UI/CmdTbl.cpp	2026-12-28 20:04:14.019911175 +0000
++++ b/Source/D2Client/UI/CmdTbl.cpp	2026-12-28 20:03:39.876511847 +0000
 @@ -1311,6 +1311,7 @@
  
  enum D2C_CmdTblConstants
@@ -90,8 +93,9 @@
  
  
  
---- a/Source/D2Client/UI/automap.cpp
-+++ b/Source/D2Client/UI/automap.cpp
+diff -ruN a/Source/D2Client/UI/automap.cpp b/Source/D2Client/UI/automap.cpp
+--- a/Source/D2Client/UI/automap.cpp	2026-12-28 20:04:13.939037245 +0000
++++ b/Source/D2Client/UI/automap.cpp	2026-12-28 20:03:39.877234619 +0000
 @@ -3441,6 +3441,19 @@
      }
  }
@@ -128,9 +132,10 @@
  }
  
  // 0x0045A120
---- a/Source/D2Client/UI/inv.cpp
-+++ b/Source/D2Client/UI/inv.cpp
-@@ -2969,6 +2969,13 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-28 20:04:14.617209269 +0000
++++ b/Source/D2Client/UI/inv.cpp	2026-12-28 20:03:39.878046284 +0000
+@@ -2989,6 +2989,13 @@
      }
  }
  
@@ -144,7 +149,7 @@
  // 0x00485170
  static void __stdcall INV_AppendReqDex(D2ItemsTxt* pItemsTxt, int nBonus, Unicode* pText)
  {
-@@ -8291,6 +8298,7 @@
+@@ -8341,6 +8348,7 @@
          sub_00526700(wszText, pColorEnd);
      }
  
@@ -152,7 +157,7 @@
      Unicode wszLine[0x80];
      INV_BuildItemName(gpHoverItem, wszLine, 0x80);
      sub_00452170_ReturnText(wszLine);
-@@ -8424,6 +8432,7 @@
+@@ -8474,6 +8482,7 @@
      }
  
      sub_005267E0(wszStats, INV_PrefixColorCode(wszLevelReq, bLevelRed));
@@ -160,7 +165,7 @@
      sub_00526700(wszStats, INV_PrefixColorCode(wszStrReq, bStrRed));
      sub_00526700(wszStats, INV_PrefixColorCode(wszDexReq, bDexRed));
  
-@@ -8620,6 +8629,7 @@
+@@ -8670,6 +8679,7 @@
      sub_00526700(wszText, D2LANG_GetStringFromTblIndex(0x150B));
      sub_00526700(wszText, pColorEnd);
  
@@ -168,7 +173,7 @@
      Unicode wszLine[0x80];
      INV_BuildItemName(gpHoverItem, wszLine, 0x80);
      sub_00452170_ReturnText(wszLine);
-@@ -8769,6 +8779,7 @@
+@@ -8819,6 +8829,7 @@
                  sub_005267E0(wszUnidentified, D2LANG_GetStringFromTblIndex(0xD7F));
                  Unicode::strcat(wszUnidentified, pColorEnd);
                  Unicode::strcat(wszText, wszUnidentified);
@@ -176,7 +181,7 @@
                  switch (ITEMS_GetItemType(gpHoverItem))
                  {
                  case 0x3C:
-@@ -9006,8 +9017,6 @@
+@@ -9063,8 +9074,6 @@
              int bRedModReq = 0;
              Unicode wszModReq[0x80];
              IBLIS_AppendModRequirement(gpHoverItem, pPlayer, wszModReq, &bRedModReq);   // Iblis Engine (engine/patches/0066)
@@ -185,7 +190,7 @@
              INV_BuildItemName(gpHoverItem, wszName, 0x100);
              sub_005267E0(wszText, INV_PrefixColorCode(wszEthSock, 3));
  
-@@ -9024,7 +9033,7 @@
+@@ -9081,7 +9090,7 @@
              Unicode::strcat(wszText, INV_PrefixColorCode(wszUnidentified, 1));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszAttackSpeed, 0));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszLevelReq, bRedLevel));
@@ -194,25 +199,10 @@
              Unicode::strcat(wszText, INV_PrefixColorCode(wszReqStr, bRedStr));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszModReq, bRedModReq));
              Unicode::strcat(wszText, INV_PrefixColorCode(wszReqDex, bRedDex));
---- a/Source/D2Client/UI/npcmenu_004B5C60.cpp
-+++ b/Source/D2Client/UI/npcmenu_004B5C60.cpp
-@@ -62,8 +62,11 @@
-     virtual int OnKeyRight(SMSGHANDLER_PARAMS* pMsg);
-     virtual int OnKeyLeft(SMSGHANDLER_PARAMS* pMsg);
-     virtual int GetValue();
--    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, int nArg8, int nArgC, int nArg10,
--        int nArg14, int nData, int nArg1C, int nArg20, int nArg24);
-+    // Iblis Engine (0642): six texts, as ListBoxWrapper::AddLine takes them: as ints, x64 left the pointers' high halves
-+    // unset and the hire list crashed copying them
-+    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, const Unicode* wszText2,
-+        const Unicode* wszText3, const Unicode* wszText4, const Unicode* wszText5, int nData, int nArg1C, int nArg20,
-+        int nArg24);
-     virtual void Slot13();
-     virtual void Slot14();
-     virtual void Slot15();
---- a/Source/D2Client/UI/showitems.cpp
-+++ b/Source/D2Client/UI/showitems.cpp
-@@ -170,6 +170,7 @@
+diff -ruN a/Source/D2Client/UI/showitems.cpp b/Source/D2Client/UI/showitems.cpp
+--- a/Source/D2Client/UI/showitems.cpp	2026-12-28 20:04:14.468627591 +0000
++++ b/Source/D2Client/UI/showitems.cpp	2026-12-28 20:03:39.883126764 +0000
+@@ -171,6 +171,7 @@
  }
  
  // 0x004C0810
@@ -220,7 +210,7 @@
  void __cdecl SHOWITEMS_DrawUnitNames()
  {
      int bPerspective=D2GFX_CheckPerspective();
-@@ -291,7 +292,10 @@
+@@ -292,7 +293,10 @@
          D2ItemLabelStrc* pLabel=&gaItemLabels[i];
          FONT_DrawTextWithBox(pLabel->wszText,pLabel->nLeft,pLabel->nBottom,pLabel->nFillColor,pLabel->nDrawMode,pLabel->nTextColor);
      }
@@ -232,9 +222,10 @@
      {
          SELECT_ClearSelection();
          D2Win_10129_DrawFramedText(0,0,0,0,0);
---- a/Source/D2Game/Ai/AiThink4.cpp
-+++ b/Source/D2Game/Ai/AiThink4.cpp
-@@ -9604,10 +9604,10 @@
+diff -ruN a/Source/D2Game/Ai/AiThink4.cpp b/Source/D2Game/Ai/AiThink4.cpp
+--- a/Source/D2Game/Ai/AiThink4.cpp	2026-12-28 20:04:14.796555845 +0000
++++ b/Source/D2Game/Ai/AiThink4.cpp	2026-12-28 20:03:39.884453613 +0000
+@@ -9928,10 +9928,10 @@
      int nWave = pAiControl->dwAiParam[0];
      arg.pTarget1 = 0;
      arg.nDistance2 = 64;
@@ -247,8 +238,9 @@
      {
          if (!(pTick->pAiControl->dwAiParam[1] & 1))
          {
---- a/Source/D2Game/ITEMS/ItemMode.cpp
-+++ b/Source/D2Game/ITEMS/ItemMode.cpp
+diff -ruN a/Source/D2Game/ITEMS/ItemMode.cpp b/Source/D2Game/ITEMS/ItemMode.cpp
+--- a/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-28 20:04:14.669809217 +0000
++++ b/Source/D2Game/ITEMS/ItemMode.cpp	2026-12-28 20:03:39.888297860 +0000
 @@ -11,6 +11,7 @@
  #include "D2Txt.h"
  #include "D2Structs.h"
@@ -257,7 +249,7 @@
  #include "D2LevelTxt.h"
  #include "D2Path.h"
  #include "D2UnitData.h"
-@@ -4399,7 +4400,7 @@
+@@ -4415,7 +4416,7 @@
      STATLIST_UpdateOpStatsFromUnit(pFiller, pItem);
      UNITS_ChangeAnimMode(pFiller, 6);
      const D2RunesTxt* pRunesTxt = ITEMS_GetRunesTxtRecordFromItem(pItem);
@@ -266,8 +258,9 @@
      {
          ITEMMODS_UpdateRuneword(pItem, pFiller, 0);
          if (ITEMS_GetItemFlags(pItem) & 0x4000000)
---- a/Source/D2Game/IblisOffline.h
-+++ b/Source/D2Game/IblisOffline.h
+diff -ruN a/Source/D2Game/IblisOffline.h b/Source/D2Game/IblisOffline.h
+--- a/Source/D2Game/IblisOffline.h	1970-01-01 00:00:00.000000000 +0000
++++ b/Source/D2Game/IblisOffline.h	2026-12-28 20:03:39.890979109 +0000
 @@ -0,0 +1,10 @@
 +#pragma once
 +#include "D2GameStrc.h"
@@ -279,8 +272,9 @@
 +    // Client UI/inv.cpp sends type 3 for single player. Leave the ladder save flag alone.
 +    return pGame->nGameType == 3 && pGame->bExpansion && IBLIS_OfflineContentEnabled();
 +}
---- a/Source/D2Game/Quests/a1q4.cpp
-+++ b/Source/D2Game/Quests/a1q4.cpp
+diff -ruN a/Source/D2Game/Quests/a1q4.cpp b/Source/D2Game/Quests/a1q4.cpp
+--- a/Source/D2Game/Quests/a1q4.cpp	2026-12-28 20:04:12.669361459 +0000
++++ b/Source/D2Game/Quests/a1q4.cpp	2026-12-28 20:03:39.891669259 +0000
 @@ -9,6 +9,7 @@
  #include "D2Path.h"
  #include "D2DataTbls.h"
@@ -307,8 +301,9 @@
          return 0;
  
      D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pUnit);
---- a/Source/D2Game/UNIT/SUNITNPC.CPP
-+++ b/Source/D2Game/UNIT/SUNITNPC.CPP
+diff -ruN a/Source/D2Game/UNIT/SUNITNPC.CPP b/Source/D2Game/UNIT/SUNITNPC.CPP
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-28 20:04:14.621651786 +0000
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-28 20:03:39.893585296 +0000
 @@ -15,6 +15,7 @@
  #include "D2UnitData.h"
  #include "D2GameServer.h"
@@ -334,7 +329,7 @@
      return IBLIS_ModCloneWeight(pItem->dwClassId, nUnique);
  }
  
-@@ -2577,7 +2584,7 @@
+@@ -2808,7 +2815,7 @@
      if (!ITEMS_IsInPlayersInventory(player,item,0)) { SEND_ERROR(11,0x4C2); return 3; }
      if (GetMode(item)==itemMode) {
      if (!ITEMS_IsNotQuestItem(item)) { SEND_ERROR(9,0x4DE); return 3; }
@@ -343,8 +338,9 @@
      const int vendorId=npc->dwClassId;
      int price=ITEMS_GetTransactionCost(player,item,ptGame->nDifficulty,QUESTS_GetPlayerQuestRecord(ptGame,player),vendorId,1);
      int keep=1;
---- a/Source/D2Game/UNIT/SUnit.cpp
-+++ b/Source/D2Game/UNIT/SUnit.cpp
+diff -ruN a/Source/D2Game/UNIT/SUnit.cpp b/Source/D2Game/UNIT/SUnit.cpp
+--- a/Source/D2Game/UNIT/SUnit.cpp	2026-12-28 20:04:12.621316912 +0000
++++ b/Source/D2Game/UNIT/SUnit.cpp	2026-12-28 20:03:39.895563095 +0000
 @@ -11,6 +11,7 @@
  #include "D2Structs.h"
  #include "D2ItemsWorld.h"
@@ -417,8 +413,9 @@
              }
              else
              {
---- a/Source/D2Lang/StrTable/strtable.cpp
-+++ b/Source/D2Lang/StrTable/strtable.cpp
+diff -ruN a/Source/D2Lang/StrTable/strtable.cpp b/Source/D2Lang/StrTable/strtable.cpp
+--- a/Source/D2Lang/StrTable/strtable.cpp	2026-12-28 20:04:12.633381230 +0000
++++ b/Source/D2Lang/StrTable/strtable.cpp	2026-12-28 20:03:39.897155227 +0000
 @@ -494,11 +494,17 @@
  }
  
@@ -437,8 +434,9 @@
          unsigned char* pBuffer = (unsigned char*)ARCHIVE_AllocateBufferAndReadFile(ghD2DataMpq, "data\\local\\use", 0, ".\\StrTable\\strtable.cpp", 0x44B);
          if (pBuffer)
          {
---- a/Source/D2Launch/Src/MainMenus.cpp
-+++ b/Source/D2Launch/Src/MainMenus.cpp
+diff -ruN a/Source/D2Launch/Src/MainMenus.cpp b/Source/D2Launch/Src/MainMenus.cpp
+--- a/Source/D2Launch/Src/MainMenus.cpp	2026-12-28 20:04:14.128245325 +0000
++++ b/Source/D2Launch/Src/MainMenus.cpp	2026-12-28 20:03:39.897968611 +0000
 @@ -7248,6 +7248,9 @@
  // profile would load. Apply saves the profile, makes it IblisEngine.ini's and starts the game again with it. The state
  // and the checks are engine/platform/Mods.cpp's (IBLIS_ModMenu*); this draws them with the front end's own controls.
@@ -607,8 +605,9 @@
      return 1;
  }
  
---- a/Source/Include/D2AiCallbackArgs.h
-+++ b/Source/Include/D2AiCallbackArgs.h
+diff -ruN a/Source/Include/D2AiCallbackArgs.h b/Source/Include/D2AiCallbackArgs.h
+--- a/Source/Include/D2AiCallbackArgs.h	2026-12-28 20:04:11.842329544 +0000
++++ b/Source/Include/D2AiCallbackArgs.h	2026-12-28 20:03:39.900377263 +0000
 @@ -42,7 +42,12 @@
  {
      D2UnitStrc* pTarget1;

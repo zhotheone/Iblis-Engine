@@ -1,0 +1,224 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-25 22:46:32.059491873 -0800
++++ b/Source/D2Client/UI/inv.cpp	2026-12-25 22:46:32.060860945 -0800
+@@ -4718,6 +4718,8 @@
+ 
+ 
+ // 0x00487DA0
++extern "C" int IBLIS_TradeRecharger();   // Iblis Engine: UI/npcmenu.cpp (0539)
++extern "C" int IBLIS_RechargerString(int nWhich);   // engine/platform/Mods.cpp
+ static inline void INV_SetRepairAllButton(int nButton)
+ {
+     gaNpcButtons[nButton].nTextId = 0x276F;
+@@ -4730,7 +4732,7 @@
+ // 0x00487DE0
+ static inline void INV_SetRepairButton(int nButton)
+ {
+-    gaNpcButtons[nButton].nTextId = 0xD0A;
++    gaNpcButtons[nButton].nTextId = IBLIS_TradeRecharger() ? IBLIS_RechargerString(0) : 0xD0A;   // Iblis Engine (0539)
+     gaNpcButtons[nButton].nMode = 4;
+     gaNpcButtons[nButton].nArg = 1;
+     gaNpcButtons[nButton].nKey = 6;
+@@ -5627,7 +5629,7 @@
+                 if (pPlayer && pNpc)
+                 {
+                     const int nNpcClass = pNpc->dwClassId;
+-                    UNICODE_Sprintf(0x100, wszText, D2LANG_GetStringFromTblIndex(0x276F),
++                    UNICODE_Sprintf(0x100, wszText, D2LANG_GetStringFromTblIndex(IBLIS_TradeRecharger() ? IBLIS_RechargerString(1) : 0x276F),
+                         ITEMS_GetAllRepairCosts(0, pPlayer, nNpcClass, GAME_GetDifficulty(), MONSTER_GetQuestFlags(), 0));
+                     D2Win_10129_DrawFramedText(wszText, gaNpcButtonX[gnButtonRow][i] + gnPanelOffsetX,
+                         gnScreenHeight + gnPanelOffsetY - 0x64, 0, 0);
+diff -ruN a/Source/D2Client/UI/npcmenu.cpp b/Source/D2Client/UI/npcmenu.cpp
+--- a/Source/D2Client/UI/npcmenu.cpp	2026-12-25 22:46:32.058279553 -0800
++++ b/Source/D2Client/UI/npcmenu.cpp	2026-12-25 22:46:32.058992982 -0800
+@@ -942,8 +942,19 @@
+ }
+ 
+ // 0x004B1F80
++// Iblis Engine (0539): a mod's recharger, a shipped trader whose shop also has a smith's two buttons, for charges alone
++extern "C" int IBLIS_IsRecharger(int nClassId);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_RechargerString(int nWhich);
++extern "C" int IBLIS_ItemRechargeCost(D2UnitStrc* pPlayer, D2UnitStrc* pItem, int nClassId);   // D2Common ITEMS/Items.cpp
++extern "C" int IBLIS_TradeRecharger()
++{
++    D2UnitStrc* pNpc = gtNpcMenu.bInteracting ? CUNIT_FindClientUnit(gtNpcMenu.nInteractNpcId, 1) : 0;
++    return pNpc && IBLIS_IsRecharger(pNpc->dwClassId) ? pNpc->dwClassId : 0;
++}
+ static int NPCMENU_ItemNeedsRepair(D2UnitStrc* pItem)
+ {
++    if (const int nRecharger = IBLIS_TradeRecharger())
++        return ITEMS_GetItemType(pItem) != ITEMTYPE_GOLD && IBLIS_ItemRechargeCost(CUNIT_GetPlayerUnit2(), pItem, nRecharger) > 0;
+     if (ITEMS_GetItemType(pItem) == ITEMTYPE_GOLD)
+         return 0;
+     if (!ITEMS_IsRepairable(pItem))
+@@ -1401,6 +1412,8 @@
+ static int gnIblisTradeNpc = -1, gnIblisTradeFlags;
+ extern "C" int IBLIS_NpcTradeClass(int nClassId)
+ {
++    if (nClassId != -1 && IBLIS_IsRecharger(nClassId))
++        return 0x9A;   // (0539)
+     if (!gtNpcMenu.bInteracting || gnIblisTradeNpc == -1 || (int)gtNpcMenu.nInteractNpcId != gnIblisTradeNpc)
+         return nClassId;
+     return gnIblisTradeFlags & 2 ? 0x93 : gnIblisTradeFlags & 1 ? 0x9A : 0x94;
+@@ -1455,7 +1468,7 @@
+                     return 0;
+                 D2UnitStrc* pVendor = NPCMENU_GetInteractNpc();
+                 *pCost = ITEMS_GetTransactionCost(CUNIT_GetPlayerUnit2(), pItem, GAME_GetDifficulty(), gtNpcMenu.pPlayerQuestFlags, !pVendor ? -1 : pVendor->dwClassId, 3);
+-                nStringId = 0xD02;
++                nStringId = IBLIS_TradeRecharger() ? IBLIS_RechargerString(2) : 0xD02;   // Iblis Engine (0539)
+                 break;
+             }
+         }
+@@ -1597,7 +1610,7 @@
+ 
+     case 3:
+         bService = 1;
+-        DIALOG_AddTextLine(gtNpcMenu.pTradeDialog, D2LANG_GetStringFromTblIndex(0xD17), 0x15, 0, 4, 1, 0, 0);
++        DIALOG_AddTextLine(gtNpcMenu.pTradeDialog, D2LANG_GetStringFromTblIndex(IBLIS_TradeRecharger() ? IBLIS_RechargerString(3) : 0xD17), 0x15, 0, 4, 1, 0, 0);
+         break;
+ 
+     case 4:
+diff -ruN a/Source/D2Client/UI/text.cpp b/Source/D2Client/UI/text.cpp
+--- a/Source/D2Client/UI/text.cpp	2026-12-25 22:46:32.061171685 -0800
++++ b/Source/D2Client/UI/text.cpp	2026-12-25 22:46:32.061491262 -0800
+@@ -910,6 +910,7 @@
+ 
+ 
+ extern "C" int IBLIS_NpcTradeClass(int nClassId);   // Iblis Engine: UI/npcmenu.cpp (0290)
++extern "C" int IBLIS_IsRecharger(int nClassId);   // engine/platform/Mods.cpp (0539)
+ extern "C" void IBLIS_NpcTradeOpen(int nNpcId, int nFlags);
+ // 0x00491940
+ void __cdecl TEXT_ResetNpcPanel()
+@@ -934,7 +935,7 @@
+         int bMatched = 0;
+         if (pNpc)
+         {
+-            switch ((unsigned int)IBLIS_NpcTradeClass(pNpc->dwClassId))   // Iblis Engine (0290)
++            switch ((unsigned int)(IBLIS_IsRecharger(pNpc->dwClassId) ? pNpc->dwClassId : IBLIS_NpcTradeClass(pNpc->dwClassId)))   // Iblis Engine (0290)
+             {
+             case 0x9A:
+             case 0x1FF:
+diff -ruN a/Source/D2Common/ITEMS/Items.cpp b/Source/D2Common/ITEMS/Items.cpp
+--- a/Source/D2Common/ITEMS/Items.cpp	2026-12-25 22:46:32.055406039 -0800
++++ b/Source/D2Common/ITEMS/Items.cpp	2026-12-25 22:46:32.057202485 -0800
+@@ -6670,9 +6670,39 @@
+     return 0;
+ }
+ 
++// Iblis Engine (0539): what a mod's recharger (its manifest's "rechargers") takes to fill an item's charges: each missing charge by its
++// skill's level, the item's level and its rarity, less the buyer's own share off prices. 0 for an item with none missing, and for one
++// Diablo II's smiths wouldn't recharge either (ethereal, not identified).
++extern "C" int IBLIS_IsRecharger(int nClassId);   // engine/platform/Mods.cpp
++extern "C" long long IBLIS_RechargeHundredths(int nClassId, int nQuality, int bRuneword, int nItemLevel, int nSkillLevel);
++extern "C" int IBLIS_ItemRechargeCost(D2UnitStrc* pPlayer, D2UnitStrc* pItem, int nClassId)
++{
++    int bFull = 1;
++    if (!pItem || pItem->dwUnitType != UNIT_ITEM || !ITEMS_HasUsedCharges(pItem, &bFull) || bFull || !ITEMS_IsRepairable(pItem))
++        return 0;
++    D2StatStrc aStats[64];
++    const int nStats = STATLIST_CopyStats(pItem, STAT_ITEM_CHARGED_SKILL, aStats, 64);
++    long long nCost = 0;
++    for (int i = 0; i < nStats; ++i)
++    {
++        const int nMissing = (aStats[i].nValue >> 8 & 0xFF) - (aStats[i].nValue & 0xFF);
++        if (nMissing > 0)
++            nCost += nMissing * IBLIS_RechargeHundredths(nClassId, ITEMS_GetItemQuality(pItem), (ITEMS_GetItemFlags(pItem) & 0x4000000) != 0,
++                ITEMS_GetItemLevel(pItem), aStats[i].nLayer & sgptDataTables->nShiftedStuff);
++    }
++    nCost = (nCost + 50) / 100;
++    int nOff = pPlayer ? STATLIST_UnitGetStatValue(pPlayer, 87, 0) : 0;
++    if (nOff > 99)
++        nOff = 99;
++    nCost -= nCost * nOff / 100;
++    return nCost < 1 ? 1 : nCost > 0x7FFFFFFF ? 0x7FFFFFFF : (int)nCost;
++}
++
+ // 0x0062FDC0
+ int __stdcall ITEMS_GetTransactionCost(D2UnitStrc* pUnit, D2UnitStrc* pItem, int nDifficulty, D2BitBufferStrc* pQuestFlags, int nNpcId, int nMode)
+ {
++    if (nMode == 3 && IBLIS_IsRecharger(nNpcId))   // Iblis Engine (0539)
++        return IBLIS_ItemRechargeCost(pUnit, pItem, nNpcId);
+     return ITEMS_CalculateTransactionCost(pUnit, pItem, nDifficulty, pQuestFlags, nNpcId, nMode);
+ }
+ 
+@@ -6728,6 +6758,17 @@
+             continue;
+         }
+ 
++        if (IBLIS_IsRecharger(nNpcId))   // Iblis Engine (0539): charges only
++        {
++            const int nCost = IBLIS_ItemRechargeCost(pUnit, pItem, nNpcId);
++            nTotal = nCost > 0x7FFFFFFF - nTotal ? 0x7FFFFFFF : nTotal + nCost;
++            if (nCost && pfCallback)
++            {
++                pfCallback(pGame, pItem, pUnit);
++            }
++            continue;
++        }
++
+         int bRepair = 0;
+         if (ITEMS_IsRepairable(pItem) && ITEMS_HasDurability(pItem))
+         {
+diff -ruN a/Source/D2Game/UNIT/SUNITNPC.CPP b/Source/D2Game/UNIT/SUNITNPC.CPP
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-25 22:46:32.057520175 -0800
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-25 22:46:32.057933704 -0800
+@@ -1897,6 +1897,14 @@
+     }
+ }
+ 
++// Iblis Engine (0539): a mod's recharger fills an item's charges and mends nothing
++extern "C" int IBLIS_IsRecharger(int nClassId);   // engine/platform/Mods.cpp
++int __fastcall D2GAME_RechargeItem(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pItem); // D2Game/ITEMS/ItemMode.cpp
++static void __fastcall SUNITNPC_RechargeItemCallback(D2GameStrc* pGame, D2UnitStrc* pItem, D2UnitStrc* pPlayer)
++{
++    D2GAME_RechargeItem(pGame, pPlayer, pItem);
++}
++
+ // 0x00578050
+ int __fastcall D2GAME_NPC_Repair(D2GameStrc* ptGame, D2UnitStrc* pUnit, int nNpcGUID, int nItemGUID, unsigned short nUnused, int nRepairFlags)
+ {
+@@ -1910,8 +1918,9 @@
+         return 1;
+     }
+ 
++    const int bRecharger = IBLIS_IsRecharger(pNpc->dwClassId);   // Iblis Engine (0539)
+     if (pNpc->dwClassId != MONSTER_HALBU && pNpc->dwClassId != MONSTER_CHARSI && pNpc->dwClassId != MONSTER_FARA && pNpc->dwClassId != MONSTER_LARZUK && pNpc->dwClassId != MONSTER_HRATLI
+-        && !(IBLIS_TradeOf(ptGame, pUnit, pNpc, 1) && (IBLIS_TradeOf(ptGame, pUnit, pNpc, 1)->nFlags & 1)))   // Iblis Engine (0290)
++        && !bRecharger && !(IBLIS_TradeOf(ptGame, pUnit, pNpc, 1) && (IBLIS_TradeOf(ptGame, pUnit, pNpc, 1)->nFlags & 1)))   // Iblis Engine (0290)
+     {
+         SEND_0x2A(9, 0x9D2, 0);
+         return 1;
+@@ -1936,7 +1945,7 @@
+         }
+ 
+         const int nNpcClassId = pNpc->dwClassId;
+-        ITEMS_GetAllRepairCosts(ptGame, pUnit, nNpcClassId, ptGame->nDifficulty, QUESTS_GetPlayerQuestRecord(ptGame, pUnit), SUNITNPC_RepairItemCallback);
++        ITEMS_GetAllRepairCosts(ptGame, pUnit, nNpcClassId, ptGame->nDifficulty, QUESTS_GetPlayerQuestRecord(ptGame, pUnit), bRecharger ? SUNITNPC_RechargeItemCallback : SUNITNPC_RepairItemCallback);
+         SEND_0x2A(2, 0x9E8, 1);
+         return 0;
+     }
+@@ -1948,6 +1957,24 @@
+         return 3;
+     }
+ 
++    if (bRecharger)   // Iblis Engine (0539)
++    {
++        const int nCost = ITEMS_GetTransactionCost(pUnit, pItem, ptGame->nDifficulty, QUESTS_GetPlayerQuestRecord(ptGame, pUnit), pNpc->dwClassId, 3);
++        if (!nCost)
++        {
++            SEND_0x2A(9, 0xA21, 0);
++            return 1;
++        }
++        if (!SUNITNPC_SpendGold(ptGame, pUnit, nCost))
++        {
++            SEND_0x2A(12, 0xA54, 0);
++            return 0;
++        }
++        D2GAME_RechargeItem(ptGame, pUnit, pItem);
++        SEND_0x2A(2, 0xA5C, 1);
++        return 0;
++    }
++
+     const int nMaxDurability = STATLIST_GetMaxDurabilityFromUnit(pItem);
+     const int nDurability = STATLIST_UnitGetStatValue(pItem, STAT_DURABILITY, 0);
+     if (!ITEMS_IsRepairable(pItem))

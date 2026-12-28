@@ -1,0 +1,77 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 23:57:08.146751561 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-26 00:00:09.246113631 -0800
+@@ -6814,9 +6814,11 @@
+     int nHeld = 0;   // seconds; Param1 is the frame of the next, Param3 its number
+     if (!SKILLS_GetParam1(pSkill))
+     {
+-        if ((bAura ? IBLIS_AuraPick(pUnit, pTarget) : bCrown ? IBLIS_CrownPick(pUnit, pTarget) : IBLIS_ImprintPick(pUnit, pTarget)) <= 0)
++        const int nPick = bAura ? IBLIS_AuraPick(pUnit, pTarget) : bCrown ? IBLIS_CrownPick(pUnit, pTarget) : IBLIS_ImprintPick(pUnit, pTarget);
++        if (nPick <= 0)
+         {
+-            IBLIS_ImprintSay(pUnit, bAura ? "iblis_aura_none" : bCrown ? "iblis_crown_none" : "iblis_imprint_none", 0);
++            // below 0 he has already what it has (engine/patches/0494)
++            IBLIS_ImprintSay(pUnit, bAura ? nPick ? "iblis_aura_have" : "iblis_aura_none" : bCrown ? nPick ? "iblis_crown_have" : "iblis_crown_none" : nPick ? "iblis_imprint_have" : "iblis_imprint_none", 0);
+             IBLIS_ImprintEnd(pUnit);
+             return 0;
+         }
+@@ -7223,14 +7225,14 @@
+ static int IBLIS_UsurpPercent(D2UnitStrc* pUnit, int nOf = 0);   // Iblis Engine (engine/patches/0487), below
+ static int IBLIS_UsurpFrom(D2UnitStrc* pUnit, int nOf);
+ static void IBLIS_UsurpTook(D2GameStrc* pGame, D2UnitStrc* pUnit, int bAura);
+-static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)   // is there a crown to take, and not the one he has?
++static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)   // is there a crown to take (1), or the one he has (-1)?
+ {
+     int anMod[gnIblisCrownMods] = {}, bNew = 0;
+     if (!IBLIS_CrownOf(pMonster, anMod))
+         return 0;
+     for (int i = 0; i < gnIblisCrownMods; ++i)
+         bNew |= STATLIST_UnitGetStatValue(pUnit, IBLIS_CrownStat(i), 0) != anMod[i];
+-    return bNew || IBLIS_UsurpFrom(pUnit, 0) < SUNIT_GetGameFromUnit(pUnit)->nDifficulty;   // (0487): or the same from a higher difficulty
++    return bNew || IBLIS_UsurpFrom(pUnit, 0) < SUNIT_GetGameFromUnit(pUnit)->nDifficulty ? 1 : -1;   // (0487): or the same from a higher difficulty
+ }
+ 
+ static void IBLIS_CrownSay(D2UnitStrc* pUnit, int nFirst = 0, const char* szKey = "iblis_crown_got")
+@@ -7671,7 +7673,9 @@
+ static int IBLIS_AuraPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)
+ {
+     const int nAura = IBLIS_AuraStat() >= 0 ? IBLIS_AuraOf(pMonster) : 0;
+-    return nAura <= 0 || STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) == nAura && IBLIS_UsurpFrom(pUnit, 1) >= SUNIT_GetGameFromUnit(pUnit)->nDifficulty ? 0 : nAura;
++    if (nAura > 0 && STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) == nAura && IBLIS_UsurpFrom(pUnit, 1) >= SUNIT_GetGameFromUnit(pUnit)->nDifficulty)
++        return -1;   // the one he has
++    return nAura > 0 ? nAura : 0;
+ }
+ 
+ static int IBLIS_UsurpAura(D2UnitStrc* pUnit, int nLevel);   // (0487), below
+@@ -8030,7 +8034,8 @@
+ static const int gbIblisSrvMercy = (SKILLS_RegisterSrvDoFunction(207, &SKILLS_IblisSrvDo207_Mercy), 1);
+ 
+ // Iblis Engine (engine/patches/0493): skill server do 209, a pack of pets that are bombs (0491; Iblis: Scions' Doll Parade): petmax of the skill's summon where he points, each
+-// sent at an enemy of its own of those within aurarangecalc sub-tiles of the place, the nearest first; with more pets than enemies they go round again.
++// sent at an enemy of its own of those within aurarangecalc sub-tiles of the place, the nearest first; with more pets than enemies they go round again, calc3 to an
++// enemy at most when it is above 0 (engine/patches/0494).
+ static int __fastcall SKILLS_IblisSrvDo209_Parade(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -8070,7 +8075,11 @@
+         anFar[n] = nFar;
+         anEnemy[n] = nPrev;
+     }
+-    const int nPack = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwPetMax, nSkillId, nSkillLevel);
++    const int nMost = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwPetMax, nSkillId, nSkillLevel);
++    int nPack = nMost;
++    const int nEach = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nSkillId, nSkillLevel);
++    if (nEach > 0 && nEnemies && nPack > nEnemies * nEach)
++        nPack = nEnemies * nEach;
+     int nLevel = SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel), nMade = 0;
+     nLevel = nLevel < 1 ? 1 : nLevel;
+     for (int i = 0; i < nPack && i < 32; ++i)
+@@ -8081,7 +8090,7 @@
+         tArg.pOwner = pUnit;
+         tArg.nMonMode = nMode;
+         tArg.nPetType = pTxt->nPetType;
+-        tArg.nPetMax = nPack;
++        tArg.nPetMax = nMost;
+         D2UnitStrc* pPet = D2GAME_SummonPet(pGame, &tArg);
+         if (!pPet)
+             break;

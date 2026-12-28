@@ -1,0 +1,89 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-26 00:39:48.621900913 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-26 00:39:48.662638701 -0800
+@@ -4476,6 +4476,7 @@
+ // Iblis Engine (0298): bStopped, the missile.stop behaviour instead, once, as the missile's own function ends it (what it hit, a wall,
+ // the end of its range)
+ extern "C" void* IBLIS_ModMissileStopBehaviour(const char* szMissile);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_MissileDeadLife(D2GameStrc* pGame, unsigned int dwMissileId);   // Iblis Engine (0623): SKILLS/Skills.cpp
+ static int IBLIS_SrvMissileNative(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pOwner, int bStopped)
+ {
+     static void* aapBehaviours[2][4096];
+@@ -4510,6 +4511,7 @@
+     tState.nSkillId = MISSILE_GetSkill(pMissile);
+     tState.nSkillLevel = MISSILE_GetLevel(pMissile);
+     tState.nOwnerLevel = pOwner ? STATLIST_UnitGetStatValue(pOwner, STAT_LEVEL, 0) : 0;   // Iblis Engine (0322)
++    tState.nDeadLife = IBLIS_MissileDeadLife(pGame, pMissile->dwUnitId);   // Iblis Engine (0623)
+     IblisMissileSide tSide = { pMissile, &IBLIS_SrvMissileTurn, &IBLIS_SrvMissileEnd, &IBLIS_SrvMissileSpawn, &IBLIS_SrvMissileFindUnits };
+     gpIblisMissileGame = pGame;
+     // the Skill commands act for the missile's owner, with its skill and level (engine/patches/0039)
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 00:39:48.623400322 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 00:39:48.663745092 -0800
+@@ -2929,6 +2929,7 @@
+ 
+ #include "D2GameClient.h"
+ extern "C" int gbIblisMissileJustMade;   // 0609, D2Game/MISSILES/Missiles.cpp
++static unsigned int gnIblisSkillMissile;   // Iblis Engine (0623): the last that SkillMissile made
+ extern "C" int IBLIS_SkillMissile(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY)
+ {
+     if (!gpIblisSkillUnit)
+@@ -2956,6 +2957,8 @@
+             // Iblis Engine (0320): with its path's first point when it moves, so each client's copy flies the same way
+             MISSILES_SyncToClient(pClient, gpIblisSkillGame, pMissile, pMissile->pDynamicPath && PATH_GetVelocity(pMissile->pDynamicPath));
+     gbIblisMissileJustMade = 0;
++    if (pMissile)
++        gnIblisSkillMissile = pMissile->dwUnitId;
+     return pMissile ? 1 : 0;
+ }
+ 
+@@ -4524,6 +4527,25 @@
+ // row's name): that missile, of the unit that put the state on it, with the state's skill and level. Whoever kills it
+ extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
+ extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++// Iblis Engine (engine/patches/0623): and the most life the dead one had, for that missile's missile.move behaviour (the last 64 of them)
++struct IblisDeathMissile
++{
++    D2GameStrc* pGame;
++    unsigned int dwMissileId;
++    int nLife;
++};
++static IblisDeathMissile gaIblisDeaths[64];
++static unsigned int gnIblisDeaths;
++extern "C" int IBLIS_MissileDeadLife(D2GameStrc* pGame, unsigned int dwMissileId)
++{
++    for (unsigned int i = 1; i <= 64 && i <= gnIblisDeaths; ++i)   // the latest first
++    {
++        const IblisDeathMissile& t = gaIblisDeaths[(gnIblisDeaths - i) % 64];
++        if (t.dwMissileId == dwMissileId && t.pGame == pGame)
++            return t.nLife;
++    }
++    return 0;
++}
+ extern "C" void IBLIS_StateDeathMissiles(D2GameStrc* pGame, D2UnitStrc* pUnit)
+ {
+     static const int nColumn = IBLIS_ModTextColumnId("states", "deathmissile");
+@@ -4543,7 +4565,11 @@
+         gpIblisSkillUnit = pOwner;
+         gnIblisSkillId = STATLIST_GetSkillId(pStatList);
+         gnIblisSkillLevel = STATLIST_GetSkillLevel(pStatList);
+-        IBLIS_SkillMissile(szMissile, nX, nY, nX, nY);
++        if (IBLIS_SkillMissile(szMissile, nX, nY, nX, nY))
++        {
++            const IblisDeathMissile tDeath = { pGame, gnIblisSkillMissile, STATLIST_GetMaxLifeFromUnit(pUnit) >> 8 };
++            gaIblisDeaths[gnIblisDeaths++ % 64] = tDeath;
++        }
+         gpIblisSkillGame = pWasGame;
+         gpIblisSkillUnit = pWasUnit;
+         gnIblisSkillId = nWasId;
+diff -ruN a/Source/Include/IblisModMissile.h b/Source/Include/IblisModMissile.h
+--- a/Source/Include/IblisModMissile.h	2026-12-26 00:39:48.628313205 -0800
++++ b/Source/Include/IblisModMissile.h	2026-12-26 00:39:48.661480780 -0800
+@@ -25,6 +25,7 @@
+     unsigned int nOwnerId;
+     int nSkillId, nSkillLevel;
+     int nOwnerLevel;            // Iblis Engine (0322): its owner's level (a player's character level), 0 without one
++    int nDeadLife;              // Iblis Engine (0623): the most life, in whole points, of the monster whose death left it (0622), 0 for any other
+ };
+ 
+ extern "C" void* IBLIS_ModMissileBehaviour(const char* szMissile);

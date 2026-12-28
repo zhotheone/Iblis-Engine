@@ -1,0 +1,20 @@
+diff -ruN a/Source/D2Client/Unknown_0045AE90.cpp b/Source/D2Client/Unknown_0045AE90.cpp
+--- a/Source/D2Client/Unknown_0045AE90.cpp
++++ b/Source/D2Client/Unknown_0045AE90.cpp
+@@ -22,6 +22,7 @@
+ #include "IblisD1Level.h"
+ extern "C" int IBLIS_ModD1Automap(int nLevelId, unsigned int nGameSeed, int bDraw, int nX256, int nY256, int nDir, int nLeft, int nTop,
+                                   int nRight, int nBottom, void (*pfnLine)(int, int, int, int, int), void (*pfnPixel)(int, int, int));
++extern "C" void IBLIS_ModD1SetPlayer(unsigned int nPlayerId, int nOriginX, int nOriginY);   // 0629
+ extern const IblisD1Level* gpIblisD1Level;
+ static void IBLIS_D1MapLine(int nX1, int nY1, int nX2, int nY2, int nColor)
+ {
+@@ -58,6 +59,8 @@
+     }
+     snLastX = nX256;
+     snLastY = nY256;
++    // who he is and where the level lies (0629), so the behaviour can tell his own missiles and their squares
++    IBLIS_ModD1SetPlayer(pPlayer->dwUnitId, 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosX, 5 * pRoom->pDrlgRoom->ptDrlgLevel->nPosY);
+     return IBLIS_ModD1Automap(DUNGEON_GetLevelIdFromRoom(pRoom), pRoom->pDrlgRoom->ptDrlgLevel->pDrlg->dwGameLowSeed, bDraw, nX256, nY256,
+         snDir, 0, 0, gnScreenWidth, gnScreenHeight, IBLIS_D1MapLine, IBLIS_D1MapPixel);
+ }

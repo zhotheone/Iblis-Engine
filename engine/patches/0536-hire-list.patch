@@ -1,0 +1,66 @@
+diff -ruN a/Source/D2Client/UI/dialog.cpp b/Source/D2Client/UI/dialog.cpp
+--- a/Source/D2Client/UI/dialog.cpp	2026-12-25 14:27:35.849455982 -0800
++++ b/Source/D2Client/UI/dialog.cpp	2026-12-25 14:27:35.849678509 -0800
+@@ -35,7 +35,7 @@
+ class D2DialogWidget
+ {
+ public:
+-    virtual void V0();
++    virtual ~D2DialogWidget();   // Iblis Engine (0536): the widgets' first slot is their destructor, which Linux gives two
+     virtual void Draw();
+     virtual int OnMouseWheel(SMSGHANDLER_PARAMS* pMsg);
+     virtual int OnLButtonDown(SMSGHANDLER_PARAMS* pMsg);
+diff -ruN a/Source/D2Client/UI/npcmenu_004B5C60.cpp b/Source/D2Client/UI/npcmenu_004B5C60.cpp
+--- a/Source/D2Client/UI/npcmenu_004B5C60.cpp	2026-12-25 14:27:35.849840489 -0800
++++ b/Source/D2Client/UI/npcmenu_004B5C60.cpp	2026-12-25 14:27:35.849883251 -0800
+@@ -62,8 +62,9 @@
+     virtual int OnKeyRight(SMSGHANDLER_PARAMS* pMsg);
+     virtual int OnKeyLeft(SMSGHANDLER_PARAMS* pMsg);
+     virtual int GetValue();
+-    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, int nArg8, int nArgC, int nArg10,
+-        int nArg14, int nData, int nArg1C, int nArg20, int nArg24);
++    // Iblis Engine (0536): the four after wszHover are lines of text too, pointers in a 64-bit build
++    virtual void AddItem(const Unicode* wszText, const Unicode* wszHover, const Unicode* wszText2, const Unicode* wszText3, const Unicode* wszText4,
++        const Unicode* wszText5, int nData, int nArg1C, int nArg20, int nArg24);
+     virtual void Slot13();
+     virtual void Slot14();
+     virtual void Slot15();
+diff -ruN a/Source/D2Client/Unknown_004BC1B0.cpp b/Source/D2Client/Unknown_004BC1B0.cpp
+--- a/Source/D2Client/Unknown_004BC1B0.cpp	2026-12-25 14:27:35.850044451 -0800
++++ b/Source/D2Client/Unknown_004BC1B0.cpp	2026-12-25 14:27:35.850105125 -0800
+@@ -236,25 +236,28 @@
+ // 0x004BE340
+ int __fastcall PANEL_CountLinesInView(D2TextPanelStrc* pPanel)
+ {
+-    const int nLineCount = pPanel->nLineCount;
++    // Iblis Engine (0536): read as the list box it is. D2TextPanelStrc has 1.14d's 32-bit offsets, which in a 64-bit build
++    // fell beside the fields, so a mercenary seller's list drew no lines.
++    const ListBoxImplementation* pList = (const ListBoxImplementation*)pPanel;
++    const int nLineCount = pList->nEntryCount;
+     int nTotal = 0;
+     for (int i = 0; i < nLineCount; ++i)
+     {
+-        if (i >= pPanel->nFirstLine && i < nLineCount)
++        if (i >= pList->nTopIndex && i < nLineCount)
+         {
+             for (int k = 0; k < 6; ++k)
+             {
+-                if (pPanel->pLines[i].wszText[k][0].wChar)
++                if ((&pList->aLines[i].wszText0[0])[k * 0x400].wChar)
+                 {
+-                    nTotal += *(int*)pPanel->nLineStep;
++                    nTotal += pList->nScrollStep;
+                 }
+             }
+-            nTotal += *(int*)pPanel->nLineGap;
++            nTotal += pList->nArg10;
+         }
+ 
+-        if (nTotal > pPanel->nHeight - 20)
++        if (nTotal > pList->nRectHeight - 20)
+         {
+-            i -= pPanel->nFirstLine;
++            i -= pList->nTopIndex;
+             if (i < 1)
+             {
+                 i = 1;

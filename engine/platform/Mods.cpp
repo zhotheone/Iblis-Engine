@@ -274,6 +274,28 @@ struct ModMazeRooms
     std::string sLevel, sRooms;
     int nFill = 0;      // "fill": the Def of the blank piece laid round them
 };
+// "npcMenus": rows of a mod's in a townsperson's menu (docs/MODDING.md, "A townsperson's menu"; 0540)
+struct ModNpcMenuRow
+{
+    std::string aStrings[4];   // its text, a question to ask first ("" for none), its yes and its no
+    bool bList = false;        // "list": the talk goes on, as the mod answers with a list (0541)
+    int nPerLevelSquared = 0;  // the price its text shows, for each of the player's levels squared
+};
+struct ModNpcMenu
+{
+    std::string sNpc;
+    std::vector<ModNpcMenuRow> aRows;
+};
+// "rechargers": a shipped trader who also fills an item's charges, for a price of the mod's (docs/MODDING.md, "Rechargers";
+// engine/patches/0539). Percents by quality, magic (4) to tempered (9); a runeword's own.
+struct ModRecharger
+{
+    std::string sNpc;                             // "npc": a monstats.txt Id
+    double fSkill = 0, fItem = 0;                 // "perSkillLevelSquared", "perItemLevel": gold a charge
+    int aPercent[10] = { 100, 100, 100, 100, 100, 100, 100, 100, 100, 100 };
+    int nRuneword = 100;
+    std::string aStrings[4];                      // "strings": the button, all worn, an item's price, the question
+};
 // "fixtures": an object, a townsperson or guards a mod puts in one of Diablo II's own levels (docs/MODDING.md, "Fixtures";
 // engine/patches/0500), once a game, as the room it stands in fills
 struct ModFixture
@@ -291,6 +313,7 @@ struct ModFixture
     bool bFarthest = false;             // "farthest": the piece farthest from the level's middle (0509)
     int nNear = 0;                                 // "near": the piece nearest one of this Def (0513)
     bool bExact = false;                // "exact": its object goes on the spot itself (0523)
+    std::vector<int> aAt;               // "at" as a list of spots, x and y each, one per map its level may pick (0540)
     std::string sAsk;                   // "ask": a level.fixture behaviour that says how many packs, or leaves it out
 };
 
@@ -360,6 +383,8 @@ struct Mod
     std::string sEffectStat, sEffectStrings;              // "itemEffects" (0506): the stat, its strings' first letters
     bool bEffectOnce = false;                             // "itemEffects" "once": one such item worn at a time
     int nTemperedColor = 0;                               // "itemEffects" "color": a tempered item's name
+    std::vector<ModRecharger> aRechargers;                // "rechargers" (0539)
+    std::vector<ModNpcMenu> aNpcMenus;                    // "npcMenus" (0540)
     std::map<std::string, std::string> aFileAliases;      // "fileAliases": a game path, lower case -> the file read for it (0501)
     std::string sNativeLibrary;   // "native": its library, inside the mod (docs/MODDING.md, "Native mods")
     int nNativeInterface = 0;
@@ -2079,7 +2104,19 @@ void ReadManifest(Mod& tMod)
                     tFixture.aPieces.push_back((int)tPiece.fValue);
                 }
             }
-            if (pAt)
+            if (pAt && !pPieces && pAt->eType == Json::Array && !pAt->aItems.empty() && pAt->aItems[0].eType == Json::Array)   // 0540
+            {
+                for (const Json& tAt : pAt->aItems)
+                {
+                    if (tAt.eType != Json::Array || tAt.aItems.size() != 2 || !Whole(&tAt.aItems[0], 0, 4095) || !Whole(&tAt.aItems[1], 0, 4095))
+                        Fail(sWho + "'s \"at\" is [x, y], or a list of them, one per map of its level.");
+                    tFixture.aAt.push_back((int)tAt.aItems[0].fValue);
+                    tFixture.aAt.push_back((int)tAt.aItems[1].fValue);
+                }
+                tFixture.nX = tFixture.aAt[0];
+                tFixture.nY = tFixture.aAt[1];
+            }
+            else if (pAt)
             {
                 if (pAt->eType != Json::Array || pAt->aItems.size() != 2 || !Whole(&pAt->aItems[0], 0, 4095) || !Whole(&pAt->aItems[1], 0, 4095))
                     Fail(sWho + "'s \"at\" is [x, y], in sub-tiles from the level's corner, or from its piece's.");
@@ -2136,6 +2173,88 @@ void ReadManifest(Mod& tMod)
             if (tFixture.sObject.empty() && tFixture.sMonster.empty() && tFixture.nGuards == 0)
                 Fail(sWho + " puts nothing there: it needs an \"object\", a \"monster\" or \"guards\".");
             tMod.aFixtures.push_back(tFixture);
+        }
+    }
+    if (const Json* pMenus = tManifest.Get("npcMenus"))   // 0540
+    {
+        const char* szForm = "\": \"npcMenus\" in manifest.json is a list of { \"npc\": a monstats.txt Id, \"rows\": one to four of { \"text\": a string key, "
+            "\"goldPerLevelSquared\": the price it shows, \"ask\": three string keys (a question, yes, no), \"list\": true or false } }.";
+        if (pMenus->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + szForm);
+        for (const Json& tItem : pMenus->aItems)
+        {
+            const Json* pNpc = tItem.eType == Json::Object ? tItem.Get("npc") : nullptr;
+            const Json* pRows = tItem.eType == Json::Object ? tItem.Get("rows") : nullptr;
+            if (!pNpc || pNpc->eType != Json::String || pNpc->sValue.empty() || !pRows || pRows->eType != Json::Array || pRows->aItems.empty() || pRows->aItems.size() > 4)
+                Fail("The mod \"" + tMod.sId + szForm);
+            ModNpcMenu tMenu;
+            tMenu.sNpc = pNpc->sValue;
+            for (const Json& tRow : pRows->aItems)
+            {
+                const Json* pText = tRow.eType == Json::Object ? tRow.Get("text") : nullptr;
+                const Json* pGold = tRow.eType == Json::Object ? tRow.Get("goldPerLevelSquared") : nullptr;
+                const Json* pAsk = tRow.eType == Json::Object ? tRow.Get("ask") : nullptr;
+                if (!pText || pText->eType != Json::String || pText->sValue.empty() || (pGold && (pGold->eType != Json::Number || pGold->fValue < 0 || pGold->fValue > 100000))
+                    || (pAsk && (pAsk->eType != Json::Array || pAsk->aItems.size() != 3)))
+                    Fail("The mod \"" + tMod.sId + szForm);
+                ModNpcMenuRow tOut;
+                tOut.aStrings[0] = pText->sValue;
+                tOut.nPerLevelSquared = pGold ? (int)pGold->fValue : 0;
+                if (const Json* pList = tRow.Get("list"))
+                {
+                    if (pList->eType != Json::Bool)
+                        Fail("The mod \"" + tMod.sId + szForm);
+                    tOut.bList = pList->bValue;
+                }
+                for (int i = 0; pAsk && i < 3; ++i)
+                {
+                    if (pAsk->aItems[i].eType != Json::String || pAsk->aItems[i].sValue.empty())
+                        Fail("The mod \"" + tMod.sId + szForm);
+                    tOut.aStrings[i + 1] = pAsk->aItems[i].sValue;
+                }
+                tMenu.aRows.push_back(tOut);
+            }
+            tMod.aNpcMenus.push_back(tMenu);
+        }
+    }
+    if (const Json* pRechargers = tManifest.Get("rechargers"))   // 0539
+    {
+        const char* szForm = "\": \"rechargers\" in manifest.json is a list of { \"npc\": a monstats.txt Id, \"perSkillLevelSquared\" and \"perItemLevel\": gold a charge, "
+            "\"rarity\": { \"magic\", \"set\", \"rare\", \"unique\", \"crafted\", \"tempered\", \"runeword\": times that }, \"strings\": four string keys (the button, all, the price, the question) }.";
+        const auto Number = [](const Json* p, double fMost) { return p && p->eType == Json::Number && p->fValue >= 0 && p->fValue <= fMost; };
+        if (pRechargers->eType != Json::Array)
+            Fail("The mod \"" + tMod.sId + szForm);
+        for (const Json& tItem : pRechargers->aItems)
+        {
+            const Json* pNpc = tItem.eType == Json::Object ? tItem.Get("npc") : nullptr;
+            const Json* pStrings = tItem.eType == Json::Object ? tItem.Get("strings") : nullptr;
+            if (!pNpc || pNpc->eType != Json::String || pNpc->sValue.empty() || !Number(tItem.Get("perSkillLevelSquared"), 100000) || !Number(tItem.Get("perItemLevel"), 100000)
+                || !pStrings || pStrings->eType != Json::Array || pStrings->aItems.size() != 4)
+                Fail("The mod \"" + tMod.sId + szForm);
+            ModRecharger tRecharger;
+            tRecharger.sNpc = pNpc->sValue;
+            tRecharger.fSkill = tItem.Get("perSkillLevelSquared")->fValue;
+            tRecharger.fItem = tItem.Get("perItemLevel")->fValue;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (pStrings->aItems[i].eType != Json::String || pStrings->aItems[i].sValue.empty())
+                    Fail("The mod \"" + tMod.sId + szForm);
+                tRecharger.aStrings[i] = pStrings->aItems[i].sValue;
+            }
+            if (const Json* pRarity = tItem.Get("rarity"))
+            {
+                static const struct { const char* szName; int nQuality; } aNames[] = { { "magic", 4 }, { "set", 5 }, { "rare", 6 }, { "unique", 7 }, { "crafted", 8 }, { "tempered", 9 }, { "runeword", -1 } };
+                if (pRarity->eType != Json::Object)
+                    Fail("The mod \"" + tMod.sId + szForm);
+                for (const auto& tName : aNames)
+                    if (const Json* pTimes = pRarity->Get(tName.szName))
+                    {
+                        if (!Number(pTimes, 1000))
+                            Fail("The mod \"" + tMod.sId + szForm);
+                        (tName.nQuality < 0 ? tRecharger.nRuneword : tRecharger.aPercent[tName.nQuality]) = (int)(pTimes->fValue * 100 + 0.5);
+                    }
+            }
+            tMod.aRechargers.push_back(tRecharger);
         }
     }
     if (const Json* pEffects = tManifest.Get("itemEffects"))   // 0506
@@ -3193,6 +3312,7 @@ extern "C" int IBLIS_SkillDamage(int nUnitType, unsigned int nUnitId, int nAmoun
 extern "C" int IBLIS_SkillHeal(int nUnitType, unsigned int nUnitId, int nLife, int nMana);
 extern "C" int IBLIS_SkillTownPortal(void);
 extern "C" int IBLIS_UserMessage(const char* szStringKey);
+extern "C" int IBLIS_UserMessageText(const char* szText);   // 0541
 extern "C" int IBLIS_ObjectBurst(int nRadius, int nPlayerMin, int nPlayerMax, int nMonsterMin, int nMonsterMax, const char* szElement);
 extern "C" int IBLIS_UserItemSetBase(unsigned int nItemId, const char* szCode);
 extern "C" int IBLIS_UserExperience(int nDelta);
@@ -3204,6 +3324,12 @@ extern "C" int IBLIS_MissileTurn(int nX, int nY);
 extern "C" int IBLIS_MissileEnd(void);
 extern "C" int IBLIS_MissileLob(int nPixels);   // 0614
 extern "C" int IBLIS_WornItemType(const char* szCode);   // 0615
+extern "C" int IBLIS_HeldCharges(const char* szType, int nSpend, char* szSkill, int nSkillSize, int* pnLevel);   // 0618
+extern "C" int IBLIS_OwnSkillLevel(const char* szSkill);
+extern "C" int IBLIS_CastAs(const char* szSkill, int nLevel, int bAtTarget, int nX, int nY);
+extern "C" int IBLIS_SkillFront(int nX, int nY, int nRange, int nParts, IblisFoundUnit* aUnits, int nMax);   // 0620
+extern "C" int IBLIS_SkillPalmHit(int nUnitType, unsigned int nUnitId, int nPercent, int nToHit);
+extern "C" int IBLIS_WornWears(const char* szCode);
 extern "C" int IBLIS_MissileSpawn(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY);
 extern "C" int IBLIS_MissileFindUnit(int nRadius, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
 extern "C" int IBLIS_SkillUnitLife(int nUnitType, unsigned int nUnitId, int* pnLife, int* pnMaxLife);
@@ -3288,6 +3414,10 @@ static int TradeAdd(const IblisMonsterDrop* pItem, unsigned int nSeed, int nTag,
 extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
 extern "C" int IBLIS_UserGoldRoom();
 extern "C" int IBLIS_UserRechargeItem(unsigned int nItemId);   // D2Game/SKILLS/Skills.cpp (0301)
+extern "C" int IBLIS_UserTravel(int nLevelId);   // the same (0540)
+extern "C" int IBLIS_UserRespec();
+extern "C" int IBLIS_WornSideBlows(int nPercent, int nToHit);   // 0624
+extern "C" int IBLIS_SkillRaise(int nX, int nY, int nRange, int nLifePercent, int nManaPercent, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);   // 0628
 extern "C" int IBLIS_ObjectReset(int nSquareX, int nSquareY);   // 0116
 extern "C" int IBLIS_ObjectSound(const char* szSound);   // 0175
 static int QuestExitSet(int nLevelId, int nExit, int nTargetLevelId);   // 0118
@@ -3326,6 +3456,8 @@ static int QuestStateRead(int nQuest, int nState);   // 0517
 static int QuestMonsterState(int nLevelId, const char* szMonster, const char* szState, int bSet);   // 0522
 static int QuestRise(const char* szObject);   // 0523
 static int QuestTreasure(const char* szTreasureClass);
+static int QuestMonsterKind();   // 0541
+static int QuestMonstersLeft(int nLevelId);
 static int QuestPanelTitle(const char* szQuest, const char* szTitleKey);
 static unsigned int QuestItemLaid(const char* szKey);   // 0351
 extern "C" int IBLIS_HitAttackerStat(const char* szStat);   // D2Game/UNIT/SUnitDmg.cpp (0359)
@@ -3584,6 +3716,9 @@ void LoadNatives(ModState& tState)
         tEngine.QuestMonsterState = &QuestMonsterState;   // 0522
         tEngine.QuestRise = &QuestRise;   // 0523
         tEngine.QuestTreasure = &QuestTreasure;
+        tEngine.QuestMonsterKind = &QuestMonsterKind;   // 0541
+        tEngine.QuestMonstersLeft = &QuestMonstersLeft;
+        tEngine.UserMessageText = &IBLIS_UserMessageText;
         tEngine.QuestPanelTitle = &QuestPanelTitle;
         tEngine.QuestItemLaid = &QuestItemLaid;   // 0351
         tEngine.HitAttackerStat = &IBLIS_HitAttackerStat;   // 0359
@@ -3639,8 +3774,18 @@ void LoadNatives(ModState& tState)
         tEngine.SkillNextEnemy = &IBLIS_SkillNextEnemy;
         tEngine.MissileLob = &IBLIS_MissileLob;   // 0614
         tEngine.WornItemType = &IBLIS_WornItemType;   // 0615
+        tEngine.HeldCharges = &IBLIS_HeldCharges;   // 0618
+        tEngine.OwnSkillLevel = &IBLIS_OwnSkillLevel;
+        tEngine.CastAs = &IBLIS_CastAs;
+        tEngine.SkillFront = &IBLIS_SkillFront;   // 0620
+        tEngine.SkillPalmHit = &IBLIS_SkillPalmHit;
+        tEngine.WornWears = &IBLIS_WornWears;
         tEngine.UserGoldRoom = &IBLIS_UserGoldRoom;
         tEngine.UserRechargeItem = &IBLIS_UserRechargeItem;   // 0301
+        tEngine.UserTravel = &IBLIS_UserTravel;   // 0540
+        tEngine.UserRespec = &IBLIS_UserRespec;
+        tEngine.WornSideBlows = &IBLIS_WornSideBlows;   // 0624
+        tEngine.SkillRaise = &IBLIS_SkillRaise;   // 0628
         tEngine.QuestPlayerItem = &QuestPlayerItem;
         tEngine.QuestLevelSquare = &QuestLevelSquare;
         tEngine.QuestCinematic = &QuestCinematic;
@@ -6217,6 +6362,9 @@ extern "C" int IBLIS_ModWayInAt(int nPlace, int nMap, int* pnX, int* pnY)
 }
 
 static std::map<std::string, int> gaPresetIds;   // lvlprest.txt's Def by Name (0514)
+static std::map<std::string, int> gaMonsterIds;  // monstats.txt's hcIdx by Id (0535)
+struct ModPetClass { int nRow, nSlot; std::string sMonster; };
+static std::vector<ModPetClass> gaPetClasses;    // pettype.txt's mclass cells that name a monster (0537)
 
 // The map pieces place nPlace's way in may stand in ("wayInPieces"; 0509), and the spot in it, -1 for its middle: how many
 extern "C" int IBLIS_ModWayInPieces(int nPlace, const int** ppnPieces, int* pnNear, int* pnX, int* pnY)
@@ -6282,6 +6430,94 @@ static int AutoNumberColumn(const std::string& sTable, const std::vector<std::st
     return -1;
 }
 
+// "rechargers" (0539): the trader nClassId is, the first mod's that names him; his price for one missing charge, in hundredths of
+// a gold piece; and his shop's strings (0 the button, 1 all worn, with its price, 2 an item's price, 3 the question)
+static const ModRecharger* RechargerOf(int nClassId)
+{
+    if (State().bActive && nClassId >= 0)
+        for (const auto& pMod : State().aMods)
+            for (const ModRecharger& tRecharger : pMod->aRechargers)
+            {
+                const auto it = gaMonsterIds.find(Lower(tRecharger.sNpc));
+                if (it != gaMonsterIds.end() && it->second == nClassId)
+                    return &tRecharger;
+            }
+    return nullptr;
+}
+extern "C" int IBLIS_IsRecharger(int nClassId) { return RechargerOf(nClassId) != nullptr; }
+extern "C" long long IBLIS_RechargeHundredths(int nClassId, int nQuality, int bRuneword, int nItemLevel, int nSkillLevel)
+{
+    const ModRecharger* p = RechargerOf(nClassId);
+    if (!p)
+        return 0;
+    const int nPercent = bRuneword ? p->nRuneword : nQuality >= 0 && nQuality < 10 ? p->aPercent[nQuality] : 100;
+    return static_cast<long long>((p->fSkill * nSkillLevel * nSkillLevel + p->fItem * nItemLevel) * nPercent + 0.5);
+}
+extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
+extern "C" int IBLIS_RechargerString(int nWhich)
+{
+    static const int aGame[4] = { 0xD0A, 0x276F, 0xD02, 0xD17 };   // a smith's own
+    const wchar_t* pText = nullptr;
+    for (const auto& pMod : State().aMods)
+        if (!pMod->aRechargers.empty())
+            if (const int nString = IBLIS_ModStringByKey(pMod->aRechargers[0].aStrings[nWhich].c_str(), &pText))
+                return nString;
+    return aGame[nWhich];
+}
+
+// "npcMenus" (0540): what the client's menu shows (D2Client UI/npcmenu.cpp) and the server checks (D2Game PLAYER/PlrTrade.cpp); the first mod's
+// that names him
+static const ModNpcMenu* NpcMenuOf(int nClassId)
+{
+    if (State().bActive && nClassId >= 0)
+        for (const auto& pMod : State().aMods)
+            for (const ModNpcMenu& tMenu : pMod->aNpcMenus)
+            {
+                const auto it = gaMonsterIds.find(Lower(tMenu.sNpc));
+                if (it != gaMonsterIds.end() && it->second == nClassId)
+                    return &tMenu;
+            }
+    return nullptr;
+}
+extern "C" int IBLIS_NpcMenuRows(int nClassId)
+{
+    const ModNpcMenu* p = NpcMenuOf(nClassId);
+    return p ? static_cast<int>(p->aRows.size()) : 0;
+}
+extern "C" int IBLIS_NpcMenuString(int nClassId, int nRow, int nWhich)
+{
+    const ModNpcMenu* p = NpcMenuOf(nClassId);
+    if (!p || nRow < 0 || nRow >= static_cast<int>(p->aRows.size()) || nWhich < 0 || nWhich > 3 || p->aRows[nRow].aStrings[nWhich].empty())
+        return 0;
+    const wchar_t* pText = nullptr;
+    return IBLIS_ModStringByKey(p->aRows[nRow].aStrings[nWhich].c_str(), &pText);
+}
+extern "C" int IBLIS_NpcMenuKeeps(int nClassId, int nRow)   // 0541
+{
+    const ModNpcMenu* p = NpcMenuOf(nClassId);
+    return p && nRow >= 0 && nRow < static_cast<int>(p->aRows.size()) && p->aRows[nRow].bList;
+}
+extern "C" int IBLIS_NpcMenuPrice(int nClassId, int nRow, int nLevel)
+{
+    const ModNpcMenu* p = NpcMenuOf(nClassId);
+    return p && nRow >= 0 && nRow < static_cast<int>(p->aRows.size()) ? p->aRows[nRow].nPerLevelSquared * nLevel * nLevel : 0;
+}
+
+// pettype.txt's nIndex-th mclass cell that names a monster: its row, which of the four it is, and the monster's number, asked for once
+// monstats.txt is read; -1 past the last (0537)
+extern "C" int IBLIS_ModPetClass(int nIndex, int* pnRow, int* pnSlot)
+{
+    if (nIndex < 0 || static_cast<size_t>(nIndex) >= gaPetClasses.size())
+        return -1;
+    const ModPetClass& tClass = gaPetClasses[static_cast<size_t>(nIndex)];
+    const auto it = gaMonsterIds.find(Lower(tClass.sMonster));
+    if (it == gaMonsterIds.end())
+        Fail("pettype.txt names the monster \"" + tClass.sMonster + "\", which monstats.txt has no row for.");
+    *pnRow = tClass.nRow;
+    *pnSlot = tClass.nSlot;
+    return it->second;
+}
+
 // The tables a place needs numbers in: levels.txt rows a mod adds get their Id (their row's number, the
 // "Expansion" line not counted), lvlprest.txt rows their Def, and lvlprest.txt's LevelId and lvlmaze.txt's Level may name a level; and
 // monstats.txt rows a mod adds their hcIdx.
@@ -6300,7 +6536,37 @@ static void NumberAddedRows(const std::string& sTable, const std::vector<std::st
             if (aRow[nColumn].empty())
                 aRow[nColumn] = std::to_string(nLast + 1);
             nLast = std::atoi(aRow[nColumn].c_str());
+            gaMonsterIds[Lower(aRow[0])] = nLast;   // 0535
         }
+        return;
+    }
+    if (sTable == "pettype")
+    {
+        // (0537) whose portrait an icon is may be a monstats.txt Id. The game reads this table first, so the number follows (IBLIS_ModPetClass)
+        gaPetClasses.clear();
+        for (size_t i = 0; i < aHeader.size(); ++i)
+            if (Lower(aHeader[i]).compare(0, 6, "mclass") == 0)
+                for (size_t nRow = 0; nRow < aRows.size(); ++nRow)
+                    if (i < aRows[nRow].size() && aRows[nRow][i].find_first_not_of("-0123456789 ") != std::string::npos)
+                    {
+                        gaPetClasses.push_back({ static_cast<int>(nRow), std::atoi(aHeader[i].c_str() + 6) - 1, aRows[nRow][i] });
+                        aRows[nRow][i] = "65535";
+                    }
+        return;
+    }
+    if (sTable == "hireling")
+    {
+        // (0535) who hires a man out and what he is may be a monstats.txt Id, for a monster a mod adds has no number of its own
+        for (size_t i = 0; i < aHeader.size(); ++i)
+            if (Lower(aHeader[i]) == "seller" || Lower(aHeader[i]) == "class")
+                for (auto& aRow : aRows)
+                    if (i < aRow.size() && aRow[i].find_first_not_of("-0123456789 ") != std::string::npos)
+                    {
+                        const auto it = gaMonsterIds.find(Lower(aRow[i]));
+                        if (it == gaMonsterIds.end())
+                            Fail("hireling.txt: the row \"" + aRow[0] + "\" names the monster \"" + aRow[i] + "\", which monstats.txt has no row for.");
+                        aRow[i] = std::to_string(it->second);
+                    }
         return;
     }
     if (!bLevels && !bPresets && !bMazes)
@@ -6949,10 +7215,14 @@ static const char* const kIntColumns[][2] = {
     { "difficultylevels", "monsterfireenchantexplosiondamagepercent" },   // 0219: the part of a Fire Enchanted explosion
     { "skills", "localdelay" },               // 0220: the skill's own cooldown, in frames
     { "skills", "localdelaylevel" },          // 0474: the frames that each level after the first takes off it
+    { "monstats", "bombskill" },              // 0491: a pet with Totem's AI that goes to an enemy and bursts with this skill (its Id) of its owner's
     { "monstats", "fetchgold" },              // 0474: a pet with Totem's AI fetches gold for its owner from this far
+    { "monstats", "healskill" },              // 0492: a pet with Totem's AI that heals its owner's party with this skill (its Id) of his
+    { "monstats", "strikeskill" },            // 0492: a pet with Totem's AI that strikes the most wounded enemy with this skill (its Id) of its owner's
     { "skills", "imprint" },                  // 0479: the skill (its Id) that a player who copies this one from a monster gets
     { "monstats", "imprint" },                // 0479: the skill (its Id) to be copied from a monster whose spell is no skill of skills.txt
     { "charstats", "minimumcastingdelay" },   // 0220: the least a class's delay or cooldown lasts, in frames
+    { "skills", "flamecone" },                // 0489: Inferno's stream as a cone this many degrees wide
     { "skills", "alwayshit" },                // 0220: no to-hit roll, block or dodge
     { "skills", "noblock" },                  // 0282: the skill's melee hits can't be blocked (to-hit and dodges stay)
     { "skills", "prgchargesconsumed" },       // 0220: the charges a finishing skill takes
@@ -6981,6 +7251,8 @@ static const char* const kIntColumns[][2] = {
     { "skills", "manawhole" },               // 0312: 1: the row's cost at a level in whole points, the fraction dropped (Diablo's Fire Bolt)
     { "skills", "manacharlevel" },           // 0312: whole points of mana each character level adds (Diablo's Healing: 2)
     { "skills", "leapover" },                // 0447: 1: a Leap-start skill aimed at a unit lands as far past it as he stood before it
+    { "states", "dashstrikes" },             // 0625: how far off (sub-tiles) a player in the state is beside whom he strikes at once
+    { "skills", "palmhit" },                 // 0621: 1: a charge ends in a blow of his bare hands, with his gloves' damage
     { "skills", "hitheals" },                // 0605: 1: each blow of a repeat-attack skill that lands heals calc6 percent of his life
     { "skills", "splashradius" },            // 0678: sub-tiles a melee skill adds to its splash, again for each next blow of a repeat attack
     { "missiles", "piercefade" },            // 0678: percent of its damage a missile loses with each enemy it goes through, down to a fifth
@@ -7308,8 +7580,11 @@ extern "C" int IBLIS_DamageNumbersEnabled()
 // Consume bonuses, which resurrected_tables.py writes as monstats.txt columns by the monster they belong to.
 static const char* const kStrColumns[][2] = {
     { "skills", "manacutstat" },    // 0297
+    { "hireling", "wtype1" },       // 0537: what a mercenary a mod adds may carry in his hands, two of 1.14d's own columns it never reads
+    { "hireling", "wtype2" },       // 0537
     { "monumod", "crown" },         // 0484: what a player who wears a champion's or unique's modifier has of it, "stat:base:more,..."
     { "monumod", "crownname" },     // 0484: the modifier's name over his head
+    { "monumod", "crownelem" },     // 0485: the element it gives his weapon: fire, ltng, cold or all
     { "skills", "passiveitype1" },  // 0605
     { "skills", "passiveitype2" },  // 0605
     { "skills", "passiveitype3" },  // 0605
@@ -7322,6 +7597,9 @@ static const char* const kStrColumns[][2] = {
     { "states", "unseen" },         // 0601
     { "states", "statue" },         // 0610
     { "states", "shieldaway" },     // 0613
+    { "states", "lightramp" },      // 0619
+    { "states", "deathmissile" },   // 0622
+    { "states", "dashmissile" },    // 0625
     { "monstats", "consumestat1" }, { "monstats", "consumepar1" }, { "monstats", "consumecalc1" },
     { "monstats", "consumestat2" }, { "monstats", "consumepar2" }, { "monstats", "consumecalc2" },
     { "monstats", "consumestat3" }, { "monstats", "consumepar3" }, { "monstats", "consumecalc3" },
@@ -7635,7 +7913,8 @@ static bool IsEngineColumn(const std::string& sTable, const std::string& sColumn
     if (sTable == "states")   // D2R's states.txt sunderfull and sunder-res-reduce (IBLIS_ModStateSunderFlags), the engine's showitems
         return Lower(sColumn) == "sunderfull" || Lower(sColumn) == "sunder-res-reduce" || Lower(sColumn) == "showitems"
             || Lower(sColumn) == "arrowmissile" || Lower(sColumn) == "unseen" || Lower(sColumn) == "statue"
-            || Lower(sColumn) == "shieldaway";   // 0600, 0601, 0610, 0613
+            || Lower(sColumn) == "shieldaway" || Lower(sColumn) == "lightramp" || Lower(sColumn) == "deathmissile"
+            || Lower(sColumn) == "dashstrikes" || Lower(sColumn) == "dashmissile";   // 0600, 0601, 0610, 0613, 0619, 0622, 0625
     if (sTable != "skills")
         return false;
     const std::string sName = Lower(sColumn);
@@ -9617,6 +9896,16 @@ extern "C" IblisUiScreenFn IBLIS_ModScreenForKey(int nKey, int* pPanel)
     return reinterpret_cast<IblisUiScreenFn>(it->second.pfn);
 }
 
+// the local player and his level's top corner in sub-tiles (engine/patches/0629), given before each call below
+static unsigned int s_nD1PlayerId;
+static int s_nD1OriginX, s_nD1OriginY;
+extern "C" void IBLIS_ModD1SetPlayer(unsigned int nPlayerId, int nOriginX, int nOriginY)
+{
+    s_nD1PlayerId = nPlayerId;
+    s_nD1OriginX = nOriginX;
+    s_nD1OriginY = nOriginY;
+}
+
 extern "C" int IBLIS_ModD1Automap(int nLevelId, unsigned int nGameSeed, int bDraw, int nX256, int nY256, int nDir, int nLeft, int nTop,
                                   int nRight, int nBottom, void (*pfnLine)(int, int, int, int, int), void (*pfnPixel)(int, int, int))
 {
@@ -9651,6 +9940,9 @@ extern "C" int IBLIS_ModD1Automap(int nLevelId, unsigned int nGameSeed, int bDra
     tMap.pMegatiles = pD1->pMegatiles;
     tMap.nMegaWidth = pD1->nMegaWidth;
     tMap.nMegaHeight = pD1->nMegaHeight;
+    tMap.nPlayerId = s_nD1PlayerId;
+    tMap.nOriginX = s_nD1OriginX;
+    tMap.nOriginY = s_nD1OriginY;
     if (!bDraw)   // 0397: the lit squares, 0xFF until the behaviour fills them
     {
         tMap.pSeen = s_abD1Seen;
@@ -9880,6 +10172,9 @@ struct IblisQuestSide
     int (*pfnMonsterState)(void* pGame, int nLevelId, const char* szMonster, const char* szState, int bSet);
     // since 0523: a treasure class dropped by the event's unit
     int (*pfnTreasure)(void* pGame, void* pAt, void* pPlayer, const char* szTreasure);
+    // since 0541: what kind the event's monster is; the monsters left in a level of the game
+    int (*pfnKind)(void* pAt);
+    int (*pfnLeft)(void* pGame, int nLevelId);
 };
 static thread_local const IblisQuestSide* gpQuestSide = nullptr;
 static thread_local int gbQuestTalkTaken = 0;   // a talk event's behaviour took the talk (0130)
@@ -10236,6 +10531,15 @@ extern "C" int IBLIS_ModRisen(const void* pGame, int nGameId, int nX, int nY, in
         QuestGames()[std::make_pair(pGame, nGameId)].aRisen.insert(std::make_pair(nX, nY));
     const auto it = QuestGames().find(std::make_pair(pGame, nGameId));
     return it != QuestGames().end() && it->second.aRisen.count(std::make_pair(nX, nY)) ? 1 : 0;
+}
+// 0541
+static int QuestMonsterKind()
+{
+    return gpQuestSide && gpQuestSide->pfnKind && gnQuestEvent == IBLIS_QUEST_KILL ? gpQuestSide->pfnKind(gpQuestSide->pAt) : 0;
+}
+static int QuestMonstersLeft(int nLevelId)
+{
+    return gpQuestSide && gpQuestSide->pfnLeft ? gpQuestSide->pfnLeft(gpQuestSide->pGame, nLevelId) : -1;
 }
 static int QuestTreasure(const char* szTreasureClass)
 {
@@ -10969,6 +11273,8 @@ struct IblisFixtureSide   // the same as the struct there
     int bFarthest;
     int nNear;             // 0513
     int bExact;            // 0523
+    const int* pnAt;       // 0540
+    int nAt;
 };
 static const ModFixture* FixtureAt(int nFixture, const Mod** ppMod)
 {
@@ -11020,6 +11326,8 @@ extern "C" int IBLIS_ModFixture(const void* pGame, int nGameId, int nLevelId, in
     tOut.bFarthest = pFixture->bFarthest;
     tOut.nNear = pFixture->nNear;
     tOut.bExact = pFixture->bExact;
+    tOut.pnAt = pFixture->aAt.data();
+    tOut.nAt = (int)pFixture->aAt.size() / 2;
     return 1;
 }
 // Whether a mod in use gives a fixture's monster a state, which may be a tint (read for every picture drawn, so kept)
@@ -11481,6 +11789,7 @@ struct IblisMissileState
     unsigned int nOwnerId;
     int nSkillId, nSkillLevel;
     int nOwnerLevel;            // engine/patches/0322
+    int nDeadLife;              // engine/patches/0623
 };
 
 namespace {
@@ -11639,6 +11948,7 @@ extern "C" int IBLIS_ModMissileMove(void* pfnBehaviour, const IblisMissileState*
     tMissile.pMemory = tMemory.aMemory;
     tMissile.bFirst = bFirst ? 1 : 0;
     tMissile.nOwnerLevel = pState->nOwnerLevel;
+    tMissile.nDeadLife = pState->nDeadLife;
     const IblisMissileSide* pOuterSide = gpMissileSide;
     const int bOuterEnded = gbMissileEnded;
     const int bOuterServer = gbMissileServer;
@@ -12680,7 +12990,7 @@ extern "C" void* IBLIS_ModMergeTable(const char* szTable, const void* pBase, int
             continue;
         std::vector<std::string>& aValues = StrColumnValues()[nId];
         aValues.clear();
-        for (size_t nColumn = nTableColumns; nColumn < aHeader.size(); ++nColumn)
+        for (size_t nColumn = sTable == "hireling" ? 0 : nTableColumns; nColumn < aHeader.size(); ++nColumn)   // hireling.txt's are 1.14d's own (0537)
         {
             if (Lower(aHeader[nColumn]) != kStrColumns[nId][1])
                 continue;

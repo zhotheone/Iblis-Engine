@@ -1,5 +1,6 @@
---- a/Source/D2Client/UI/automap.cpp
-+++ b/Source/D2Client/UI/automap.cpp
+diff -ruN a/Source/D2Client/UI/automap.cpp b/Source/D2Client/UI/automap.cpp
+--- a/Source/D2Client/UI/automap.cpp	2026-12-28 20:04:37.798898672 +0000
++++ b/Source/D2Client/UI/automap.cpp	2026-12-28 20:04:33.679817215 +0000
 @@ -1202,7 +1202,7 @@
  
  int gbRevealAutomap; // 0x007A51A0
@@ -103,9 +104,10 @@
          unsigned short* pData;
          unsigned int nWords;
          unsigned int i;
---- a/Source/D2Client/UI/inv.cpp
-+++ b/Source/D2Client/UI/inv.cpp
-@@ -1857,6 +1857,12 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-28 20:04:37.840512944 +0000
++++ b/Source/D2Client/UI/inv.cpp	2026-12-28 20:04:33.682700734 +0000
+@@ -1859,6 +1859,12 @@
      D2ActiveRoomStrc* pRoom = pUnit ? UNITS_GetRoom(pUnit) : 0;
      return IBLIS_ModLevelResistPenalty(pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0);
  }
@@ -118,7 +120,7 @@
  
  static int IBLIS_ClassicInventory()
  {
-@@ -2988,6 +2994,11 @@
+@@ -3005,6 +3011,11 @@
  extern "C" int IBLIS_ItemEffect(D2UnitStrc* pItem);   // D2Common ITEMS/Items.cpp (0506)
  extern "C" int IBLIS_ModTemperedColor();
  extern "C" const wchar_t* IBLIS_ModEffectString(int nEffect, int bText);   // engine/platform/Mods.cpp
@@ -130,7 +132,7 @@
  static void IBLIS_AppendItemInfo(D2UnitStrc* pItem, Unicode* pText)
  {
      pText->wChar = 0;
-@@ -3015,6 +3026,41 @@
+@@ -3035,6 +3046,41 @@
          pText[n++].wChar = (unsigned char)*p;
          pText[n].wChar = 0;
      }
@@ -172,7 +174,7 @@
      if (!ITEMS_CheckItemFlag(pItem, 0x10, __LINE__, __FILE__) && IBLIS_InvChronicleIsEligible(pItem))
      {
          const wchar_t* pNotice = 0;
-@@ -4960,6 +5006,8 @@
+@@ -4992,6 +5038,8 @@
  // StashNav. The server keeps the pages (D2Game PLAYER/PlrSave.cpp, IBLIS_StashSelectTab) and swaps the grid's items.
  extern "C" int IBLIS_ModSharedStashPages();   // engine/platform/Mods.cpp
  extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);
@@ -181,7 +183,7 @@
  static int gnIblisStashTab;           // 0 personal, 1.. the shared page shown
  static int gnIblisSharedPage = 1;     // the shared page the Shared tab opens
  static unsigned int gnIblisSharedGold;   // the shared stash's gold, as the server tells it (UI/text.cpp, 0115)
-@@ -4976,10 +5024,18 @@
+@@ -5008,10 +5056,18 @@
  {
      if (!GAME_IsExpansion() || (GAME_GetConnectionType() != 0 && GAME_GetConnectionType() != 1))
          return 0;
@@ -201,7 +203,7 @@
  // Iblis Engine: D2R's gem, material and rune tabs (engine/patches/0210). With a mod's manifest "advancedStash" beside
  // its "sharedStashPages", the tab bar is D2R's five (bankexpansionlayout.json: BankTabs, PANEL\advstashtabs, tabs
  // 63x31 one pixel apart, active frames 0-4, inactive 5-9, @personal @shared @gems @materials @runes). A gem, material
-@@ -5104,14 +5160,14 @@
+@@ -5136,14 +5192,14 @@
  static int INV_IblisStashGoldLimit()
  {
      if (INV_IblisSharedTab())
@@ -218,7 +220,7 @@
          gnIblisSharedPage = nTab;
      MSG_SendShorts(0x4F, 0x60, 0, (short)nTab);   // D2Game PLAYER/PlrTrade.cpp: IBLIS_STASH_TAB_BUTTON
  }
-@@ -5134,7 +5190,7 @@
+@@ -5166,7 +5222,7 @@
      char szPath[0x104];
      if (gbIblisPlainStash)
          return;
@@ -227,7 +229,7 @@
      if (gbIblisPlainStash)
          for (int i = 0; i < 4; ++i)
              gapIblisShopTab[i] = IBLIS_StashTabPart(i);
-@@ -5226,10 +5282,17 @@
+@@ -5258,10 +5314,17 @@
      wszOut[n].wChar = 0;
  }
  
@@ -247,7 +249,7 @@
  }
  
  static int INV_IblisStashTabHeight()
-@@ -5242,16 +5305,18 @@
+@@ -5274,16 +5337,18 @@
      if (!INV_IblisSharedPages() || (!gpIblisStashTabsCel && !gbIblisPlainStash))
          return -1;
      const int nTop = INV_IblisStashTop();
@@ -268,7 +270,7 @@
      const int nAdv = INV_IblisAdvTab();
      return nAdv >= 0 ? 2 + nAdv : INV_IblisSharedTab() ? 1 : 0;
  }
-@@ -5259,7 +5324,7 @@
+@@ -5291,7 +5356,7 @@
  // -1 over the left arrow, 1 over the right one, 0 elsewhere
  static int INV_IblisOverStashArrow(int nX, int nY)
  {
@@ -277,7 +279,7 @@
          return 0;
      const int nTop = INV_IblisStashTop() + 385;
      if (nY < nTop || nY >= nTop + 32)
-@@ -5280,8 +5345,11 @@
+@@ -5312,8 +5377,11 @@
      const int nTab = INV_IblisOverStashTab(nX, nY);
      if (nTab >= 0)
      {
@@ -290,7 +292,7 @@
          if (nTab == 2)
              return INV_IblisItemDropSound("gcv");   // Gems: gem sound
          if (nTab == 3)
-@@ -5294,7 +5362,7 @@
+@@ -5326,7 +5394,7 @@
      if (nArrow)
      {
          const int nPage = gnIblisStashTab + nArrow;
@@ -299,7 +301,7 @@
              INV_IblisSelectStashTab(nPage);
          return 4;
      }
-@@ -5540,31 +5608,32 @@
+@@ -5572,31 +5640,32 @@
          return;
      const int nTop = INV_IblisStashTop();
      const int nOldFont = D2Win_10127_SetFont(0);
@@ -341,7 +343,7 @@
                  D2Win_10127_SetFont(0);
                  continue;
              }
-@@ -5583,8 +5652,9 @@
+@@ -5615,8 +5684,9 @@
          TEXTURE_CelDraw(pContext, gnPanelOffsetX + i * 80, nTop + 31, -1, 5, 0);
          D2Win_10117_DrawText(wszTab, gnPanelOffsetX + i * 80 + (79 - nWidth) / 2, nTop + 19, bActive ? 0 : 5, 0);
      }
@@ -352,7 +354,7 @@
          const int nNavY = nTop + 385;
          if (gbIblisPlainStash)
          {
-@@ -5597,13 +5667,13 @@
+@@ -5629,13 +5699,13 @@
              pContext->nFrame = 12;
              TEXTURE_CelDraw(pContext, gnPanelOffsetX + 15, nNavY + 32, -1, INV_IblisSharedTab() > 1 ? 5 : 0, 0);
              pContext->nFrame = 14;
@@ -368,7 +370,7 @@
          int nValue = 0;
          for (int i = 0; wszFormat[i].wChar && n < 60; ++i)
          {
-@@ -7486,6 +7556,7 @@
+@@ -7518,6 +7588,7 @@
                  break;
              }
  
@@ -376,7 +378,7 @@
              if (!IBLIS_ResistPenaltyFor(pUnit))
              {
                  // Iblis Engine: a place without the difficulty's penalty (0096)
-@@ -12054,7 +12125,7 @@
+@@ -12111,7 +12182,7 @@
      if (bBank)
      {
          IBLIS_TouchUiInt("stash.tab", 0, gnIblisStashTab);
@@ -385,9 +387,10 @@
          IBLIS_TouchUiInt("stash.top", 0, INV_IblisStashTop());
          IBLIS_TouchUiInt("stash.tabs", 0, INV_IblisStashTabHeight());
          if (INV_IblisAdvTab() < 0)
---- a/Source/D2Client/UI/text.cpp
-+++ b/Source/D2Client/UI/text.cpp
-@@ -2526,10 +2526,11 @@
+diff -ruN a/Source/D2Client/UI/text.cpp b/Source/D2Client/UI/text.cpp
+--- a/Source/D2Client/UI/text.cpp	2026-12-28 20:04:37.786325245 +0000
++++ b/Source/D2Client/UI/text.cpp	2026-12-28 20:04:33.686019810 +0000
+@@ -2543,10 +2543,11 @@
      if (pPacket->nType == 97)
      {
          // Iblis Engine: what a shared stash page refused (D2Game PLAYER/PlrSave.cpp, 0115), in D2R's words
@@ -403,9 +406,10 @@
          const wchar_t* pText = 0;
          if (!IBLIS_ModStringByKey(aKeys[nWhat], &pText) || !pText)
              pText = aText[nWhat];
---- a/Source/D2Client/UI/ui.cpp
-+++ b/Source/D2Client/UI/ui.cpp
-@@ -616,9 +616,13 @@
+diff -ruN a/Source/D2Client/UI/ui.cpp b/Source/D2Client/UI/ui.cpp
+--- a/Source/D2Client/UI/ui.cpp	2026-12-28 20:04:37.828343849 +0000
++++ b/Source/D2Client/UI/ui.cpp	2026-12-28 20:04:33.688062701 +0000
+@@ -617,9 +617,13 @@
      return 0;
  }
  
@@ -419,7 +423,7 @@
      if (pUnit && pUnit->dwClassId >= 0x2C0 && pUnit->dwClassId <= 0x2C5)
      {
          return;
-@@ -631,7 +635,7 @@
+@@ -632,7 +636,7 @@
      wszText[0] = 0;
      for (int n = 0; n < 6; n++)
      {
@@ -428,8 +432,9 @@
          {
              unsigned short wszItem[0x100];
              for (int i = 0; i < 0x100; i++)
---- a/Source/D2Client/Unknown_004A6460.cpp
-+++ b/Source/D2Client/Unknown_004A6460.cpp
+diff -ruN a/Source/D2Client/Unknown_004A6460.cpp b/Source/D2Client/Unknown_004A6460.cpp
+--- a/Source/D2Client/Unknown_004A6460.cpp	2026-12-28 20:04:37.810614095 +0000
++++ b/Source/D2Client/Unknown_004A6460.cpp	2026-12-28 20:04:33.690849184 +0000
 @@ -1612,6 +1612,7 @@
  // ones the game plays with, after the difficulty's penalty and the caps.
  extern "C" int IBLIS_ActionFrames(D2UnitStrc* pUnit, int nAction, int nBonus, int* pBonus);   // D2Common/UNITS/Units.cpp
@@ -475,8 +480,9 @@
              if (!IBLIS_ResistPenaltyFor(pPlayer))
              {
                  // Iblis Engine: a place without the difficulty's penalty (0096)
---- a/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp
-+++ b/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp
+diff -ruN a/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp b/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp
+--- a/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp	2026-12-28 20:04:35.337454751 +0000
++++ b/Source/D2Common/DATATBLS/HoradricCube_00668510.cpp	2026-12-28 20:04:33.692977197 +0000
 @@ -241,6 +241,12 @@
          pInput->nType = 4;
          return 1;
@@ -490,8 +496,9 @@
      if (!strcmp(szText, "usetype"))
      {
          pInput->nType = 0xFF;
---- a/Source/D2Common/DRLG/Outdoors.cpp
-+++ b/Source/D2Common/DRLG/Outdoors.cpp
+diff -ruN a/Source/D2Common/DRLG/Outdoors.cpp b/Source/D2Common/DRLG/Outdoors.cpp
+--- a/Source/D2Common/DRLG/Outdoors.cpp	2026-12-28 20:04:37.336293519 +0000
++++ b/Source/D2Common/DRLG/Outdoors.cpp	2026-12-28 20:04:33.693523805 +0000
 @@ -157,6 +157,9 @@
  void __fastcall DRLGOUTDOORS_SpawnOutdoorLevelPresetEx(D2DrlgLevelStrc* pLevel, int nX, int nY, int nPresetId, int nPickedFile, int bFlag)
  {
@@ -543,8 +550,9 @@
  
      DRLGOUTDOORS_SpawnPresetsAndRooms(pLevel);
  }
---- a/Source/D2Game/GAME/Game.cpp
-+++ b/Source/D2Game/GAME/Game.cpp
+diff -ruN a/Source/D2Game/GAME/Game.cpp b/Source/D2Game/GAME/Game.cpp
+--- a/Source/D2Game/GAME/Game.cpp	2026-12-28 20:04:37.801057222 +0000
++++ b/Source/D2Game/GAME/Game.cpp	2026-12-28 20:04:33.694262198 +0000
 @@ -148,6 +148,7 @@
  #include "FogApi2.h"
  #include "D2ClientApi.h"
@@ -583,7 +591,7 @@
          }
      }
  }
-@@ -4312,6 +4318,7 @@
+@@ -4329,6 +4335,7 @@
      pGame->nUberFields[7] = 0;
      memset(pGame->unused0x1DCC, 0, sizeof(pGame->unused0x1DCC));   // Iblis Engine: Diablo's clone (UNIT/SUNITNPC.CPP)
      pGame->pad0x6F = 0;   // Iblis Engine: the acts Worldstone Shards terrorized (SKILLS/SkillItem.cpp)
@@ -591,8 +599,9 @@
      IBLIS_StashResetGame(pGame);   // Iblis Engine: D2R's shared stash (PLAYER/PlrSave.cpp, 0113)
  
      pGame->nDifficulty = (nFlags >> 12) & 7;
---- a/Source/D2Game/ITEMS/Items.cpp
-+++ b/Source/D2Game/ITEMS/Items.cpp
+diff -ruN a/Source/D2Game/ITEMS/Items.cpp b/Source/D2Game/ITEMS/Items.cpp
+--- a/Source/D2Game/ITEMS/Items.cpp	2026-12-28 20:04:37.812972253 +0000
++++ b/Source/D2Game/ITEMS/Items.cpp	2026-12-28 20:04:33.696713871 +0000
 @@ -2074,6 +2074,8 @@
      }
  }
@@ -610,8 +619,9 @@
          return nMagicBonus;
      }
      return 0;
---- a/Source/D2Game/MONSTER/Monster.cpp
-+++ b/Source/D2Game/MONSTER/Monster.cpp
+diff -ruN a/Source/D2Game/MONSTER/Monster.cpp b/Source/D2Game/MONSTER/Monster.cpp
+--- a/Source/D2Game/MONSTER/Monster.cpp	2026-12-28 20:04:35.954042136 +0000
++++ b/Source/D2Game/MONSTER/Monster.cpp	2026-12-28 20:04:33.698591638 +0000
 @@ -834,6 +834,8 @@
  
  extern "C" void MONSTERUNIQUE_IblisTerrorUMod(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, D2UnitStrc* pMonster);   // MonsterUnique.cpp (0150)
@@ -630,8 +640,9 @@
      // Iblis Engine: D2R's monstats2 SpawnUniqueMod, as the state its unique mod turns on (monstats2 SpawnUniqueState: the
      // hidedead state on the summons whose dead aren't drawn or targeted; engine/patches/0230)
      if (pMonster && pMonster->dwClassId >= 0 && pMonster->dwClassId < sgptDataTables->nMonStatsTxtRecordCount)
---- a/Source/D2Game/MONSTER/MonsterMode.cpp
-+++ b/Source/D2Game/MONSTER/MonsterMode.cpp
+diff -ruN a/Source/D2Game/MONSTER/MonsterMode.cpp b/Source/D2Game/MONSTER/MonsterMode.cpp
+--- a/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-28 20:04:37.560383412 +0000
++++ b/Source/D2Game/MONSTER/MonsterMode.cpp	2026-12-28 20:04:33.699275768 +0000
 @@ -677,6 +677,10 @@
  extern "C" int IBLIS_DropByBehaviour(D2GameStrc* pGame, D2UnitStrc* pMonster, D2UnitStrc* pPlayer, int nLevelId, int nItemLevel,
      int nBaseLevel, int bUnique);   // Iblis Engine: ITEMS/Items.cpp (0089)
@@ -659,8 +670,9 @@
  }
  
  // 0x005A6D50
---- a/Source/D2Game/MONSTER/MonsterUnique.cpp
-+++ b/Source/D2Game/MONSTER/MonsterUnique.cpp
+diff -ruN a/Source/D2Game/MONSTER/MonsterUnique.cpp b/Source/D2Game/MONSTER/MonsterUnique.cpp
+--- a/Source/D2Game/MONSTER/MonsterUnique.cpp	2026-12-28 20:04:36.896853327 +0000
++++ b/Source/D2Game/MONSTER/MonsterUnique.cpp	2026-12-28 20:04:33.701067512 +0000
 @@ -455,14 +455,18 @@
      return pMonsterData && (pMonsterData->nTypeFlag & IBLIS_TERROR_UMOD_FLAG) && ((pMonsterData->nTypeFlag >> 8) & 0x3F) == nUMod;
  }
@@ -681,7 +693,7 @@
      }
  }
  
-@@ -4301,3 +4305,382 @@
+@@ -4310,3 +4314,382 @@
      }
      return MONSTERUNIQUE_IblisSpawnHerald(pGame, pRoom, nX, nY, nClassId, MONSTERUNIQUE_IblisHeraldTier(pGame));
  }
@@ -1064,9 +1076,10 @@
 +        IBLIS_PlayerMessage(pPlayer, "MapAtlas");
 +    }
 +}
---- a/Source/D2Game/PLAYER/PlrSave.cpp
-+++ b/Source/D2Game/PLAYER/PlrSave.cpp
-@@ -3096,6 +3096,8 @@
+diff -ruN a/Source/D2Game/PLAYER/PlrSave.cpp b/Source/D2Game/PLAYER/PlrSave.cpp
+--- a/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-28 20:04:37.813993567 +0000
++++ b/Source/D2Game/PLAYER/PlrSave.cpp	2026-12-28 20:04:33.702040304 +0000
+@@ -3101,6 +3101,8 @@
  // the personal page: a save made on a shared page writes the personal items kept aside instead of the grid's.
  unsigned char __stdcall ITEMS_GetInvPage(D2UnitStrc* pItem); // 0x00628250
  extern "C" int IBLIS_ModSharedStashPages();   // engine/platform/Mods.cpp
@@ -1075,7 +1088,7 @@
  
  #ifndef INVPAGE_STASH
  #define INVPAGE_STASH 4
-@@ -3128,11 +3130,15 @@
+@@ -3133,11 +3135,15 @@
  static IblisSharedStash gaIblisSharedStash[2];   // softcore, hardcore
  // gpIblisStashSaving: the player being saved (PLRSAVE_WriteItems), declared above
  
@@ -1091,7 +1104,7 @@
      return nPages > IBLIS_STASH_MAX_PAGES ? IBLIS_STASH_MAX_PAGES : nPages;
  }
  
-@@ -3495,7 +3501,7 @@
+@@ -3500,7 +3506,7 @@
          return 0;
      IblisSharedStash* pShared = IBLIS_StashShared(pEntry->bHardcore, IBLIS_StashPages(pGame));
      *ppPool = &pShared->aGold[0];
@@ -1100,7 +1113,7 @@
      return 1;
  }
  
-@@ -3521,6 +3527,15 @@
+@@ -3526,6 +3532,15 @@
          return 0;
      // 0210: an advanced tab's grid takes nothing (its items go in its slots)
      const int bAdvanced = IBLIS_StashSharedTab(pGame, pPlayer) > IBLIS_StashPages(pGame);
@@ -1116,8 +1129,9 @@
      if (!(bAdvanced && nWhat == 0) && (nWhat == 0 ? !ITEMS_IsQuestItem(pItem) : ITEMS_GetInvPage(pItem) != INVPAGE_STASH))
          return 0;
      IBLIS_SendStashEvent(pPlayer, 97, nWhat);
---- a/Source/D2Game/PLAYER/PlrTrade.cpp
-+++ b/Source/D2Game/PLAYER/PlrTrade.cpp
+diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-28 20:04:37.815030597 +0000
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-28 20:04:33.705313849 +0000
 @@ -957,6 +957,12 @@
                      pCubeItem[i].pItem = pItem;
                  }
@@ -1227,7 +1241,7 @@
    if(remove[index]) {
     ITEMS_DestroyRunewordStatList(game,current);
     if(out->wItemFlags&0x20) {
-@@ -1661,6 +1728,17 @@
+@@ -1671,6 +1738,17 @@
          return;
      }
  
@@ -1245,9 +1259,10 @@
      if (PLRTRADE_IblisModTransmute(pGame, pUnit))   // Iblis Engine (0504)
      {
          return;
---- a/Source/D2Game/SKILLS/SkillItem.cpp
-+++ b/Source/D2Game/SKILLS/SkillItem.cpp
-@@ -2350,6 +2350,9 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillItem.cpp b/Source/D2Game/SKILLS/SkillItem.cpp
+--- a/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-28 20:04:37.573054208 +0000
++++ b/Source/D2Game/SKILLS/SkillItem.cpp	2026-12-28 20:04:33.707474093 +0000
+@@ -2581,6 +2581,9 @@
      return 1;
  }
  
@@ -1257,7 +1272,7 @@
  extern int gnPSpellTableCount = 31; // 0x0074178C
  
  extern D2pSpellTblStrc gaPSpellTable[31] = {
-@@ -2366,5 +2369,6 @@
+@@ -2597,5 +2600,6 @@
      { 0, (int (__fastcall *)(D2GameStrc *, D2UnitStrc *, D2UnitStrc *, D2UnitStrc *, int, int, int))&SKILLITEM_pSpell10_CastFireBallOnTarget },
      { 0, (int (__fastcall *)(D2GameStrc *, D2UnitStrc *, D2UnitStrc *, D2UnitStrc *, int, int, int))&SKILLITEM_pSpell11_CastFireBallToCoordinates },
      { 0 }, { 0 }, { 0 },
@@ -1265,49 +1280,30 @@
 +    { 0, &SKILLITEM_pSpell15_IblisTerrorizeAct },   // Iblis Engine: D2R's Worldstone Shard
 +    { 0, &SKILLITEM_pSpell16_IblisMap }
  }; // 0x00741790
---- a/Source/D2Game/SKILLS/Skills.cpp
-+++ b/Source/D2Game/SKILLS/Skills.cpp
-@@ -3739,21 +3739,21 @@
- // a unit's overhead chat (packet 0x26, type 5), to his own client: Diablo's messages (a shrine's "You feel stronger.")
- #include "D2Packets.h"
- extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);   // engine/platform/Mods.cpp
--extern "C" int IBLIS_UserMessage(const char* szStringKey)
-+extern "C" int IBLIS_PlayerMessage(D2UnitStrc* pPlayer, const char* szStringKey)
- {
--    if (!gpIblisSkillUnit || gpIblisSkillUnit->dwUnitType != UNIT_PLAYER || !szStringKey)
-+    if (!pPlayer || pPlayer->dwUnitType != UNIT_PLAYER || !szStringKey)
-         return 0;
-     const wchar_t* pText = 0;
-     if (!IBLIS_ModStringByKey(szStringKey, &pText) || !pText)
-         return 0;
--    D2ClientStrc* pClient = UnitGetClient(gpIblisSkillUnit, __FILE__, __LINE__);
-+    D2ClientStrc* pClient = UnitGetClient(pPlayer, __FILE__, __LINE__);
-     if (!pClient)
-         return 0;
-     D2GSPacketSrv26 tPacket = {};
-     tPacket.nHeader = 0x26;
-     tPacket.nMessageType = 5;
-     tPacket.nUnitType = UNIT_PLAYER;
--    tPacket.dwUnitGUID = gpIblisSkillUnit->dwUnitId;
-+    tPacket.dwUnitGUID = pPlayer->dwUnitId;
-     int i = 0;
-     for (; pText[i] && i < 255; ++i)   // the packet's text is one byte a letter: Diablo's messages are plain ASCII
-         tPacket.szMessage[i] = pText[i] < 256 ? (char)pText[i] : '?';
-@@ -3762,6 +3762,11 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-28 20:04:37.712624927 +0000
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-28 20:04:33.785607773 +0000
+@@ -4123,6 +4123,16 @@
      return 1;
  }
  
-+extern "C" int IBLIS_UserMessage(const char* szStringKey)
++// Iblis Engine (0654): the same to any player, outside a cast
++extern "C" int IBLIS_PlayerMessage(D2UnitStrc* pPlayer, const char* szStringKey)
 +{
-+    return IBLIS_PlayerMessage(gpIblisSkillUnit, szStringKey);
++    D2UnitStrc* pCaster = gpIblisSkillUnit;
++    gpIblisSkillUnit = pPlayer;
++    const int bSent = IBLIS_UserMessage(szStringKey);
++    gpIblisSkillUnit = pCaster;
++    return bSent;
 +}
 +
  // Iblis Engine 0198: the gold the player has room for (Diablo II's limit, his level's, less what he carries)
  extern "C" int IBLIS_UserGoldRoom()
  {
---- a/Source/D2Game/UNIT/SUnitDmg.cpp
-+++ b/Source/D2Game/UNIT/SUnitDmg.cpp
-@@ -1680,6 +1680,13 @@
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 20:04:37.792104495 +0000
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp	2026-12-28 20:04:33.712862525 +0000
+@@ -1863,6 +1863,13 @@
      return IBLIS_ModLevelResistPenalty(pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0);
  }
  
@@ -1321,7 +1317,7 @@
  // Iblis Engine (0388): a player whose items give a mod's stat named item_d1allreszero has fire, lightning and magic
  // resistance 0, whatever else he wears, below or above it (Hellfire's ISPL_ALLRESZERO, CalcPlrItemVals: Gotterdamerung,
  // Armor of Gloom); his cold, poison and physical are left as they are, as Diablo has none of them.
-@@ -1713,6 +1720,7 @@
+@@ -1896,6 +1903,7 @@
              case 2: resistance-=50; break;
              }
          }
@@ -1329,9 +1325,10 @@
      }
      if(resistance<=0)
      {
---- a/Source/D2Game/Unknown_0054DAC0.cpp
-+++ b/Source/D2Game/Unknown_0054DAC0.cpp
-@@ -1210,9 +1210,15 @@
+diff -ruN a/Source/D2Game/Unknown_0054DAC0.cpp b/Source/D2Game/Unknown_0054DAC0.cpp
+--- a/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-28 20:04:37.526587142 +0000
++++ b/Source/D2Game/Unknown_0054DAC0.cpp	2026-12-28 20:04:33.714662034 +0000
+@@ -1222,9 +1222,15 @@
      }
  }
  

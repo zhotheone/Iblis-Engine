@@ -1,0 +1,41 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp
++++ b/Source/D2Game/SKILLS/Skills.cpp
+@@ -2941,6 +2941,16 @@
+ #include "D2GameClient.h"
+ extern "C" int gbIblisMissileJustMade;   // 0609, D2Game/MISSILES/Missiles.cpp
+ static unsigned int gnIblisSkillMissile;   // Iblis Engine (0623): the last that SkillMissile made
++// Iblis Engine (engine/patches/0630): the clients that have the missile's room, as Diablo II sends a unit to; a client told of one in a room it hasn't
++// (another place, or far off in this one) ends its game, finding no room for it (D2Client's CUNIT_FindRoomBySubtile)
++static void IBLIS_MissileSyncToRoom(D2GameStrc* pGame, D2UnitStrc* pMissile)
++{
++    D2ActiveRoomStrc* pRoom = UNITS_GetRoom(pMissile);
++    for (unsigned int i = 0; pRoom && i < (unsigned int)pRoom->nNumClients; ++i)
++        // Iblis Engine (0320): with its path's first point when it moves, so each client's copy flies the same way
++        MISSILES_SyncToClient(pRoom->ppClients[i], pGame, pMissile, pMissile->pDynamicPath && PATH_GetVelocity(pMissile->pDynamicPath));
++}
++
+ extern "C" int IBLIS_SkillMissile(const char* szMissile, int nX, int nY, int nTargetX, int nTargetY)
+ {
+     if (!gpIblisSkillUnit)
+@@ -2964,9 +2974,7 @@
+     // sends one in a room a client comes into, so each side keeps its own (engine/patches/0034)
+     gbIblisMissileJustMade = 1;
+     if (pMissile)
+-        for (D2ClientStrc* pClient = gpIblisSkillGame->pClientList; pClient; pClient = pClient->pNext)
+-            // Iblis Engine (0320): with its path's first point when it moves, so each client's copy flies the same way
+-            MISSILES_SyncToClient(pClient, gpIblisSkillGame, pMissile, pMissile->pDynamicPath && PATH_GetVelocity(pMissile->pDynamicPath));
++        IBLIS_MissileSyncToRoom(gpIblisSkillGame, pMissile);
+     gbIblisMissileJustMade = 0;
+     if (pMissile)
+         gnIblisSkillMissile = pMissile->dwUnitId;
+@@ -7086,8 +7094,7 @@
+     if (!pGame || !pMissile)
+         return;
+     gbIblisMissileSendAlways = 1;
+-    for (D2ClientStrc* pClient = pGame->pClientList; pClient; pClient = pClient->pNext)
+-        MISSILES_SyncToClient(pClient, pGame, pMissile, pMissile->pDynamicPath && PATH_GetVelocity(pMissile->pDynamicPath));
++    IBLIS_MissileSyncToRoom(pGame, pMissile);
+     gbIblisMissileSendAlways = 0;
+ }
+ 

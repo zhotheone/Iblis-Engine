@@ -1,0 +1,279 @@
+diff -ruN a/Source/D2Client/UI/npcmenu.cpp b/Source/D2Client/UI/npcmenu.cpp
+--- a/Source/D2Client/UI/npcmenu.cpp	2026-12-26 09:44:00.780417317 -0800
++++ b/Source/D2Client/UI/npcmenu.cpp	2026-12-26 09:44:00.781406594 -0800
+@@ -2566,9 +2566,13 @@
+ 
+ // 0x004B45D0
+ static int gnModMenuAsked = -1;   // Iblis Engine (0540): the row of a mod's whose question is up in a townsperson's menu
++// Iblis Engine (0541): a list the mod answered a row with (its QuestMenuShow in a place without Diablo's store box; UI/panel.cpp), in the
++// menu's place: its rows (Diablo II's dialog has ten lines, two of them his name and Cancel), and its id, -1 for none
++static struct { int nMenu, nRows, aFlags[8]; Unicode awszText[8][96]; } gtModList = { -1 };
+ int __cdecl NPCMENU_NpcMenuCancel()
+ {
+     gnModMenuAsked = -1;
++    gtModList.nMenu = -1;
+     if (gtNpcMenu.pMainMenuDialog)
+     {
+         DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
+@@ -2585,6 +2589,7 @@
+ int __cdecl NPCMENU_NpcMenuCancelB()
+ {
+     gnModMenuAsked = -1;   // Iblis Engine (0540)
++    gtModList.nMenu = -1;
+     if (gtNpcMenu.pMainMenuDialog)
+     {
+         DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
+@@ -2669,6 +2674,7 @@
+ extern "C" int IBLIS_NpcMenuRows(int nClassId);
+ extern "C" int IBLIS_NpcMenuString(int nClassId, int nRow, int nWhich);   // 0 its text, 1 its question, 2 yes, 3 no; 0 for none
+ extern "C" int IBLIS_NpcMenuPrice(int nClassId, int nRow, int nLevel);
++extern "C" int IBLIS_NpcMenuKeeps(int nClassId, int nRow);   // 0541: its "list", the talk goes on
+ void __fastcall MSG_SendShorts(char nHeader, short nArg1, short nArg2, short nArg3); // 0x00478600
+ static int NPCMENU_ModRow(int nRow, int bAsked)
+ {
+@@ -2683,10 +2689,57 @@
+         NPCMENU_BuildNpcMenu();
+         return 1;
+     }
+-    NPCMENU_NpcMenuCancel();
++    if (IBLIS_NpcMenuKeeps(nClassId, nRow))   // 0541: the mod answers with a list
++        SOUNDINST_PlaySound(1, 0, 0, 0, 0);
++    else
++        NPCMENU_NpcMenuCancel();
+     MSG_SendShorts(0x4F, (short)(0x70 + nRow), (short)(nNpcId >> 16), (short)nNpcId);
+     return 1;
+ }
++// Iblis Engine (0541): a row of the list chosen, sent as Diablo's store box sends one (0154)
++template <int nRow> static int __cdecl NPCMENU_ListRow()
++{
++    SOUNDINST_PlaySound(1, 0, 0, 0, 0);
++    MSG_SendShorts(0x4F, 0x61, (short)gtModList.nMenu, (short)nRow);
++    return 1;
++}
++#define IBLIS_ROWS4(n) NPCMENU_ListRow<n>, NPCMENU_ListRow<n + 1>, NPCMENU_ListRow<n + 2>, NPCMENU_ListRow<n + 3>
++static void NPCMENU_AddListRows()
++{
++    static int (__cdecl* const s_apfRows[8])() = { IBLIS_ROWS4(0), IBLIS_ROWS4(4) };
++    static const int s_anColours[4] = { 0, 0, 1, 4 };   // white, IBLIS_MENU_BLUE (a dialog has none but for its choices), _RED and _GOLD
++    for (int i = 0; i < gtModList.nRows; ++i)
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog, gtModList.awszText[i], 15, 0, s_anColours[(gtModList.aFlags[i] >> 4) & 3], 1,
++                           gtModList.aFlags[i] & 2 ? s_apfRows[i] : 0, gtModList.aFlags[i] & 2 ? 1 : 0);
++}
++// A list to show (nRows rows), or the end of one (nMenu -1); 0 when no townsperson of a mod's rows is being talked to
++extern "C" int IBLIS_NpcMenuList(int nMenu, int nRows, const Unicode* const* apwszText, const int* pnFlags)
++{
++    if (gtNpcMenu.nMenuState != 1 || !gtNpcMenu.pMainMenuDialog || !IBLIS_NpcMenuRows(gtNpcMenu.nInteractNpcClassId))
++        return 0;
++    if (nMenu < 0)
++    {
++        if (gtModList.nMenu < 0)
++            return 0;
++        NPCMENU_NpcMenuCancel();
++        return 1;
++    }
++    gtModList.nMenu = nMenu;
++    gtModList.nRows = nRows < 8 ? nRows : 8;
++    for (int i = 0; i < gtModList.nRows; ++i)
++    {
++        int n = 0;
++        for (; apwszText[i] && apwszText[i][n].wChar && n < 95; ++n)
++            gtModList.awszText[i][n] = apwszText[i][n];
++        gtModList.awszText[i][n] = 0;
++        gtModList.aFlags[i] = pnFlags[i];
++    }
++    gnModMenuAsked = -1;
++    DIALOG_DestroyDialog(gtNpcMenu.pMainMenuDialog);
++    gtNpcMenu.pMainMenuDialog = 0;
++    NPCMENU_BuildNpcMenu();
++    return 1;
++}
+ static int __cdecl NPCMENU_ModRow0() { return NPCMENU_ModRow(0, 0); }
+ static int __cdecl NPCMENU_ModRow1() { return NPCMENU_ModRow(1, 0); }
+ static int __cdecl NPCMENU_ModRow2() { return NPCMENU_ModRow(2, 0); }
+@@ -2758,6 +2811,13 @@
+     UNICODE_StrLen(wszName);
+     DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,wszName,21,0,4,1,0,0);
+     const int nModClass=gtNpcMenu.nInteractNpcClassId;   // Iblis Engine (0540)
++    if(gtModList.nMenu>=0)   // 0541
++    {
++        gtNpcMenu.nMenuState=1;
++        NPCMENU_AddListRows();
++        DIALOG_AddTextLine(gtNpcMenu.pMainMenuDialog,D2LANG_GetStringFromTblIndex(0x102E),15,0,0,1,NPCMENU_NpcMenuCancel,1);
++        return;
++    }
+     if(gnModMenuAsked>=0 && gnModMenuAsked<IBLIS_NpcMenuRows(nModClass))
+     {
+         gtNpcMenu.nMenuState=1;
+@@ -3532,6 +3592,7 @@
+     gnIblisTradeNpc = nNpcId;
+     gnIblisTradeFlags = nFlags;
+     gnModMenuAsked = -1;   // Iblis Engine (0540)
++    gtModList.nMenu = -1;
+     if (!UI_SetUIVar(8, 0, 0))
+     {
+         gtNpcMenu.nMenuState = 0;
+@@ -3637,6 +3698,7 @@
+     }
+ 
+     gnModMenuAsked = -1;   // Iblis Engine (0540)
++    gtModList.nMenu = -1;
+     if (!UI_SetUIVar(8, 0, 0))
+     {
+         gtNpcMenu.nMenuState = 0;
+diff -ruN a/Source/D2Client/UI/panel.cpp b/Source/D2Client/UI/panel.cpp
+--- a/Source/D2Client/UI/panel.cpp	2026-12-26 09:44:00.781831674 -0800
++++ b/Source/D2Client/UI/panel.cpp	2026-12-26 09:44:00.782210929 -0800
+@@ -2714,8 +2714,10 @@
+     return IBLIS_ModUiFontTable(nLevelId, "questLogFontTable", gtIblisStore.aFrame, gtIblisStore.aAdvance);
+ }
+ 
++extern "C" int IBLIS_NpcMenuList(int nMenu, int nRows, const Unicode* const* apwszText, const int* pnFlags);   // Iblis Engine (0541): UI/npcmenu.cpp
+ extern "C" void IBLIS_DiabloStoreClose()
+ {
++    IBLIS_NpcMenuList(-1, 0, 0, 0);
+     gtIblisStore.bOpen = 0;
+     gtIblisStore.bWaiting = 0;
+     gtIblisStore.bNextScroll = 0;
+@@ -2771,6 +2773,23 @@
+     if (!IBLIS_StoreArt(nLevelId))
+     {
+         gtIblisStore.bOpen = 0;
++        // Iblis Engine (0541): in Diablo II's own places, a list in the menu of the townsperson he talks to
++        Unicode awszText[24][96];
++        const Unicode* apwszText[24];
++        int anFlags[24], nRows = 0;
++        for (int i = 0; i < 24; ++i)
++        {
++            const IblisStoreRow& tRow = gaIblisStore[i];
++            anFlags[i] = tRow.nFlags;
++            int n = 0;
++            for (; !tRow.nString && tRow.szText[n] && n < 95; ++n)
++                awszText[i][n] = (unsigned char)tRow.szText[n];
++            awszText[i][n] = 0;
++            apwszText[i] = tRow.nString ? D2LANG_GetStringFromTblIndex((unsigned short)tRow.nString) : awszText[i];
++            if (tRow.nString || tRow.szText[0])
++                nRows = i + 1;
++        }
++        IBLIS_NpcMenuList(nMenu, nRows, apwszText, anFlags);
+         return;
+     }
+     if (gtIblisStore.bScroll)
+diff -ruN a/Source/D2Game/GAME/Clients.cpp b/Source/D2Game/GAME/Clients.cpp
+--- a/Source/D2Game/GAME/Clients.cpp	2026-12-26 09:44:00.782721941 -0800
++++ b/Source/D2Game/GAME/Clients.cpp	2026-12-26 09:44:00.783397336 -0800
+@@ -935,6 +935,9 @@
+     int (*pfnMonsterState)(void* pGame, int nLevelId, const char* szMonster, const char* szState, int bSet);
+     // since 0523: a treasure class dropped by the event's unit
+     int (*pfnTreasure)(void* pGame, void* pAt, void* pPlayer, const char* szTreasure);
++    // since 0541: what kind the event's monster is; the monsters left in a level of the game
++    int (*pfnKind)(void* pAt);
++    int (*pfnLeft)(void* pGame, int nLevelId);
+ };
+ extern "C" int IBLIS_QuestMissileAt(void* pG, void* pO, const char* szMissile, int nX, int nY);   // SKILLS/Skills.cpp (0346)
+ extern "C" void IBLIS_ModQuestSetSide(const void* pSide);
+@@ -980,6 +983,30 @@
+     return pRoom && IBLIS_SpawnPlannedMonster(pGame, pRoom, nX, nY, nMonsterId) ? 1 : 0;   // Iblis Engine: on its square (0373)
+ }
+ // Iblis Engine: a quest's drop by treasure class, where the event's unit is, as a boss's own on his quest kill (0523)
++// Iblis Engine (0541): the event's monster's kind, Diablo II's flags (4 a champion, 8 a unique, 16 one's minion); and the monsters left in a
++// level as the Den of Evil counts them (Quests/a1q1.cpp), -1 while a room of it hasn't been filled
++static int IBLIS_QuestKindSide(void* pA)
++{
++    D2UnitStrc* pUnit = (D2UnitStrc*)pA;
++    int nKind = 0;
++    for (int nFlag = 1; pUnit && pUnit->dwUnitType == UNIT_MONSTER && nFlag <= 128; nFlag *= 2)
++        if (MONSTERUNIQUE_CheckMonTypeFlag(pUnit, (unsigned short)nFlag))
++            nKind |= nFlag;
++    return nKind;
++}
++static int IBLIS_QuestLeftSide(void* pG, int nLevelId)
++{
++    D2GameStrc* pGame = (D2GameStrc*)pG;
++    if (!pGame || nLevelId <= 0 || nLevelId >= sgptDataTables->nLevelsTxtRecordCount)
++        return -1;
++    D2MonsterRegionStrc* pRegion = MONSTERREGION_GetMonsterRegionFromLevelId(pGame->pMonReg, nLevelId);
++    const int nAct = DRLG_GetActNoFromLevelId(nLevelId);
++    if (!pRegion || !pGame->pAct[nAct] || !pRegion->nCount   // nobody has been there: its rooms aren't made, and count as none
++        || DUNGEON_GetNumberOfPopulatedRoomsInLevel(pGame->pAct[nAct], nLevelId) > pRegion->nCount)
++        return -1;
++    const int nLeft = (int)pRegion->dwMonSpawnCount - (int)pRegion->dwMonKillCount;
++    return nLeft > 0 ? nLeft : 0;
++}
+ static int IBLIS_QuestTreasureSide(void* pG, void* pA, void* pP, const char* szTreasure)
+ {
+     D2UnitStrc* pAt = (D2UnitStrc*)pA;
+@@ -1442,7 +1469,7 @@
+                              &IBLIS_QuestGiveItemSide, &IBLIS_QuestKillSide, &IBLIS_QuestStatSide, &IBLIS_ItemBytes,
+                              &IBLIS_QuestItemLaySide, &IBLIS_QuestMissileAt, &IBLIS_QuestPictureSide, &IBLIS_QuestObjectSide,
+                              &IBLIS_QuestLeaveSide, &IBLIS_QuestPanelSide, &IBLIS_QuestStateSide, &IBLIS_QuestMonsterStateSide,
+-                             &IBLIS_QuestTreasureSide };
++                             &IBLIS_QuestTreasureSide, &IBLIS_QuestKindSide, &IBLIS_QuestLeftSide };
+     IBLIS_ModQuestSetSide(&tSide);   // the things it may make (0121)
+     IBLIS_ModQuestEventFlat(nEvent, bPlayer ? pPlayer->dwUnitId : 0, bPlayer && pPlayer->pPlayerData ? pPlayer->pPlayerData->szName : "",
+         pGame->nDifficulty, pRoom ? DUNGEON_GetLevelIdFromRoom(pRoom) : 0, nPreviousLevelId, nExit, szMonster, bUnique, nSuperUnique,
+@@ -1817,16 +1844,31 @@
+     {
+         // Iblis Engine: once a game, the player is in it with his character loaded: the join event, for his quest
+         // log (0139)
+-        static struct { D2GameStrc* pGame; int nGameId; unsigned int nUnitId; } aJoined[256];
++        static struct { D2GameStrc* pGame; int nGameId; unsigned int nUnitId; int nLevelId; } aJoined[256];
+         static int nNextJoined;
+         int bJoined = 0;
+         for (int i = 0; i < 256 && !bJoined; ++i)
+-            bJoined = aJoined[i].pGame == pGame && aJoined[i].nGameId == pGame->nGameId && aJoined[i].nUnitId == pPlayer->dwUnitId;
++            if (aJoined[i].pGame == pGame && aJoined[i].nGameId == pGame->nGameId && aJoined[i].nUnitId == pPlayer->dwUnitId)
++            {
++                bJoined = 1;
++                // a journey to another act changes the client's room before it comes here, and the test below sees no new level: the
++                // mods are told of it all the same (0541)
++                const int nNow = DUNGEON_GetLevelIdFromRoom(pRoom), nWas = aJoined[i].nLevelId;
++                aJoined[i].nLevelId = nNow;
++                if (nNow != nWas && pClientRoom && DUNGEON_GetLevelIdFromRoom(pClientRoom) == nNow)
++                {
++                    IBLIS_ModQuestSetGame(pGame, pGame->nGameId);
++                    IBLIS_ModPlaceEnter(nNow, nWas, pPlayer->dwUnitId, pClient->szName);
++                    IBLIS_ModQuestSetGame(0, 0);
++                    IBLIS_GameQuestEvent(pGame, pPlayer, pPlayer, 1, nWas, -1, 0, 0, -1, 0, 0, 0);
++                }
++            }
+         if (!bJoined)
+         {
+             aJoined[nNextJoined].pGame = pGame;
+             aJoined[nNextJoined].nGameId = pGame->nGameId;
+             aJoined[nNextJoined].nUnitId = pPlayer->dwUnitId;
++            aJoined[nNextJoined].nLevelId = DUNGEON_GetLevelIdFromRoom(pRoom);
+             nNextJoined = (nNextJoined + 1) % 256;
+             // the map places' square sets as they stand, before the join event sets them again (0148)
+             for (int nLevelId = 137; nLevelId < sgptDataTables->nLevelsTxtRecordCount; ++nLevelId)
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 09:44:00.784088713 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-26 09:44:00.784884495 -0800
+@@ -3999,12 +3999,25 @@
+ // a unit's overhead chat (packet 0x26, type 5), to his own client: Diablo's messages (a shrine's "You feel stronger.")
+ #include "D2Packets.h"
+ extern "C" int IBLIS_ModStringByKey(const char* szKey, const wchar_t** ppText);   // engine/platform/Mods.cpp
++static int IBLIS_UserMessageWide(const wchar_t* pText);
+ extern "C" int IBLIS_UserMessage(const char* szStringKey)
+ {
+-    if (!gpIblisSkillUnit || gpIblisSkillUnit->dwUnitType != UNIT_PLAYER || !szStringKey)
+-        return 0;
+     const wchar_t* pText = 0;
+-    if (!IBLIS_ModStringByKey(szStringKey, &pText) || !pText)
++    return szStringKey && IBLIS_ModStringByKey(szStringKey, &pText) && pText ? IBLIS_UserMessageWide(pText) : 0;
++}
++// Iblis Engine (0541): the same with the mod's own words (Windows-1252)
++extern "C" int IBLIS_UserMessageText(const char* szText)
++{
++    wchar_t wszText[256];
++    int i = 0;
++    for (; szText && szText[i] && i < 255; ++i)
++        wszText[i] = (unsigned char)szText[i];
++    wszText[i] = 0;
++    return i ? IBLIS_UserMessageWide(wszText) : 0;
++}
++static int IBLIS_UserMessageWide(const wchar_t* pText)
++{
++    if (!gpIblisSkillUnit || gpIblisSkillUnit->dwUnitType != UNIT_PLAYER)
+         return 0;
+     D2ClientStrc* pClient = UnitGetClient(gpIblisSkillUnit, __FILE__, __LINE__);
+     if (!pClient)

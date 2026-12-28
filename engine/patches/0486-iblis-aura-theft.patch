@@ -1,0 +1,183 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 14:37:19.963991581 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 14:37:20.057036853 -0800
+@@ -6700,11 +6700,15 @@
+ static void IBLIS_CrownUpdate(D2GameStrc* pGame);   // Iblis Engine (engine/patches/0484), below
+ static int IBLIS_CrownPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster);
+ static void IBLIS_CrownTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster);
++static int IBLIS_AuraPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster);   // (0486)
++static void IBLIS_AuraTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster);
++static void IBLIS_AuraUpdate(D2GameStrc* pGame);
+ extern "C" void IBLIS_LibraryUpdate(D2GameStrc* pGame)
+ {
+     if (IBLIS_CopySkill() > 0 && !(pGame->dwGameFrame % 25))
+         SUNIT_IterateLivingPlayers(pGame, IBLIS_LibraryApply, 0);
+     IBLIS_CrownUpdate(pGame);   // (0484)
++    IBLIS_AuraUpdate(pGame);    // (0486)
+ }
+ 
+ // one of the monster's skills that can be copied and that he doesn't hold; 0 for none, -1 when it has some and he holds them all
+@@ -6789,7 +6793,8 @@
+     D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
+     D2SkillStrc* pSkill = pUnit ? UNITS_GetUsedSkill(pUnit) : 0;
+     const int bCrown = pTxt && pTxt->wSrvDoFunc == 199;   // Iblis Engine (0484): the same cast for a crown
+-    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || !bCrown && IBLIS_CopySkill() != nSkillId)
++    const int bAura = pTxt && pTxt->wSrvDoFunc == 202;    // (0486): and for an aura
++    if (!pTxt || !pSkill || pUnit->dwUnitType != UNIT_PLAYER || !bCrown && !bAura && IBLIS_CopySkill() != nSkillId)
+         return 0;
+     pUnit->dwFlags &= ~UNITFLAG_SKSRVDOFUNC;
+     D2UnitStrc* pTarget = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, SKILLS_GetParam2(pSkill));
+@@ -6803,9 +6808,9 @@
+     int nHeld = 0;   // seconds; Param1 is the frame of the next, Param3 its number
+     if (!SKILLS_GetParam1(pSkill))
+     {
+-        if ((bCrown ? IBLIS_CrownPick(pUnit, pTarget) : IBLIS_ImprintPick(pUnit, pTarget)) <= 0)
++        if ((bAura ? IBLIS_AuraPick(pUnit, pTarget) : bCrown ? IBLIS_CrownPick(pUnit, pTarget) : IBLIS_ImprintPick(pUnit, pTarget)) <= 0)
+         {
+-            IBLIS_ImprintSay(pUnit, bCrown ? "iblis_crown_none" : "iblis_imprint_none", 0);
++            IBLIS_ImprintSay(pUnit, bAura ? "iblis_aura_none" : bCrown ? "iblis_crown_none" : "iblis_imprint_none", 0);
+             IBLIS_ImprintEnd(pUnit);
+             return 0;
+         }
+@@ -6845,8 +6850,10 @@
+             + (nHeld - 1) * SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[1], nSkillId, nSkillLevel);
+         if (nHeld && bWeak && (int)(SEED_RollRandomNumber_Inline(&pUnit->pSeed) % 100) < nChance)
+         {
+-            const int nCopy = bCrown ? 0 : IBLIS_ImprintPick(pUnit, pTarget);
+-            if (bCrown)
++            const int nCopy = bCrown || bAura ? 0 : IBLIS_ImprintPick(pUnit, pTarget);
++            if (bAura)
++                IBLIS_AuraTake(pGame, pUnit, pTarget);
++            else if (bCrown)
+                 IBLIS_CrownTake(pGame, pUnit, pTarget);
+             else if (nCopy > 0)
+             {
+@@ -7572,3 +7579,128 @@
+         STATES_ToggleGfxStateFlag(pUnit, pTxt->nAuraState, 1);
+ }
+ static const int gbIblisSrvStolenCrown = (SKILLS_RegisterSrvDoFunction(200, &SKILLS_IblisSrvDo200_StolenCrown), 1);
++
++// Iblis Engine (engine/patches/0486): the aura of an Aura Enchanted monster, stolen (Iblis: Scions' Aura Theft). Skill server start 71 and do 202, the held cast of
++// 195. What it takes is the aura that a champion or unique with the modifier has among its skills. The thief keeps one, its skill id in the saved stat
++// skill_crownaura, and wears it at the level calc3 gives (blvl there is his hard points alone), as an item's aura is worn: beside the aura of his right button.
++int __fastcall SKILLS_ExecuteSkill(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int bApplyCosts, int bSkipSkillCheck, int bItemEffect); // 0x0056F7F0
++static int IBLIS_AuraStat()
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("skill_crownaura");
++    return nStat;
++}
++
++static int IBLIS_AuraSkill()
++{
++    static int nSkill = -2;
++    if (nSkill == -2)
++    {
++        nSkill = -1;
++        for (int i = 0; IBLIS_AuraStat() >= 0 && nSkill < 0 && i < sgptDataTables->nSkillsTxtRecordCount; ++i)
++            if (D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(i))
++                if (pTxt->wSrvDoFunc == 202)
++                    nSkill = i;
++    }
++    return nSkill;
++}
++
++static const int gnIblisAuraFlag = 5;   // skills.txt's aura, SKILLSFLAGINDEX_AURA
++static int IBLIS_IsAura(int nSkill)   // a Paladin's aura, as the modifier gives them
++{
++    D2SkillsTxt* pTxt = nSkill > 0 ? SKILLS_GetSkillsTxtRecord(nSkill) : 0;
++    return pTxt && pTxt->nCharClass == 3 && pTxt->nAuraState > 0 && pTxt->nFlags[gnIblisAuraFlag >> 3] & gdwBitMasks[gnIblisAuraFlag & 7];
++}
++
++static int IBLIS_AuraOf(D2UnitStrc* pMonster)
++{
++    int bEnchanted = 0;
++    if (!pMonster || !pMonster->pMonsterData || !MONSTERUNIQUE_CheckMonTypeFlag(pMonster, 2 | 4 | 8))
++        return 0;
++    for (int i = 0; i < 10 && pMonster->pMonsterData->nMonUmod[i]; ++i)
++        bEnchanted |= pMonster->pMonsterData->nMonUmod[i] == 30;
++    for (int i = 96; bEnchanted && i < 126; ++i)   // the Paladin's skills
++        if (IBLIS_IsAura(i) && SKILLS_GetSkillById(pMonster, i, -1))
++            return i;
++    return 0;
++}
++
++static int IBLIS_AuraPick(D2UnitStrc* pUnit, D2UnitStrc* pMonster)
++{
++    const int nAura = IBLIS_AuraStat() >= 0 ? IBLIS_AuraOf(pMonster) : 0;
++    return nAura > 0 && STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) != nAura ? nAura : 0;
++}
++
++static void __fastcall IBLIS_AuraApply(D2GameStrc* pGame, D2UnitStrc* pUnit, void*)
++{
++    const int nThief = IBLIS_AuraSkill(), nAura = pUnit && pUnit->dwUnitType == UNIT_PLAYER ? STATLIST_UnitGetStatValue(pUnit, IBLIS_AuraStat(), 0) : 0;
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nThief);
++    if (!pTxt || !IBLIS_IsAura(nAura) || SUNIT_IsDead(pUnit))
++        return;
++    D2SkillStrc* pSkill = SKILLS_GetSkillById(pUnit, nThief, -1);
++    const int nHas = pSkill ? SKILLS_GetSkillLevel(pUnit, pSkill, 1) : 0;
++    const int nLevel = nHas > 0 ? SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwCalc[2], nThief, nHas) : 0;
++    if (nLevel > 0)
++        SKILLS_ExecuteSkill(pGame, pUnit, nAura, nLevel, 1, 1, 0);
++}
++
++static void IBLIS_AuraUpdate(D2GameStrc* pGame)
++{
++    // the frames an aura with a perdelay of 50 (all the Paladin's) is renewed on: one put on lasts to the next of them
++    if (pGame->dwGameFrame % 50 == 1 && IBLIS_AuraSkill() > 0)
++        SUNIT_IterateLivingPlayers(pGame, IBLIS_AuraApply, 0);
++}
++
++static void IBLIS_AuraTake(D2GameStrc* pGame, D2UnitStrc* pUnit, D2UnitStrc* pMonster)
++{
++    const int nAura = IBLIS_AuraOf(pMonster);
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(IBLIS_AuraSkill());
++    if (nAura <= 0 || !pTxt)
++        return;
++    STATLIST_SetUnitStat(pUnit, IBLIS_AuraStat(), nAura, 0);
++    if (pTxt->wSrvOverlay > 0 && pTxt->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
++        UNITS_SetOverlay(pUnit, pTxt->wSrvOverlay, 0);
++    IBLIS_AuraApply(pGame, pUnit, 0);
++    IBLIS_ImprintSay(pUnit, "iblis_aura_got", nAura);
++}
++
++// Iblis Engine (0486): a strike that steals life and gives mana back (Iblis: Scions' Mosquito's Kiss). Skill server start 72 is Bash's (32), with aurastatcalc1 more
++// percent of life stolen by this blow, as an item steals it; do 203 is Bash's (2), and gives aurastatcalc2 mana back for a hit, whatever was hit.
++int __fastcall SKILLS_SrvSt32_Conversion_Bash_Stun_Concentrate_BearSmite(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel); // 0x005D7EA0
++int __fastcall SKILLS_SrvDo002_Kick_PowerStrike_MonIceSpear_Impale_Bash_Stun_Concentrate_BearSmite_Vengeance_Berserk_FireClaws(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel);
++D2DamageStrc* __fastcall SUNITDMG_GetDamageFromUnits(D2UnitStrc* pAttacker, D2UnitStrc* pDefender);
++static D2DamageStrc* IBLIS_KissHit(D2GameStrc* pGame, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pTarget = pUnit ? SUNIT_GetTargetUnit(pGame, pUnit) : 0;
++    D2DamageStrc* pDamage = pTarget ? SUNITDMG_GetDamageFromUnits(pUnit, pTarget) : 0;
++    return pDamage && pDamage->wResultFlags & 1 ? pDamage : 0;
++}
++
++static int __fastcall SKILLS_IblisSrvSt72_Kiss(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    const int nResult = SKILLS_SrvSt32_Conversion_Bash_Stun_Concentrate_BearSmite(pGame, pUnit, nSkillId, nSkillLevel);
++    if (D2DamageStrc* pDamage = nResult && pTxt ? IBLIS_KissHit(pGame, pUnit) : 0)
++    {
++        pDamage->dwLifeLeech += SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraStatCalc[0], nSkillId, nSkillLevel);
++    }
++    return nResult;
++}
++
++static int __fastcall SKILLS_IblisSrvDo203_Kiss(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    const int bHit = IBLIS_KissHit(pGame, pUnit) != 0;
++    const int nResult = SKILLS_SrvDo002_Kick_PowerStrike_MonIceSpear_Impale_Bash_Stun_Concentrate_BearSmite_Vengeance_Berserk_FireClaws(pGame, pUnit, nSkillId, nSkillLevel);
++    if (bHit && pTxt)
++    {
++        const int nMana = STATLIST_UnitGetStatValue(pUnit, STAT_MANA, 0), nMaxMana = STATLIST_GetMaxManaFromUnit(pUnit);
++        const int nNew = nMana + (SKILLS_EvaluateSkillFormula(pUnit, pTxt->dwAuraStatCalc[1], nSkillId, nSkillLevel) << 8);
++        if (nMana < nMaxMana)
++            STATLIST_SetUnitStat(pUnit, STAT_MANA, nNew < nMaxMana ? nNew : nMaxMana, 0);
++    }
++    return nResult;
++}
++static const int gbIblisSrvAuraTheft = (SKILLS_RegisterSrvDoFunction(202, &SKILLS_IblisSrvDo195_Imprint), SKILLS_RegisterSrvStartFunction(72, &SKILLS_IblisSrvSt72_Kiss),
++    SKILLS_RegisterSrvDoFunction(203, &SKILLS_IblisSrvDo203_Kiss), 1);

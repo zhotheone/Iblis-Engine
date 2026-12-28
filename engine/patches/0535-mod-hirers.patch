@@ -1,0 +1,139 @@
+diff -ruN a/Source/D2Client/UI/npcmenu.cpp b/Source/D2Client/UI/npcmenu.cpp
+--- a/Source/D2Client/UI/npcmenu.cpp	2026-12-25 14:16:29.709818025 -0800
++++ b/Source/D2Client/UI/npcmenu.cpp	2026-12-25 14:16:29.710874868 -0800
+@@ -2646,6 +2646,8 @@
+     return 1;
+ }
+ 
++extern "C" int IBLIS_IsModHirer(int nClassId);   // Iblis Engine (0535): D2Common DATATBLS/MonsterTbls.cpp
++
+ static __forceinline int NPC_FindIndex_Inline(D2UnitStrc* pNpc)
+ {
+     if(!pNpc)return -1;
+@@ -2667,7 +2669,8 @@
+         UI_SetUIVar(8,1,0);
+         return;
+     }
+-    if(gtNpcMenu.nInteractNpcClassId==252 || gtNpcMenu.nInteractNpcClassId==198 || gtNpcMenu.nInteractNpcClassId==515 || gtNpcMenu.nInteractNpcClassId==150)
++    if(gtNpcMenu.nInteractNpcClassId==252 || gtNpcMenu.nInteractNpcClassId==198 || gtNpcMenu.nInteractNpcClassId==515 || gtNpcMenu.nInteractNpcClassId==150
++        || IBLIS_IsModHirer(gtNpcMenu.nInteractNpcClassId))
+     {
+         D2UnitStrc* pPlayer=CUNIT_GetPlayerUnit();
+         MSG_SendDwords3(0x38,3,gtNpcMenu.nInteractNpcId,!pPlayer?-1:pPlayer->dwUnitId);
+@@ -3532,6 +3535,16 @@
+     case 0x203:
+         NPCMENU_ToggleNpcHandler(gnHirelingName != 0xFFFF, 0x2B);
+         break;
++
++    default:
++        // Iblis Engine (0535): a mod's townsperson whom hireling.txt names as a Seller: hiring, and the dead brought back
++        if (IBLIS_IsModHirer(pUnit->dwClassId))
++        {
++            gaNpcIndex[48].nId = pUnit->dwClassId;
++            gnNpcIndexCount = 49;
++            NPCMENU_ToggleNpcHandler(gnHirelingName != 0xFFFF, 48);
++        }
++        break;
+     }
+ 
+     if (!UI_SetUIVar(8, 0, 0))
+@@ -3600,6 +3613,7 @@
+         NPCMENU_ToggleNpcHandler(0, 0x18);
+         NPCMENU_ToggleNpcHandler(0, 0x15);
+         NPCMENU_ToggleNpcHandler(0, 0x2B);
++        NPCMENU_ToggleNpcHandler(0, 48);
+     }
+ }
+ 
+@@ -4121,7 +4135,7 @@
+ 
+ extern int gnNpcIndexCount = 48; // 0x00725A74
+ 
+-extern D2NpcIndexStrc gaNpcIndex[48] = {
++extern D2NpcIndexStrc gaNpcIndex[49] = {
+     { 148, 3, { 0xD35, 0xD44 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel, (int (__cdecl*)())&NPCMENU_OpenTradeShop }, 1 },
+     { 176, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel }, 1 },
+     { 146, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } },
+@@ -4169,7 +4183,8 @@
+     { 527, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } },
+     { 537, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } },
+     { 538, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } },
+-    { 539, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } }
++    { 539, 2, { 0xD35 }, { (int (__cdecl*)())&NPCMENU_OpenMainPanel } },
++    { -1, 2, { 0xD45 }, { (int (__cdecl*)())&NPCMENU_ShowMainMenu }, 1 }   // Iblis Engine (0535): a mod's hirer, found once one is talked to
+ }; // 0x00726C48
+ 
+ extern "C" struct d2data_00727398_t gData_00727398 = {
+diff -ruN a/Source/D2Common/DATATBLS/MonsterTbls.cpp b/Source/D2Common/DATATBLS/MonsterTbls.cpp
+--- a/Source/D2Common/DATATBLS/MonsterTbls.cpp	2026-12-25 14:16:29.707853894 -0800
++++ b/Source/D2Common/DATATBLS/MonsterTbls.cpp	2026-12-25 14:16:29.708848053 -0800
+@@ -2391,6 +2391,26 @@
+     return -1;
+ }
+ 
++// Iblis Engine (0535): whether a townsperson hires men out: a monster a mod adds that a hireling.txt row names as its Seller.
++// Diablo II's own four (and Tyrael, who only brings the dead back) keep their lists.
++extern "C" int IBLIS_IsModHirer(int nClassId)
++{
++    if (nClassId < 0 || nClassId == 150 || nClassId == 198 || nClassId == 252 || nClassId == 367 || nClassId == 515)
++    {
++        return 0;
++    }
++
++    for (int i = 0; i < sgtDataTables.nHirelingTxtRecordCount; ++i)
++    {
++        if (sgtDataTables.pHirelingTxt[i].dwSeller == nClassId && sgtDataTables.pHirelingTxt[i].wVersion == 100)
++        {
++            return 1;
++        }
++    }
++
++    return 0;
++}
++
+ // 0x006564D0
+ D2HirelingTxt* __stdcall DATATBLS_GetNextHirelingTxtRecordFromVendorIdAndDifficulty(int bExpansion, int nVendorId, int nDifficulty, D2HirelingTxt* pOldRecord)
+ {
+diff -ruN a/Source/D2Game/UNIT/SUNITNPC.CPP b/Source/D2Game/UNIT/SUNITNPC.CPP
+--- a/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-25 14:16:29.709111445 -0800
++++ b/Source/D2Game/UNIT/SUNITNPC.CPP	2026-12-25 14:16:29.709563008 -0800
+@@ -406,6 +406,8 @@
+     return (pUniqueItemsTxtRecord->nUniqueItemFlags[UNIQUEITEMSFLAGINDEX_CARRY1 >> 3] & gdwBitMasks[UNIQUEITEMSFLAGINDEX_CARRY1 & 7]) != 0;
+ }
+ 
++extern "C" int IBLIS_IsModHirer(int nClassId);   // Iblis Engine (0535): D2Common DATATBLS/MonsterTbls.cpp
++
+ // 0x00575FF0
+ int __fastcall SUNITNPC_GetHirelingNamesAndClass(D2GameStrc* pGame, int nHirelingId, int* pNameFirst, int* pNameLast, int* pClass)
+ {
+@@ -784,7 +786,8 @@
+         return;
+     }
+ 
+-    if (pNpc->dwClassId != MONSTER_KASHYA && pNpc->dwClassId != MONSTER_GREIZ && pNpc->dwClassId != MONSTER_QUAL_KEHK && pNpc->dwClassId != MONSTER_ASHEARA)
++    if (pNpc->dwClassId != MONSTER_KASHYA && pNpc->dwClassId != MONSTER_GREIZ && pNpc->dwClassId != MONSTER_QUAL_KEHK && pNpc->dwClassId != MONSTER_ASHEARA
++        && !IBLIS_IsModHirer(pNpc->dwClassId))
+     {
+         return;
+     }
+@@ -1536,7 +1539,8 @@
+     }
+ 
+     int nUnused;
+-    D2MercDataStrc* pMercData = SUNITPROXY_GetNpcRecordFromClassId(pGame, nSeller, &nUnused)->pMercData;
++    D2NpcRecordStrc* pSeller = SUNITPROXY_GetNpcRecordFromClassId(pGame, nSeller, &nUnused);
++    D2MercDataStrc* pMercData = pSeller ? pSeller->pMercData : 0;   // Iblis Engine (0535): a mod's Seller may be one who isn't talked to
+     if (pMercData)
+     {
+         pMercData += wName - nNameFirst;
+@@ -1848,6 +1852,10 @@
+     case 515:
+         break;
+     default:
++        if (IBLIS_IsModHirer(pNpc->dwClassId))   // Iblis Engine (0535)
++        {
++            break;
++        }
+         D2GAME_SendPacket0x2A(UnitGetClient(pPlayer, ".\\UNIT\\SUNITNPC.CPP", 2412), 0x2A, 9, STATLIST_UnitGetStatValue(pPlayer, STAT_GOLD, 0), -1, 0);
+         return;
+     }

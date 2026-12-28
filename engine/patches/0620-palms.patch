@@ -1,0 +1,133 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 19:38:35.128373782 -0800
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-25 19:38:35.204662989 -0800
+@@ -3103,6 +3103,97 @@
+     return SKILLS_IblisShieldHit(gpIblisSkillGame, gpIblisSkillUnit, pTarget, nPercent);
+ }
+ 
++// Iblis Engine (engine/patches/0620), from a skill.cast behaviour. SkillFront: the caster's enemies within nRange sub-tiles of him, in sight, and
++// within nParts 64ths of a circle about the way to (nX, nY), the nearest first: how many. SkillPalmHit: his bare hands' blow, whatever he holds, with the
++// damage of his gloves (0288), nPercent more than its own and nToHit more than his own chance: -1 when it misses or is blocked, else whole points
++extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax);   // D2Common/SKILLS/Skills.cpp
++int __stdcall SKILLS_TestLineToUnit(int nX, int nY, D2UnitStrc* pUnit, int nColMask);
++struct IblisFoundUnit { int nUnitType; unsigned int nUnitId; int nX, nY; };   // engine/include/IblisModApi.h
++extern "C" int IBLIS_SkillFront(int nX, int nY, int nRange, int nParts, IblisFoundUnit* aUnits, int nMax)
++{
++    static const int anCos[33] = { 1024, 1019, 1004, 980, 946, 903, 851, 792, 724, 650, 569, 483, 392, 297, 200, 100, 0, -100, -200, -297, -392,
++        -483, -569, -650, -724, -792, -851, -903, -946, -980, -1004, -1019, -1024 };   // of half the arc, in 1024ths
++    if (!gpIblisSkillGame || !gpIblisSkillUnit || nRange <= 0 || !aUnits)
++        return 0;
++    const int nAtX = CLIENTS_GetUnitX(gpIblisSkillUnit), nAtY = CLIENTS_GetUnitY(gpIblisSkillUnit);
++    const long long nTx = nX - nAtX, nTy = nY - nAtY, nCos = anCos[nParts >= 64 ? 32 : nParts <= 0 ? 0 : nParts / 2];
++    int nDone = 0, nPrev = -1;
++    for (int i = 0; i < 128; ++i)
++    {
++        D2UnitStrc* pTarget = SKILLS_FindNextAuraTarget(gpIblisSkillGame, gpIblisSkillUnit, nAtX, nAtY, nRange, 3, nPrev, 0);
++        if (!pTarget || (int)pTarget->dwUnitId <= nPrev)
++            break;
++        nPrev = pTarget->dwUnitId;
++        if (SUNIT_IsDead(pTarget) || !SUNIT_AreUnitsHostile(gpIblisSkillGame, gpIblisSkillUnit, pTarget))
++            continue;
++        const long long nDx = CLIENTS_GetUnitX(pTarget) - nAtX, nDy = CLIENTS_GetUnitY(pTarget) - nAtY, nFar = nDx * nDx + nDy * nDy;
++        const long long nDot = nDx * nTx + nDy * nTy, nLengths = nFar * (nTx * nTx + nTy * nTy);
++        const long long nLeft = nDot * nDot * 1024 * 1024, nRight = nCos * nCos * nLengths;   // nDot / sqrt(nLengths) >= nCos / 1024
++        if (nLengths > 0 && (nCos >= 0 ? nDot < 0 || nLeft < nRight : nDot < 0 && nLeft > nRight))
++            continue;
++        if (!SKILLS_TestLineToUnit(nAtX, nAtY, pTarget, 4))
++            continue;
++        int nAt = nDone < nMax ? nDone : nMax;
++        for (; nAt > 0; --nAt)
++        {
++            const long long nOx = aUnits[nAt - 1].nX - nAtX, nOy = aUnits[nAt - 1].nY - nAtY;
++            if (nOx * nOx + nOy * nOy <= nFar)
++                break;
++            if (nAt < nMax)
++                aUnits[nAt] = aUnits[nAt - 1];
++        }
++        if (nAt < nMax)
++        {
++            aUnits[nAt].nUnitType = pTarget->dwUnitType;
++            aUnits[nAt].nUnitId = pTarget->dwUnitId;
++            aUnits[nAt].nX = CLIENTS_GetUnitX(pTarget);
++            aUnits[nAt].nY = CLIENTS_GetUnitY(pTarget);
++        }
++        nDone += nDone < nMax;
++    }
++    return nDone;
++}
++
++static int gbIblisPalm;
++int __fastcall SUNITDMG_IsHitSuccessful(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nStatValue, int bMissile);
++int __fastcall SUNITDMG_ApplyBlockOrDodge(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bAvoid, int bBlock);
++void __fastcall SUNITDMG_CalculateTotalDamage(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, D2DamageStrc* pDamage);
++extern "C" int IBLIS_SkillPalmHit(int nUnitType, unsigned int nUnitId, int nPercent, int nToHit)
++{
++    D2UnitStrc* pTarget = IBLIS_SkillUnit(nUnitType, nUnitId);
++    if (!pTarget || pTarget == gpIblisSkillUnit || SUNIT_IsDead(pTarget) || !SUNIT_AreUnitsHostile(gpIblisSkillGame, gpIblisSkillUnit, pTarget))
++        return -1;
++    int nMin = 0, nMax = 0;
++    D2UnitStrc* pGloves = IBLIS_UnarmedGloves(gpIblisSkillUnit, &nMin, &nMax);
++    if (!pGloves)
++        nPercent += STATLIST_UnitGetStatValue(gpIblisSkillUnit, STAT_STRENGTH, 0);   // as bare hands take it
++    D2DamageStrc tDamage;
++    memset(&tDamage, 0, sizeof(tDamage));
++    tDamage.dwHitFlags = 0x20;
++    // from any reach, the skill's own; and what the blow sets off (a behaviour of its own) sets the commands' caster for itself: it is put back after it
++    D2GameStrc* const pGame = gpIblisSkillGame;
++    D2UnitStrc* const pUnit = gpIblisSkillUnit;
++    const int nSkillId = gnIblisSkillId, nSkillLevel = gnIblisSkillLevel;
++    if (SUNITDMG_IsHitSuccessful(pUnit, pTarget, nToHit, 0) && !SUNITDMG_ApplyBlockOrDodge(pGame, pUnit, pTarget, 0, 1))
++        tDamage.wResultFlags = 1;
++    tDamage.dwHitClass = 0xD0;   // a fist's
++    if (tDamage.wResultFlags & 1)
++        tDamage.dwPhysDamage = SUNITDMG_ApplyDamageBonuses(gpIblisSkillUnit, 0, pGloves, (nMin + 1) << 8, (nMax + 2) << 8, nPercent, 0, 0x80);
++    const int nPoints = tDamage.dwPhysDamage >> 8;
++    // as a melee blow is dealt, and for what he wears (0505, 0292) one of his bare hands
++    if (tDamage.wResultFlags & 1)
++        SUNITDMG_CalculateTotalDamage(gpIblisSkillGame, gpIblisSkillUnit, pTarget, &tDamage);
++    gbIblisPalm = 1;
++    SUNITDMG_ExecuteEvents(gpIblisSkillGame, gpIblisSkillUnit, pTarget, 0, &tDamage);
++    gbIblisPalm = 0;
++    SUNITDMG_ExecuteMissileDamage(gpIblisSkillGame, gpIblisSkillUnit, pTarget, &tDamage);
++    gpIblisSkillGame = pGame;
++    gpIblisSkillUnit = pUnit;
++    gnIblisSkillId = nSkillId;
++    gnIblisSkillLevel = nSkillLevel;
++    return tDamage.wResultFlags & 1 ? nPoints : -1;
++}
++
+ // the enemy Chain Lightning would go to next from (nX, nY), having struck nLastId (MISSILES/MissMode.cpp SrvHit12)
+ D2UnitStrc* __fastcall SKILLS_FindNextAuraTarget(D2GameStrc* pGame, D2UnitStrc* pUnit, int nX, int nY, int nAuraRange, unsigned int nAuraFilter, int nPreviousTargetGUID, int* pTargetCount);
+ extern "C" int IBLIS_SkillNextEnemy(int nX, int nY, int nRange, unsigned int nLastId, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY)
+@@ -4157,6 +4248,8 @@
+ {
+     if (!gpIblisItemPlayer || !gpIblisItemPlayer->pInventory)
+         return 0;
++    if (gbIblisPalm)   // Iblis Engine (0620): a palm's blow, whatever he holds
++        return 2;
+     int nBits = 0;
+     for (int nLoc = 4; nLoc <= 5; ++nLoc)
+         if (D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(gpIblisItemPlayer->pInventory, nLoc))
+@@ -4234,6 +4327,22 @@
+     return -1;
+ }
+ 
++// Iblis Engine (engine/patches/0620), from a worn.effect or worn.item behaviour: 1 while he wears anywhere an item of the itemtypes.txt kind szCode names ("tors")
++extern "C" int IBLIS_WornWears(const char* szCode)
++{
++    if (!gpIblisItemPlayer || !gpIblisItemPlayer->pInventory || !szCode)
++        return 0;
++    unsigned int dwCode = 0x20202020;
++    for (int i = 0; i < 4 && szCode[i]; ++i)
++        dwCode = (dwCode & ~(0xFFu << (8 * i))) | ((unsigned int)(unsigned char)szCode[i] << (8 * i));
++    const int nType = FOG_GetLinkIndexByCode(sgptDataTables->pItemTypesLinker, dwCode, 0);
++    for (int nLoc = 1; nType > 0 && nLoc <= 10; ++nLoc)
++        if (D2UnitStrc* pItem = INVENTORY_GetItemFromBodyLoc(gpIblisItemPlayer->pInventory, nLoc))
++            if (ITEMSIsA(pItem, nType))
++                return 1;
++    return 0;
++}
++
+ // (0618) his level in a skill, what he wears counted, 0 without it; and a skill cast by him as an item's own is, for nothing, whether he has it
+ // or not, at a place or (a worn behaviour's) at the other unit: 1 when it was cast, 0 for one that no item can cast (`ItemEffect`)
+ extern "C" int IBLIS_OwnSkillLevel(const char* szSkill)

@@ -1714,7 +1714,7 @@
 @@ -6,7 +6,7 @@
  extern "C" int IBLIS_SDL_WindowedRequested();                               // -w, -window or -windowed
  extern "C" int IBLIS_SDL_GetDesktopSize(D2_LONG* pWidth, D2_LONG* pHeight);
- // Engine video preferences (0409).
+ // Engine video preferences (0640).
 -enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_VIDEO_COUNT };
 +enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_LOOK, IBLIS_VIDEO_COUNT };
  int IBLIS_VideoValue(int option);

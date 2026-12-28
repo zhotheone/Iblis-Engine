@@ -1,0 +1,162 @@
+diff -ruN a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp
+--- a/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-25 17:23:31.517362131 -0800
++++ b/Source/D2Client/UI/SkillDesc_004E1FF0.cpp	2026-12-25 17:23:31.614973478 -0800
+@@ -410,6 +410,7 @@
+ }
+ 
+ // 0x004E31C0
++extern "C" int IBLIS_FlameCone(int nSkillId, int nTurn, int nX, int nY, int* pX, int* pY);   // D2Game SKILLS/SkillSor.cpp (engine/patches/0489)
+ D2UnitStrc* __fastcall SKILLDESC_CltDoRandomMissile(D2UnitStrc* pUnit, int nSkillId, int nSkillLevel)
+ {
+     D2SkillsTxt* pSkillsTxtRecord = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -452,6 +453,19 @@
+     if (pMissile)
+         SKILLS_SetMissileFrames(pMissile, nRange);
+ 
++    // Iblis Engine (engine/patches/0489): and the flame beside it, for a skill with a flamecone (D2Game SKILLS_DoInferno)
++    static int nTurn = 0;
++    int nSideX = 0;
++    int nSideY = 0;
++    const int nAtX = CLIENTS_GetUnitX(pUnit), nAtY = CLIENTS_GetUnitY(pUnit);
++    if (IBLIS_FlameCone(nSkillId, ++nTurn, nX - nAtX, nY - nAtY, &nSideX, &nSideY))
++    {
++        tMissileParams.nTargetX = nAtX + nSideX;
++        tMissileParams.nTargetY = nAtY + nSideY;
++        if (D2UnitStrc* pSide = MISSILE_CreateClientMissile(&tMissileParams))
++            SKILLS_SetMissileFrames(pSide, nRange);
++    }
++
+     if (STATES_CheckState(pUnit, STATE_INFERNO))
+     {
+         if (pUnit->pAnimSeq)
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 17:23:31.501376749 -0800
++++ b/Source/D2Game/MISSILES/MissMode.cpp	2026-12-25 17:23:31.617204242 -0800
+@@ -7717,3 +7717,37 @@
+     return 1;
+ }
+ static const int gbIblisSrvHit68 = ((gpfMissileSrvHitFn[68] = &MISSMODE_IblisSrvHit68_Crush), 1);
++
++// Iblis Engine (engine/patches/0489): two more missile server hits, which leave the missile to go on or end as its CollideKill says.
++// 69: each flame wears down the fire resistance of what it burns, in the skill's auratargetstate (SKILLS/SkillNec.cpp; Iblis: Scions' Fetish Flame).
++// 70: gives its owner the skill's calc1 mana back, with the skill's srvoverlay on what it hit (Gloam Drain).
++void __fastcall IBLIS_FlameWear(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel);
++static int __fastcall MISSMODE_IblisSrvHit69_Wear(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    if (!pUnit)
++        return 1;
++    if (pOwner)
++        IBLIS_FlameWear(pGame, pOwner, pUnit, MISSILE_GetSkill(pMissile), MISSILE_GetLevel(pMissile));
++    return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
++}
++
++static int __fastcall MISSMODE_IblisSrvHit70_Drain(D2GameStrc* pGame, D2UnitStrc* pMissile, D2UnitStrc* pUnit)
++{
++    D2UnitStrc* pOwner = SUNIT_GetOwner(pGame, pMissile);
++    const int nSkill = MISSILE_GetSkill(pMissile), nLevel = MISSILE_GetLevel(pMissile);
++    D2SkillsTxt* pSkill = SKILLS_GetSkillsTxtRecord(nSkill);
++    if (!pUnit)
++        return 1;
++    if (pOwner && pSkill && pOwner->dwUnitType == UNIT_PLAYER && !SUNIT_IsDead(pOwner))
++    {
++        const int nMana = STATLIST_UnitGetStatValue(pOwner, STAT_MANA, 0), nMaxMana = STATLIST_GetMaxManaFromUnit(pOwner);
++        const int nNew = nMana + (SKILLS_EvaluateSkillFormula(pOwner, pSkill->dwCalc[0], nSkill, nLevel) << 8);
++        if (nMana < nMaxMana)
++            STATLIST_SetUnitStat(pOwner, STAT_MANA, nNew < nMaxMana ? nNew : nMaxMana, 0);
++        if (pSkill->wSrvOverlay > 0 && pSkill->wSrvOverlay < sgptDataTables->nOverlayTxtRecordCount)
++            UNITS_SetOverlay(pUnit, pSkill->wSrvOverlay, 0);
++    }
++    return sgptDataTables->pMissilesTxt[pMissile->dwClassId].nCollideKill ? 3 : 2;
++}
++static const int gbIblisSrvHit69 = ((gpfMissileSrvHitFn[69] = &MISSMODE_IblisSrvHit69_Wear), (gpfMissileSrvHitFn[70] = &MISSMODE_IblisSrvHit70_Drain), 1);
+diff -ruN a/Source/D2Game/SKILLS/SkillNec.cpp b/Source/D2Game/SKILLS/SkillNec.cpp
+--- a/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 17:23:31.508121663 -0800
++++ b/Source/D2Game/SKILLS/SkillNec.cpp	2026-12-25 17:23:31.620360308 -0800
+@@ -7969,3 +7969,36 @@
+     return 1;
+ }
+ static const int gbIblisSrvTwin = (SKILLS_RegisterSrvDoFunction(206, &SKILLS_IblisSrvDo206_Twin), 1);
++
++// Iblis Engine (engine/patches/0489): the wear of a flame that a skill's target stays in, for missile server hit 69 (Iblis: Scions' Fetish Flame). Each flame takes
++// calc3 percent more off its fire resistance, up to calc4, in the skill's auratargetstate, for auralencalc frames after the last of them.
++int __fastcall SKILLS_ApplyResistanceImmunityPenalty(D2UnitStrc* pUnit, int nStat, int nValue);
++void __fastcall IBLIS_FlameWear(D2GameStrc* pGame, D2UnitStrc* pOwner, D2UnitStrc* pTarget, int nSkillId, int nSkillLevel)
++{
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(nSkillId);
++    if (!pTxt || !pOwner || !pTarget || pTarget->dwUnitType != UNIT_MONSTER || SUNIT_IsDead(pTarget) || pTxt->wAuraTargetState <= 0 || pTxt->wAuraTargetState >= sgptDataTables->nStatesTxtRecordCount)
++        return;
++    // what the flames have worn so far, before the part that an immune monster is spared
++    static const int nWornStat = IBLIS_StatIdByName("skill_statestacks");
++    D2StatListStrc* pList = STATLIST_GetStatListFromUnitAndState(pTarget, pTxt->wAuraTargetState);
++    int nWorn = (pList && nWornStat >= 0 ? STATLIST_GetStatValue(pList, nWornStat, 0) : 0) + SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[2], nSkillId, nSkillLevel);
++    const int nMost = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwCalc[3], nSkillId, nSkillLevel);
++    if (nWorn > nMost)
++        nWorn = nMost;
++    D2CurseStrc tCurse = {};
++    tCurse.pUnit = pOwner;
++    tCurse.pTarget = pTarget;
++    tCurse.nSkill = nSkillId;
++    tCurse.nSkillLevel = nSkillLevel;
++    tCurse.nDuration = SKILLS_EvaluateSkillFormula(pOwner, pTxt->dwAuraLenCalc, nSkillId, nSkillLevel);
++    tCurse.nStat = -1;
++    tCurse.nState = pTxt->wAuraTargetState;
++    if (tCurse.nDuration <= 0 || nWorn <= 0 || (pList = SKILLS_ApplyStateEffect(&tCurse)) == 0)
++        return;
++    // the resistance as it is without this
++    STATLIST_SetStatIfListIsValid(pList, STAT_FIRERESIST, 0, 0);
++    const int nOff = SKILLS_ApplyResistanceImmunityPenalty(pTarget, STAT_FIRERESIST, -nWorn);
++    STATLIST_SetStatIfListIsValid(pList, STAT_FIRERESIST, nOff, 0);
++    if (nWornStat >= 0)
++        STATLIST_SetStatIfListIsValid(pList, nWornStat, nWorn, 0);
++}
+diff -ruN a/Source/D2Game/SKILLS/SkillSor.cpp b/Source/D2Game/SKILLS/SkillSor.cpp
+--- a/Source/D2Game/SKILLS/SkillSor.cpp	2026-12-25 17:23:31.507990911 -0800
++++ b/Source/D2Game/SKILLS/SkillSor.cpp	2026-12-25 17:23:31.614438725 -0800
+@@ -153,6 +153,31 @@
+ }
+ 
+ // 0x005C8CA0
++// Iblis Engine (engine/patches/0489): skills.txt's flamecone, degrees (Iblis: Scions' Fetish Flame): beside the stream that this function sends to the target, a second flame
++// each time, turned to either side by up to half of the cone, by turns
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++extern "C" double __cdecl cos(double);
++extern "C" double __cdecl sin(double);
++extern "C" int IBLIS_FlameCone(int nSkillId, int nTurn, int nX, int nY, int* pX, int* pY)
++{
++    static const int nColumn = IBLIS_ModColumnId("skills", "flamecone");
++    static const double afSide[6] = { 0.17, -0.34, 0.5, -0.17, 0.34, -0.5 };
++    const int nCone = nColumn >= 0 ? IBLIS_ModColumnInt(nColumn, nSkillId, 0) : 0;
++    if (nCone <= 0 || !nX && !nY)
++        return 0;
++    const double fTurn = nCone * afSide[nTurn % 6] * 3.14159265358979 / 180.0;
++    // from the caster; far enough that whole subtiles don't round the angle away
++    *pX = (int)((nX * cos(fTurn) - nY * sin(fTurn)) * 16.0);
++    *pY = (int)((nX * sin(fTurn) + nY * cos(fTurn)) * 16.0);
++    while (*pX > 60 || *pX < -60 || *pY > 60 || *pY < -60)
++    {
++        *pX /= 2;
++        *pY /= 2;
++    }
++    return *pX || *pY;
++}
++
+ int __fastcall SKILLS_DoInferno(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel, int nMissileId)
+ {
+     D2SkillsTxt* pSkillsTxtRecord = SKILLS_GetSkillsTxtRecord(nSkillId);
+@@ -190,6 +215,14 @@
+         missileParams.nTargetY = nY;
+         missileParams.nRange = nRange;
+         MISSILES_CreateMissileFromParams(pGame, &missileParams);
++        int nSideX = 0, nSideY = 0;   // it comes here every other frame
++        const int nAtX = CLIENTS_GetUnitX(pUnit), nAtY = CLIENTS_GetUnitY(pUnit);
++        if (IBLIS_FlameCone(nSkillId, pGame->dwGameFrame / 2, nX - nAtX, nY - nAtY, &nSideX, &nSideY))   // (0489)
++        {
++            missileParams.nTargetX = nAtX + nSideX;
++            missileParams.nTargetY = nAtY + nSideY;
++            MISSILES_CreateMissileFromParams(pGame, &missileParams);
++        }
+     }
+ 
+     SKILLS_SetParam1(pSkill, 1);
