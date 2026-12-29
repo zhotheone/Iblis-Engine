@@ -1,0 +1,54 @@
+diff -ruN a/Source/D2Client/UI/inv.cpp b/Source/D2Client/UI/inv.cpp
+--- a/Source/D2Client/UI/inv.cpp	2026-12-29 16:23:56.845911501 +0000
++++ b/Source/D2Client/UI/inv.cpp	2026-12-29 16:23:37.710222871 +0000
+@@ -9289,7 +9289,7 @@
+     INV_IblisString(szKey, wszDefault, pOut + n, nSize - n);
+ }
+ 
+-// The item's hotkeys, a grey line each, under its popup's text in pText (nSize characters; nColor what the text is drawn
++// The item's hotkeys, a grey line each, and over them that the compendium has a free slot for it (0688), under its popup's text in pText (nSize characters; nColor what the text is drawn
+ // in). Left out when the popup would grow past what the framed text holds, or the screen.
+ extern "C" void IBLIS_ItemHotkeyHints(D2UnitStrc* pItem, Unicode* pText, int nSize, int nColor)
+ {
+@@ -9343,17 +9343,34 @@
+         sub_00526700(wszLine, wszAll);
+         sub_005267E0(wszAll, wszLine);
+     }
++    Unicode wszNote[256];
++    wszNote[0].wChar = 0;
++    if (INV_IblisCompendiumSlot(pItem))
++    {
++        INV_IblisAdd(wszNote, 200, "CompendiumCanAdd", L"Can be added to the compendium");
++        INV_PrefixColorCode(wszNote, 8);
++        INV_IblisAdd(wszNote, 220, "", L"\n");
++        sub_00526700(wszAll, wszNote);
++    }
+     const int nOld = UNICODE_StrLen(pText), nMost = nSize < 2048 ? nSize : 2048;
+-    if (!wszAll[0].wChar || nOld + 3 + (int)UNICODE_StrLen(wszAll) >= nMost)
+-        return;
+     sub_005267E0(wszOld, pText);
+     if (wszOld[0].wChar != 0xFF)
+         INV_PrefixColorCode(wszOld, nColor);
+-    sub_00526700(wszAll, wszOld);
+-    int nWidth, nHeight;
+-    D2Win_10131_GetTextDimensions(wszAll, &nWidth, &nHeight);
+-    if (nHeight < gnScreenHeight - 40)
+-        sub_005267E0(pText, wszAll);
++    for (int i = 0; i < 2 && wszAll[0].wChar; ++i)   // without room for all of it, the compendium's line alone
++    {
++        int nWidth, nHeight = gnScreenHeight;
++        if (nOld + 3 + (int)UNICODE_StrLen(wszAll) < nMost)
++        {
++            sub_00526700(wszAll, wszOld);
++            D2Win_10131_GetTextDimensions(wszAll, &nWidth, &nHeight);
++        }
++        if (nHeight < gnScreenHeight - 40)
++        {
++            sub_005267E0(pText, wszAll);
++            return;
++        }
++        sub_005267E0(wszAll, wszNote);
++    }
+ }
+ 
+ // 0x0048CFF0

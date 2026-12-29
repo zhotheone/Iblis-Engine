@@ -2621,6 +2621,8 @@ The last two hold one of each unique and set item, in a slot of its own
   set item from the inventory in its slot. If the slot is taken it goes to the stash. An item on the cursor goes in with a click on the
   cards. What the compendium doesn't take (unidentified, a second one, another quality) stays on the cursor, with the line
   `CompendiumRefuses` of the mod's strings.
+- **In the popups** an identified unique or set item whose slot is empty has the line "Can be added to the compendium" (the
+  string `CompendiumCanAdd`) wherever it is, with the stash closed too (engine/patches/0688-compendium-popup.patch).
 - **Taking out**: a click on a lit card puts the item in the inventory, if it has room. The pointer over a lit card shows the
   item itself, with its own rolls and what is in its sockets.
 - **The file** is `CompendiumSoftCoreV2.d2i` or `CompendiumHardCoreV2.d2i` in the shared stash's folder, so the profile's
