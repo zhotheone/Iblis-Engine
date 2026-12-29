@@ -1,0 +1,35 @@
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp
++++ b/Source/D2Game/SKILLS/Skills.cpp
+@@ -3190,6 +3190,31 @@
+ extern "C" D2UnitStrc* IBLIS_UnarmedGloves(D2UnitStrc* pUnit, int* pnMin, int* pnMax);   // D2Common/SKILLS/Skills.cpp
+ int __stdcall SKILLS_TestLineToUnit(int nX, int nY, D2UnitStrc* pUnit, int nColMask);
+ struct IblisFoundUnit { int nUnitType; unsigned int nUnitId; int nX, nY; };   // engine/include/IblisModApi.h
++// Iblis Engine (engine/patches/0632), from a skill.cast behaviour: those an aura of the caster's would reach within nRange sub-tiles, never himself: by the
++// skill's own aurafilter, or with none Might's (his party, his and their mercenaries and pets; no one in town). How many
++struct IblisAlliesArg { IblisFoundUnit* aUnits; int nMax, nFound; };
++static int __fastcall IBLIS_AuraCallback_Ally(D2AuraCallbackStrc* pAuraCallback, D2UnitStrc* pUnit)
++{
++    IblisAlliesArg* pArg = (IblisAlliesArg*)pAuraCallback->pArgs;
++    if (pArg->nFound >= pArg->nMax)
++        return 0;
++    IblisFoundUnit* pFound = &pArg->aUnits[pArg->nFound++];
++    pFound->nUnitType = pUnit->dwUnitType;
++    pFound->nUnitId = pUnit->dwUnitId;
++    pFound->nX = CLIENTS_GetUnitX(pUnit);
++    pFound->nY = CLIENTS_GetUnitY(pUnit);
++    return 1;
++}
++extern "C" int IBLIS_SkillAllies(int nRange, IblisFoundUnit* aUnits, int nMax)
++{
++    if (!gpIblisSkillGame || !gpIblisSkillUnit || nRange <= 0 || !aUnits || nMax <= 0)
++        return 0;
++    D2SkillsTxt* pTxt = SKILLS_GetSkillsTxtRecord(gnIblisSkillId);
++    IblisAlliesArg tArg = { aUnits, nMax, 0 };
++    SKILLS_IterateAuraTargets(gpIblisSkillGame, gpIblisSkillUnit, 0, 0, nRange, pTxt && pTxt->dwAuraFilter ? pTxt->dwAuraFilter : 0x12003, IBLIS_AuraCallback_Ally, &tArg, 1, __FILE__, __LINE__);
++    return tArg.nFound;
++}
++
+ extern "C" int IBLIS_SkillFront(int nX, int nY, int nRange, int nParts, IblisFoundUnit* aUnits, int nMax)
+ {
+     static const int anCos[33] = { 1024, 1019, 1004, 980, 946, 903, 851, 792, 724, 650, 569, 483, 392, 297, 200, 100, 0, -100, -200, -297, -392,

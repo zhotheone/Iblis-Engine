@@ -1,0 +1,54 @@
+diff -ruN a/Source/D2Game/MISSILES/MissMode.cpp b/Source/D2Game/MISSILES/MissMode.cpp
+--- a/Source/D2Game/MISSILES/MissMode.cpp
++++ b/Source/D2Game/MISSILES/MissMode.cpp
+@@ -4242,9 +4242,11 @@
+ {
+     return pMissile && STATLIST_UnitGetStatValue(pMissile, 328, 0) > 5000 /* IBLIS_SURE_PIERCE */;
+ }
++// and what share of a unit's defense a missile passes over (0636): told before its roll
++extern "C" void IBLIS_IgnoreDefense(D2UnitStrc* pMissile);   // UNIT/SUnitDmg.cpp
+ // it lands without the to-hit roll: every roll below here is a missile's, pMissile's (a macro, so that 0378's lines stay as they are)
+ #define SUNITDMG_IsHitSuccessful(pAttacker, pDefender, nToHit, bMissile) \
+-    (IBLIS_MissileSure(pMissile) || SUNITDMG_IsHitSuccessful(pAttacker, pDefender, nToHit, bMissile))
++    (IBLIS_MissileSure(pMissile) || (IBLIS_IgnoreDefense(pMissile), SUNITDMG_IsHitSuccessful(pAttacker, pDefender, nToHit, bMissile)))
+ 
+ // 0x005ADA80
+ static int MISSMODE_GetPierceFlags(D2UnitStrc* pMissile)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -3665,8 +3665,25 @@
+     return nMisses <= 0 ? nChanceToHit : nMisses >= 100 ? 0 : (nChanceToHit * (100 - nMisses) + 50) / 100;
+ }
+ 
++// Iblis Engine (engine/patches/0636): the share of what it hits' defense that a missile passes over: a mod's skills.txt `defenseignored`, and
++// `levdefenseignored` more a level, percent, on the missile's skill. MISSILES/MissMode.cpp tells it just before a missile's roll
++static int gnIblisDefenseIgnored;
++extern "C" void IBLIS_IgnoreDefense(D2UnitStrc* pMissile)
++{
++    static const int nBase = IBLIS_ModColumnId("skills", "defenseignored"), nLevel = IBLIS_ModColumnId("skills", "levdefenseignored");
++    gnIblisDefenseIgnored = 0;
++    if (nBase < 0 || !pMissile)
++        return;
++    const int nSkillId = MISSILE_GetSkill(pMissile), nSkillLevel = MISSILE_GetLevel(pMissile);
++    const int nIgnored = nSkillId > 0 ? IBLIS_ModColumnInt(nBase, nSkillId, 0) : 0;
++    if (nIgnored > 0)
++        gnIblisDefenseIgnored = D2MIN(nIgnored + (nLevel >= 0 && nSkillLevel > 1 ? IBLIS_ModColumnInt(nLevel, nSkillId, 0) * (nSkillLevel - 1) : 0), 100);
++}
++
+ int __fastcall SUNITDMG_IsHitSuccessful(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nStatValue, int bMissile)
+ {
++    const int nIblisIgnored = bMissile ? gnIblisDefenseIgnored : 0;   // (0636)
++    gnIblisDefenseIgnored = 0;
+     if (!pDefender || !pAttacker || (!bMissile && IBLIS_IsUntouched(pDefender)))
+     {
+         return 0;
+@@ -3677,6 +3694,8 @@
+     if (bMissile)
+     {
+         nTotalDefense += STATLIST_UnitGetStatValue(pDefender, STAT_ARMORCLASS_VS_MISSILE, 0);
++        if (nIblisIgnored > 0 && nTotalDefense > 0)   // (0636)
++            nTotalDefense -= DATATBLS_ApplyRatio(nTotalDefense, nIblisIgnored, 100);
+     }
+     else
+     {

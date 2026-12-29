@@ -1,0 +1,105 @@
+diff -ruN a/Source/D2Game/SKILLS/SkillAma.cpp b/Source/D2Game/SKILLS/SkillAma.cpp
+--- a/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-28 00:00:00.000000000 -0800
++++ b/Source/D2Game/SKILLS/SkillAma.cpp	2026-12-28 00:00:01.000000000 -0800
+@@ -1256,7 +1256,7 @@
+ void __fastcall PLAYERPETS_RemovePet(D2GameStrc* pGame, D2UnitStrc* pPlayer, int nPetGUID, int bKillPet); // 0x005750E0
+ void __fastcall SKILLS_RegisterSrvDoFunction(int nDoFunc, int (__fastcall* pfnDo)(D2GameStrc* pGame, D2UnitStrc* pUnit, int nSkillId, int nSkillLevel));
+ namespace {
+-struct IblisTimedPet { D2GameStrc* pGame; int nOwnerGUID; int nPetGUID; unsigned int nEndFrame; int nSkill; int nBonus; };   // nSkill: the calling skill (0194); nBonus: the damage percent 0300 gave it
++struct IblisTimedPet { D2GameStrc* pGame; int nOwnerGUID; int nPetGUID; unsigned int nEndFrame; int nSkill; int nBonus; int nLevel; unsigned int nNextRaise; };   // nSkill: the calling skill (0194); nBonus: the damage percent 0300 gave it; its level, and when it may next raise one (0635)
+ // Iblis Engine (engine/patches/0192): a fixed table in place of 0190's std::vector, which the Linux build's
+ // MSVC-compatible mode cannot compile: 1024 timed pets at once; past that a pet is not timed.
+ IblisTimedPet gIblisTimedPets[1024];
+@@ -1295,7 +1295,7 @@
+     const int nFrames = (int)pSkillsTxtRecord->dwAuraLenCalc >= 0 ? SKILLS_EvaluateSkillFormula(pUnit, pSkillsTxtRecord->dwAuraLenCalc, nSkillId, nSkillLevel) : 0;
+     if (nFrames > 0)
+     {
+-        IblisTimedPet tPet = { pGame, (int)pUnit->dwUnitId, (int)pPet->dwUnitId, pGame->dwGameFrame + nFrames, nSkillId, 0 };
++        IblisTimedPet tPet = { pGame, (int)pUnit->dwUnitId, (int)pPet->dwUnitId, pGame->dwGameFrame + nFrames, nSkillId, 0, nSkillLevel, pGame->dwGameFrame + 50 };
+         if (gnIblisTimedPets < 1024)
+             gIblisTimedPets[gnIblisTimedPets++] = tPet;
+     }
+@@ -1488,6 +1488,75 @@
+     }
+ }
+ 
++// Iblis Engine (engine/patches/0635): a timed pet that raises its own (Iblis: The Darkening's Mad King). While the calling skill's
++// row names another skill in `petraises`, the pet, with an enemy of its owner's within 20 sub-tiles of it, calls that row's `summon`
++// beside itself in the row's `monanim`, every `calc3` frames and up to its `petmax`, at the calling skill's level, with the row's own
++// base and passive stats. They are their owner's pets, of the row's `pettype`, and go when the time of the one that raised them is up.
++extern "C" int IBLIS_ModTextColumnId(const char* szTable, const char* szColumn);
++extern "C" const char* IBLIS_ModColumnText(int nId, int nRecord);
++extern "C" int IBLIS_SkillIdByName(const char* szSkill);
++static void IBLIS_TimedPetsRaise(D2GameStrc* pGame)
++{
++    static const int nColumn = IBLIS_ModTextColumnId("skills", "petraises");
++    if (nColumn < 0 || pGame->dwGameFrame % 5)
++        return;
++    const int nPets = gnIblisTimedPets;
++    for (int i = 0; i < nPets; ++i)
++    {
++        IblisTimedPet& t = gIblisTimedPets[i];
++        if (t.pGame != pGame || t.nNextRaise > pGame->dwGameFrame || gnIblisTimedPets >= 1024)
++            continue;
++        const char* szRaises = IBLIS_ModColumnText(nColumn, t.nSkill);
++        const int nRaise = szRaises && *szRaises ? IBLIS_SkillIdByName(szRaises) : -1;
++        D2SkillsTxt* pRaise = nRaise > 0 ? SKILLS_GetSkillsTxtRecord(nRaise) : 0;
++        D2UnitStrc* pPet = SUNIT_GetServerUnit(pGame, UNIT_MONSTER, t.nPetGUID);
++        D2UnitStrc* pOwner = SUNIT_GetServerUnit(pGame, UNIT_PLAYER, t.nOwnerGUID);
++        if (!pRaise || !pPet || !pOwner || SUNIT_IsDead(pPet) || SUNIT_IsDead(pOwner) || DUNGEON_IsRoomInTown(UNITS_GetRoom(pPet))
++            || (pPet->dwAnimMode != MONMODE_NEUTRAL && pPet->dwAnimMode != MONMODE_WALK && pPet->dwAnimMode != MONMODE_RUN))
++            continue;
++        const int nMax = SKILLS_EvaluateSkillFormula(pOwner, pRaise->dwPetMax, nRaise, t.nLevel);
++        int nOut = 0;
++        for (int j = 0; j < gnIblisTimedPets; ++j)
++        {
++            const IblisTimedPet& o = gIblisTimedPets[j];
++            D2UnitStrc* pOther = o.pGame == pGame && o.nOwnerGUID == t.nOwnerGUID && o.nSkill == nRaise ? SUNIT_GetServerUnit(pGame, UNIT_MONSTER, o.nPetGUID) : 0;
++            if (pOther && !SUNIT_IsDead(pOther))
++                ++nOut;
++        }
++        const int nX = CLIENTS_GetUnitX(pPet), nY = CLIENTS_GetUnitY(pPet);
++        if (nOut >= nMax || !SKILLS_FindNextAuraTarget(pGame, pOwner, nX, nY, 20, 3, -1, 0))
++            continue;
++        int nSpawnMode;
++        const int nSummonId = D2GAME_GetSummonIdFromSkill(pOwner, 0, nRaise, t.nLevel, &nSpawnMode, 0, 0);
++        if (nSummonId < 0)
++            continue;
++        const int nEvery = SKILLS_EvaluateSkillFormula(pOwner, pRaise->dwCalc[2], nRaise, t.nLevel);
++        t.nNextRaise = pGame->dwGameFrame + (nEvery > 25 ? nEvery : 25);
++        static const signed char aBeside[4][2] = { { 3, 0 }, { 0, 3 }, { -3, 0 }, { 0, -3 } };
++        const signed char* pBeside = aBeside[SEED_RollLimitedRandomNumber(&pPet->pSeed, 4)];
++        D2SummonArgStrc summonArg = {};
++        summonArg.dwFlags = 1;
++        summonArg.pPosition.nX = nX + pBeside[0];
++        summonArg.pPosition.nY = nY + pBeside[1];
++        summonArg.nHcIdx = nSummonId;
++        summonArg.nAiSpecialState = AISPECIALSTATE_NONE;
++        summonArg.pOwner = pOwner;
++        summonArg.nMonMode = nSpawnMode;
++        summonArg.nPetType = pRaise->nPetType < sgptDataTables->nPetTypeTxtRecordCount ? pRaise->nPetType : 0;
++        summonArg.nPetMax = nMax;
++        D2UnitStrc* pNew = D2GAME_SummonPet(pGame, &summonArg);
++        if (!pNew)
++            continue;
++        D2GAME_SKILLS_SetSummonBaseStats(pGame, pOwner, pNew, 0, t.nLevel);
++        D2GAME_SetSummonPassiveStats(pGame, pOwner, pNew, nRaise, t.nLevel, 0);
++        D2GAME_UpdateSummonAI(pGame, pNew, 0, pOwner->dwNodeIndex);
++        const IblisTimedPet tNew = { pGame, t.nOwnerGUID, (int)pNew->dwUnitId, t.nEndFrame, nRaise, 0, t.nLevel, 0 };
++        gIblisTimedPets[gnIblisTimedPets++] = tNew;
++        if (pRaise->nMonAnim > 0 && pRaise->nMonAnim < 16)
++            AITACTICS_ChangeModeAndTargetUnit(pGame, pPet, pRaise->nMonAnim, 0);
++    }
++}
++
+ // Each game frame (GAME_UpdateProgress): a timed pet whose time is up is removed and killed by its owner's pet list,
+ // or killed if its owner is gone.
+ extern "C" void IBLIS_TimedPetsUpdate(D2GameStrc* pGame)
+@@ -1496,6 +1565,7 @@
+         return;
+     IBLIS_EchoBonuses(pGame);
+     IBLIS_TimedPetsCatchUp(pGame);
++    IBLIS_TimedPetsRaise(pGame);
+     for (int i = 0; i < gnIblisTimedPets;)
+     {
+         IblisTimedPet& t = gIblisTimedPets[i];

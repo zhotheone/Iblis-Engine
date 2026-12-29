@@ -1,0 +1,115 @@
+diff -ruN a/Source/D2Game/ITEMS/Items.cpp b/Source/D2Game/ITEMS/Items.cpp
+--- a/Source/D2Game/ITEMS/Items.cpp
++++ b/Source/D2Game/ITEMS/Items.cpp
+@@ -2295,7 +2295,39 @@
+ }
+ 
+ // 0x005589A0
+-static void ITEMS_ApplyGoldFind(D2UnitStrc* pPlayer, D2UnitStrc* pItem)
++// Iblis Engine (engine/patches/0633): and the dying monster's own, while a mod's itemstatcost.txt stat `state_gold_percent` is its (a state gives it): so many
++// percent more gold, whoever kills it
++extern "C" int IBLIS_StatIdByName(const char* szStat);   // D2Common DATATBLS/DataTbls.cpp
++struct IblisUnlucky { D2GameStrc* pGame; unsigned int nUnitId; int nMore; };
++static IblisUnlucky gaIblisUnlucky[64];   // the last killed with it: a dying monster's states are gone before it drops
++static unsigned int gnIblisUnlucky;
++extern "C" void IBLIS_NoteUnlucky(D2GameStrc* pGame, D2UnitStrc* pMonster)   // UNIT/SUnitDmg.cpp, as it is killed
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_gold_percent");
++    if (nStat < 0)
++        return;
++    for (int i = 0; i < 64; ++i)
++        if (gaIblisUnlucky[i].pGame == pGame && gaIblisUnlucky[i].nUnitId == pMonster->dwUnitId)
++            gaIblisUnlucky[i].pGame = 0;   // another game's, at the same place
++    const int nMore = STATLIST_UnitGetStatValue(pMonster, nStat, 0);
++    if (nMore <= 0)
++        return;
++    IblisUnlucky& t = gaIblisUnlucky[gnIblisUnlucky++ % 64];
++    t.pGame = pGame;
++    t.nUnitId = pMonster->dwUnitId;
++    t.nMore = nMore;
++}
++static int IBLIS_GoldOfUnlucky(D2GameStrc* pGame, D2UnitStrc* pMonster)
++{
++    for (int i = 0; pGame && pMonster && pMonster->dwUnitType == UNIT_MONSTER && i < 64; ++i)
++        if (gaIblisUnlucky[i].pGame == pGame && gaIblisUnlucky[i].nUnitId == pMonster->dwUnitId)
++            return gaIblisUnlucky[i].nMore;
++    return 0;
++}
++
++static void ITEMS_ApplyGoldFind(D2GameStrc* pGame, D2UnitStrc* pPlayer, D2UnitStrc* pItem, D2UnitStrc* pMonster)
+ {
+     if (pPlayer && pItem && ITEMS_GetItemType(pItem) == ITEMTYPE_GOLD)
+     {
+@@ -2305,6 +2337,7 @@
+         {
+             nGoldBonus += STATLIST_UnitGetItemStatOrSkillStatValue(pOwner, STAT_ITEM_GOLDBONUS, 0);
+         }
++        nGoldBonus += IBLIS_GoldOfUnlucky(pGame, pMonster);   // (0633)
+ 
+         const int nGold = STATLIST_UnitGetStatValue(pItem, STAT_GOLD, 0);
+         D2GAME_SetStatOrResetGold(pItem, 0xE, nGold * nGoldBonus / 100);
+@@ -2952,7 +2985,7 @@
+                 return;
+             }
+ 
+-            ITEMS_ApplyGoldFind(pPlayer, pItem);
++            ITEMS_ApplyGoldFind(pGame, pPlayer, pItem, pMonster);
+         }
+     }
+ }
+@@ -3215,7 +3248,7 @@
+         {
+             D2GAME_SetStatOrResetGold(pGold, 0xE, nGold);
+             if (pPlayer)
+-                ITEMS_ApplyGoldFind(pPlayer, pGold);
++                ITEMS_ApplyGoldFind(pGame, pPlayer, pGold, pMonster);
+         }
+     }
+     if (szItem && *szItem)
+diff -ruN a/Source/D2Game/UNIT/SUnitDmg.cpp b/Source/D2Game/UNIT/SUnitDmg.cpp
+--- a/Source/D2Game/UNIT/SUnitDmg.cpp
++++ b/Source/D2Game/UNIT/SUnitDmg.cpp
+@@ -2876,6 +2876,7 @@
+ 
+ // 0x0057CCB0
+ extern "C" void IBLIS_ColossalDeath(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine: AiThink4.cpp
++extern "C" void IBLIS_NoteUnlucky(D2GameStrc* pGame, D2UnitStrc* pMonster);   // ITEMS/Items.cpp (0633)
+ extern "C" void IBLIS_StateDeathMissiles(D2GameStrc* pGame, D2UnitStrc* pUnit);   // Iblis Engine (0622): SKILLS/Skills.cpp
+ 
+ extern "C" int IBLIS_ModHasQuestEvents();
+@@ -2942,6 +2943,7 @@
+         D2ModeChangeStrc modeChange;
+         MONSTERMODE_GetModeChangeInfo(pDefender, MONMODE_DEATH, &modeChange);
+         IBLIS_StateDeathMissiles(pGame, pDefender);   // Iblis Engine (0622), while its states are still on it
++        IBLIS_NoteUnlucky(pGame, pDefender);   // (0633)
+ 
+         if (pAttacker)
+         {
+@@ -3652,6 +3654,17 @@
+     return nStat >= 0 && pUnit && STATLIST_UnitGetStatValue(pUnit, nStat, 0) > 0;
+ }
+ 
++// Iblis Engine (engine/patches/0633): an ill-starred unit, while a mod's itemstatcost.txt stat `state_misses_percent` is his (a state gives it): so many in a
++// hundred of the blows and arrows of his that would have landed miss
++static int IBLIS_LuckyChance(D2UnitStrc* pAttacker, int nChanceToHit)
++{
++    static int nStat = -2;
++    if (nStat == -2)
++        nStat = IBLIS_StatIdByName("state_misses_percent");
++    const int nMisses = nStat >= 0 ? STATLIST_UnitGetStatValue(pAttacker, nStat, 0) : 0;
++    return nMisses <= 0 ? nChanceToHit : nMisses >= 100 ? 0 : (nChanceToHit * (100 - nMisses) + 50) / 100;
++}
++
+ int __fastcall SUNITDMG_IsHitSuccessful(D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int nStatValue, int bMissile)
+ {
+     if (!pDefender || !pAttacker || (!bMissile && IBLIS_IsUntouched(pDefender)))
+@@ -3766,6 +3779,7 @@
+             nChanceToHit = nRule;
+         }
+     }
++    nChanceToHit = IBLIS_LuckyChance(pAttacker, nChanceToHit);   // (0633)
+ 
+     D2SeedStrc* pSeed = &pAttacker->pSeed;
+     const unsigned __int64 lSeed = (unsigned __int64)pSeed->nHighSeed + (unsigned __int64)pSeed->nLowSeed * 0x6AC690C5;

@@ -344,6 +344,10 @@ changes.
   `auratargetstate` names. Not its `aurastate`: 1.14d's summon code (D2GAME_SetSummonPassiveStats) puts that state
   on the pet itself. Only what this adds is changed. Iblis: Scions' Ancestral Blood and Kinship (the Ancient's own
   Ancestral Form).
+- **Raising its own** (engine/patches/0635-pet-raises.patch): the summoning row's `petraises` names another skills.txt row. While the pet stands or walks with an enemy
+  of its owner's within 20 sub-tiles, every `calc3` frames (25 at least) it calls that row's `summon` beside itself, up to the row's `petmax`, and plays the row's
+  `monanim`. They are its owner's pets, of the row's `pettype`, with the row's own base and passive stats at the summoning skill's level, and go when the time of the
+  one that raised them is up. Never in town. The owner needn't have the row's skill. Iblis: The Darkening's Mad King.
 - **Taking his hits** (engine/patches/0300-echo-bonuses.patch): event function 49 (`auraeventfunc1` 49 with
   `auraevent1` `absorbdamage`, on a skill with server do 23 as Energy Shield) moves the skill's `calc1` percent (at
   most 100) of each damage type the owner takes, while its `aurastate` is on him, to his living do-173 pets, split
@@ -2328,6 +2332,10 @@ Multiple Shot's functions (`srvdofunc` 8, `cltdofunc` 17) N times as far apart a
 its user has any of that stat (charges held, for one) are critical hits, land without a to-hit roll or a block, and go through every
 unit they hit; a wall still stops them. Their rows need `Pierce` 1 and a `SrcDamage`.
 
+**Missiles that pass over defense** (engine/patches/0636): the skills.txt columns **`DefenseIgnored`** and **`LevDefenseIgnored`** (percent, and percent more for each
+level after the first) take that share off a unit's defense in the to-hit roll of the skill's missiles, up to 100. It counts in full on bosses and players, where the item
+stat `item_fractionaltargetac` counts by half.
+
 **A skill cheaper by a stat** (engine/patches/0297): the skills.txt columns **`ManaCut`** (percent) and **`ManaCutStat`** (an itemstatcost.txt
 name) take that percent off the skill's mana for each point of the stat its user has: charges held, for one. The skill's text shows the
 cost as it stands. **`ManaCutMost`** (engine/patches/0602) is the most it takes off in all, in percent.
@@ -2374,6 +2382,12 @@ him go on, and curses still take: end the first with `SkillStateSooner`, and giv
 **The fallen raised** (engine/patches/0628): `SkillRaise(nX, nY, nRange, nLifePercent, nManaPercent, ...)`, from a player's `skill.cast` behaviour, has the dead player nearest that point stand up
 where he fell, if he is in the caster's level, no enemy of his and hasn't pressed Escape yet. What his body held and the experience in it are his again, as when he finds it. A hardcore player stays dead. With no player there the
 caster's own dead mercenary comes back beside him, as a hirer brings one back but without the gold. It tells who and where he is, so the behaviour can go on with him (a state, a missile), and returns 0 with no one to raise.
+
+**Who an aura of his would reach** (engine/patches/0632): `SkillAllies(nRange, aUnits, nMax)`, from a `skill.cast` behaviour, lists his party, their mercenaries and pets near him by the skill's `aurafilter`, never himself, so the
+behaviour can heal or strengthen each (`SkillHeal`, `SkillStates`).
+
+**Bad luck** (engine/patches/0633): two itemstatcost.txt stats by their names, which a mod's state gives a unit. `state_misses_percent`: so many in a hundred of the blows and arrows of its that would have landed miss (after
+everything else, a place's `hitRule` included). `state_gold_percent`: a monster that dies with it drops so many percent more gold, added to its killer's own gold find, whoever kills it.
 
 **A unit made of light** (engine/patches/0619): while a unit is in a state with the states.txt column **`LightRamp`**, 2 to 8 colours from dark to bright (`"4,12,76;120,130,250;255,255,255"`), its
 picture is drawn in those colours by its own brightness, whatever it wears, at full light. The brightness runs through it in waves, a little over a second each, and it glows about its edge
@@ -2423,6 +2437,9 @@ enemy in reach once. `WornSkill(name)`, from a worn.item or worn.effect behaviou
 
 **A monster thrown back without art for it** (engine/patches/0603): the monstats2.txt column **`KnockDist`** (sub-tiles, with `mKB` 1) lets a blow
 that knocks back throw a monster that far in its get-hit animation, in place of the knockback mode's own art, COF and animdata row.
+
+**A summon that rises whole** (engine/patches/0634): the monstats2.txt column **`RisesWhole`** 1 plays the S1 animation a summon appears in (skills.txt
+`summode` S1) from its first frame. 1.14d starts every monster that comes into view at a random frame, a rising skeleton too.
 
 An item can only keep what its stat's save bits hold: a negative `toblock`, for one, comes back as a large bonus, which is
 why the chance to block has its event.

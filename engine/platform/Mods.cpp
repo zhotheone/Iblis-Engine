@@ -3418,6 +3418,7 @@ extern "C" int IBLIS_UserTravel(int nLevelId);   // the same (0540)
 extern "C" int IBLIS_UserRespec();
 extern "C" int IBLIS_WornSideBlows(int nPercent, int nToHit);   // 0624
 extern "C" int IBLIS_SkillRaise(int nX, int nY, int nRange, int nLifePercent, int nManaPercent, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);   // 0628
+extern "C" int IBLIS_SkillAllies(int nRange, IblisFoundUnit* aUnits, int nMax);   // 0632
 extern "C" int IBLIS_ObjectReset(int nSquareX, int nSquareY);   // 0116
 extern "C" int IBLIS_ObjectSound(const char* szSound);   // 0175
 static int QuestExitSet(int nLevelId, int nExit, int nTargetLevelId);   // 0118
@@ -3786,6 +3787,7 @@ void LoadNatives(ModState& tState)
         tEngine.UserRespec = &IBLIS_UserRespec;
         tEngine.WornSideBlows = &IBLIS_WornSideBlows;   // 0624
         tEngine.SkillRaise = &IBLIS_SkillRaise;   // 0628
+        tEngine.SkillAllies = &IBLIS_SkillAllies;   // 0632
         tEngine.QuestPlayerItem = &QuestPlayerItem;
         tEngine.QuestLevelSquare = &QuestLevelSquare;
         tEngine.QuestCinematic = &QuestCinematic;
@@ -7214,6 +7216,8 @@ static const char* const kIntColumns[][2] = {
     { "monstats", "shieldblockoverride" },    // 0218: 1 blocks without a shield, 2 never blocks
     { "difficultylevels", "monsterfireenchantexplosiondamagepercent" },   // 0219: the part of a Fire Enchanted explosion
     { "skills", "localdelay" },               // 0220: the skill's own cooldown, in frames
+    { "skills", "defenseignored" },           // 0636: the percent of a unit's defense the skill's missiles pass over
+    { "skills", "levdefenseignored" },        // 0636: and more for each level after the first
     { "skills", "localdelaylevel" },          // 0474: the frames that each level after the first takes off it
     { "monstats", "bombskill" },              // 0491: a pet with Totem's AI that goes to an enemy and bursts with this skill (its Id) of its owner's
     { "monstats", "fetchgold" },              // 0474: a pet with Totem's AI fetches gold for its owner from this far
@@ -7239,6 +7243,7 @@ static const char* const kIntColumns[][2] = {
     { "skills", "missilespread" },   // 0298: how far apart a line of missiles is laid, one where the skill is aimed
     { "skills", "keepcursorstateonkill" },    // 0236: a kill while the button is held keeps the button's state
     { "monstats2", "knockdist" },   // 0603: a blow that knocks back throws it so many sub-tiles, drawn with its get-hit animation
+    { "monstats2", "riseswhole" },   // 0634: first seen in mode S1, it plays it from the first frame
     { "monstats2", "spawnuniquestate" },      // 0230: a state every monster of the class gets when it spawns (D2R's SpawnUniqueMod hidedead)
     { "monstats", "numunderlings" },          // 0242: a bound summoner's underlings, at most (monpet numunderlingcalc)
     { "monstats", "bindminlevel" },           // 0226: Bind Demon's least base level for the monster, any quality
@@ -7592,6 +7597,7 @@ static const char* const kStrColumns[][2] = {
     { "skills", "passiveitype5" },  // 0605
     { "skills", "passiveitype6" },  // 0605
     { "skills", "throughstat" },    // 0604
+    { "skills", "petraises" },      // 0635
     { "skills", "surestat" },       // 0299
     { "states", "arrowmissile" },   // 0600
     { "states", "unseen" },         // 0601

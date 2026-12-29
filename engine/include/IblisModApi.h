@@ -1319,6 +1319,9 @@ typedef struct IblisEngine
      * experience of the body he left there his again. Never a hardcore one. With none there, the caster's own dead mercenary comes back beside him, for
      * nothing, with nLifePercent of his life. 1 and who and where he is (any pointer may be null), or 0 with no one to raise. */
     int (*SkillRaise)(int nX, int nY, int nRange, int nLifePercent, int nManaPercent, int* pnUnitType, unsigned int* pnUnitId, int* pnX, int* pnY);
+    /* engine/patches/0632, from a skill.cast behaviour: those an aura of the caster's would reach within nRange sub-tiles, never the caster himself: by the
+     * skill's own aurafilter, or with none as Might's (his party, their mercenaries and pets; no one in town). How many, and who and where they are */
+    int (*SkillAllies)(int nRange, IblisFoundUnit* aUnits, int nMax);
 } IblisEngine;
 #define IBLIS_KIND_CHAMPION 4
 #define IBLIS_KIND_UNIQUE 8

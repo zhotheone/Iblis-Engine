@@ -1,0 +1,28 @@
+diff -ruN a/Source/D2Client/UNIT/Monster.cpp b/Source/D2Client/UNIT/Monster.cpp
+--- a/Source/D2Client/UNIT/Monster.cpp	2026-12-28 00:00:00.000000000 -0800
++++ b/Source/D2Client/UNIT/Monster.cpp	2026-12-28 00:00:01.000000000 -0800
+@@ -841,6 +841,16 @@
+     return -1;
+ }
+ 
++extern "C" int IBLIS_ModColumnId(const char* szTable, const char* szColumn);   // engine/platform/Mods.cpp
++extern "C" int IBLIS_ModColumnInt(int nId, int nRecord, int nDefault);
++// Iblis Engine (engine/patches/0634): a monster of a mod's monstats2.txt "riseswhole" 1 that first comes into view in mode S1,
++// as a summon rises (skills.txt "summode"), plays it from its first frame. 1.14d starts each new monster at a random one
++static int MONSTER_RisesWhole(D2UnitStrc* pUnit, D2MonStatsTxt* pMonStats)
++{
++    static const int nColumn = IBLIS_ModColumnId("monstats2", "riseswhole");
++    return nColumn >= 0 && pUnit->dwAnimMode == 8 && IBLIS_ModColumnInt(nColumn, (short)pMonStats->wMonStatsEx, 0) == 1;
++}
++
+ // 0x004AE8D0
+ void __fastcall MONSTER_InitMonster(D2UnitStrc* pUnit, D2RoomStrc* pRoom, int nX, int nY, int nClassId, int nMode)
+ {
+@@ -877,6 +887,7 @@
+         PATH_SetFootprintCollisionMask(pUnit->pDynamicPath,0x8000);
+     }
+     pUnit->nSeqCurrentFramePrecise=ITEMS_RollLimitedRandomNumber(&pUnit->pSeed,pUnit->dwFrameCountPrecise);
++    if (MONSTER_RisesWhole(pUnit, pMonStats)) pUnit->nSeqCurrentFramePrecise = 0;   // Iblis Engine (0634), the roll made all the same
+     if(pMonStats2->nFlags[0]&gdwBitMasks[3]) pUnit->dwFlags|=2; else pUnit->dwFlags&=~2;
+     if(!(pMonStats2->nFlags[1]&gdwBitMasks[6])) pUnit->dwFlags|=0x20; else pUnit->dwFlags&=~0x20;
+     pUnit->dwFlags|=8;
