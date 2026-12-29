@@ -1,4 +1,7 @@
-Stat	Signed	Send Bits	Divide	Save Bits	Save Add	descpriority	descfunc	descval	descstrpos	descstrneg
-item_corrupted	1	1	1024	1	0	0	3	0	ModCorrupted	ModCorrupted
-heraldtier	1	9	1024	9	0					
-item_corruption	1	10	1024	9	0					
+Stat	Signed	Send Bits	Divide	Save Bits	Save Add	descpriority	descfunc	descval	descstrpos	descstrneg	fCallback	op	op param	op base	op stat1	itemevent1	itemeventfunc1	itemevent2	itemeventfunc2	descstr2
+item_corrupted	1	1	1024	1	0	0	3	0	ModCorrupted	ModCorrupted										
+heraldtier	1	9	1024	9	0															
+item_corruption	1	10	1024	9	0															
+item_healafterhit	1	7	1024	7	0	16	1	1	ModHealHit	ModHealHit	1					domeleedamage	28	domissiledamage	28	
+item_curse_resistance	1	9	1024	7	0	18	2	2	ModCurseLength	ModCurseLength										
+item_corrupt_thorns_perlevel	1	8	1024	7	0	12	9	2	ModStr1v	ModStr1v		2	3	level	item_attackertakesdamage					increaseswithplaylevelX

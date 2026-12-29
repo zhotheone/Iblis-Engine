@@ -97,12 +97,12 @@ An item + a **Worldstone Shard** in the cube is corrupted, for good. It can't be
 | | Sockets | A modifier | A new rare of its base |
 |---|---|---|---|
 | White weapon, helm, body armor or shield | 50% | | 50% |
-| White gloves, boots or belt | | | 100% |
+| White gloves, boots or belt, or a white weapon that takes no sockets | | | 50%, else only marked |
 | Other weapon, helm, body armor or shield | 25% | 50% | 25% |
-| Other gloves, boots, belt, ring or amulet | | 75% | 25% |
+| Other gloves, boots, belt, ring or amulet, or an item with sockets already | | 75% | 25% |
 
-**A bad roll destroys a good item**: a rare in its place is a new one. The share of an outcome an item can't have (sockets where it
-has some) goes to the others. Body armor, helm and shield get 1 to 3 sockets, one-handed weapons 2 to 4, two-handed ones 3 to 6, no
+**A bad roll destroys a good item**: a rare in its place is a new one, with sockets or a modifier of the corruption's own. A white
+item with sockets isn't taken, but a runeword is. Body armor, helm and shield get 1 to 3 sockets, one-handed weapons 2 to 4, two-handed ones 3 to 6, no
 more than the base holds. An Annihilus + a **Tainted Worldstone Shard** gets +1 skills, vitality and energy, resistances or
 experience, or turns into a random small charm, 20% each.
 
@@ -183,9 +183,11 @@ fly twice as fast and hit without a delay.
 - Critical hits still double the damage, and an ethereal weapon still has 50% more. But for their synergies (below), Guided Arrow,
   the magic, fire and cold arrows, quivers and the skill trees are 1.14d's. Strafe's arrows are as wide as 1.14d's: wider ones miss an enemy close by here.
 - Its rune recipes also take a key. The cube uses up a whole stack, so here they take none.
-- The Vampiric amulet has no shorter curses, a property 1.14d doesn't have.
+- The Vampiric amulet has no shorter curses.
 - Arrows and bolts can't be crafted.
-- Corruption has no "curse resistance" or "curse duration" modifiers, and doesn't work on arrows and bolts.
+- Corruption doesn't work on arrows and bolts, and there is no Desecration (a second corruption of an amulet). It takes runewords,
+  which Project Diablo 2's doesn't. Its "curse resistance" and "reduced curse duration" are one here: curses last that much
+  shorter, 75% at most, and are as strong.
 - Heralds and Sunder charms are Diablo II: Resurrected's, with this mod's own odds: its Heralds come about half as often a kill, and
   drop Latent charms several times as often. Black Cleft can't lower enemies' magic resistance.
 - The drop rates of shards, sigils and the other parts, the zones' extra monsters and the four new bosses' life are this mod's own

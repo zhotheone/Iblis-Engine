@@ -19,3 +19,6 @@ sunder-find		25								6
 sunder-life		25								7
 sunder-speed		25								8
 sunder-guard		25								9
+heal-hit	1	1	item_healafterhit							
+curse-res	1	1	item_curse_resistance							
+corrupt-thorns	1	17	item_corrupt_thorns_perlevel							
