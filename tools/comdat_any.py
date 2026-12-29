@@ -415,7 +415,7 @@ def source_key(path):
     if ".dir/" in s:
         prefix, s = s.split(".dir/", 1)
         module = prefix.rsplit("/", 1)[-1]
-        if module == "Game":                       # VS compiles Source/Main into Game.dir
+        if module in ("Game", "replay_engine"):    # VS compiles Source/Main into both programs
             module = "Main"
     if s.startswith(("Release/", "Debug/", "RelWithDebInfo/", "MinSizeRel/")):
         s = s.split("/", 1)[1]

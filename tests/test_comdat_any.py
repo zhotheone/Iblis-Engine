@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from comdat_any import drop
+from comdat_any import drop, source_key
 
 
 class ComdatTest(unittest.TestCase):
@@ -23,3 +23,11 @@ class ComdatTest(unittest.TestCase):
             obj.write_bytes(linked)
             self.assertEqual(drop(obj, {"copy"}), 0)
             self.assertEqual(obj.read_bytes(), linked)
+
+    def test_main_sources_match_in_both_programs(self):
+        for program in ("Game", "replay_engine"):
+            self.assertEqual(source_key("build/%s.dir/Release/Main.obj" % program), source_key("Source/Main/Main.cpp"))
+
+
+if __name__ == "__main__":
+    unittest.main()
