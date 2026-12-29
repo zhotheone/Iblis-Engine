@@ -9,6 +9,9 @@
 #include "D2Txt.h"
 #include "D2TxtItems.h"
 #include "D2ItemsWorld.h"
+#include "D2CommonApi3.h"
+#include "D2GameRecords.h"
+#include "D2GameTypes.h"
 #include <cstdlib>
 #include <string>
 
@@ -41,6 +44,11 @@ void __stdcall STATLIST_FreeStatList(D2StatListStrc* pStatList);
 int __stdcall STATLIST_GetStatValue(D2StatListStrc* pStatList, int nStatId, unsigned short nLayer);
 D2StatListStrc* __stdcall STATLIST_GetStatListFromUnitStateAndFlag(D2UnitStrc* pUnit, int nState, int nFlag);
 extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven);
+void __stdcall STATLIST_SetUnitStat(D2UnitStrc* pUnit, int nStatId, int nValue, int nLayer);
+void __fastcall SUNITDMG_ExecuteEvents(D2GameStrc* pGame, D2UnitStrc* pAttacker, D2UnitStrc* pDefender, int bMissile, D2DamageStrc* pDamage);
+D2StatListStrc* __fastcall SKILLS_ApplyStateEffect(D2CurseStrc* pCurse);
+int __stdcall ITEMS_SerializeItemToBitstream(D2UnitStrc* pItem, unsigned char* pBitstream, int nSize, int bServer, int bSaveItemInv, int bGamble);
+D2UnitStrc* __fastcall ITEMS_CreateItemFromBitstream(D2GameStrc* pGame, D2ActiveRoomStrc* pRoom, unsigned char* pBitstream, unsigned int nBufferSize, int bCheckForHeader, D2ItemSaveStrc* pItemSave, unsigned int* pSize, unsigned int dwVersion);
 
 namespace
 {
@@ -137,8 +145,8 @@ bool Fill(const D2CubeMainTxt* pCube, int nBase, D2UnitStrc** ppFirst)
 }
 
 // What the popup makes red (0685): of a changed item the stats its corruption gave, all of them on it, and its sockets only if it
-// got them so; of an item made anew nothing but "Corrupted".
-bool GivenFits(D2UnitStrc* p, bool bNew)
+// got them so. A new rare is corrupted as well (0689), a charm made anew only marked.
+bool GivenFits(D2UnitStrc* p, bool bNone, bool bNew)
 {
     D2StatListStrc* pGiven = STATLIST_AllocStatList(p->pMemoryPool, 0, 0, 4, p->dwUnitId);
     D2StatListStrc* pOwn = STATLIST_GetStatListFromUnitStateAndFlag(p, 0, 0x40);   // enhanced damage and defense are in no total
@@ -151,29 +159,52 @@ bool GivenFits(D2UnitStrc* p, bool bNew)
         ++nGiven;
         bFits = bFits && (STATLIST_GetStatValue(pOwn, i, 0) || STATLIST_UnitGetStatValue(p, i, 0));
     }
-    bFits = bFits && (nGiven > 0) == !bNew && (STATLIST_GetStatValue(pGiven, 194, 0) != 0) == (!bNew && ITEMS_GetSockets(p) > 0);
+    bFits = bFits && (nGiven > 0 || STATLIST_UnitGetStatValue(p, IBLIS_StatIdByName("item_corruption"), 0) > 0) == !bNone
+        && (bNew ? !STATLIST_GetStatValue(pGiven, 194, 0) || ITEMS_GetSockets(p) > 0 : (STATLIST_GetStatValue(pGiven, 194, 0) != 0) == (ITEMS_GetSockets(p) > 0));
     STATLIST_FreeStatList(pGiven);
     return bFits;
 }
 
-// Worldstone Shards: the shares of sockets and of rares each kind of item gets, and that an item is corrupted once
+// A corrupted item's stats are the same after a save (0689: 1.14d's thorns a level has bits for 31 eighths alone)
+bool SavesWhole(D2UnitStrc* p)
+{
+    static unsigned char aBytes[4096];
+    const int nSize = ITEMS_SerializeItemToBitstream(p, aBytes, sizeof(aBytes), 1, 1, 0);
+    D2ItemSaveStrc tSave;
+    unsigned int nUsed = 0;
+    ITEMS_GetCompactItemDataFromBitstream(aBytes, nSize, 1, &tSave, 0x60);
+    D2UnitStrc* pBack = ITEMS_CreateItemFromBitstream(gpGame, 0, aBytes, nSize, 1, &tSave, &nUsed, 0x60);
+    bool bSame = pBack != 0;
+    for (const char* sz : { "item_healafterhit", "item_curse_resistance", "item_corrupt_thorns_perlevel", "item_corruption", "item_corrupted" })
+        bSame = bSame && STATLIST_UnitGetStatValue(p, IBLIS_StatIdByName(sz), 0) == STATLIST_UnitGetStatValue(pBack, IBLIS_StatIdByName(sz), 0);
+    if (pBack)
+        SUNIT_RemoveUnit(gpGame, pBack);
+    return bSame;
+}
+
+// Worldstone Shards: the shares of sockets and of rares each kind of item gets, that an item is corrupted once, and that each
+// modifier of the kind comes up. nHoles: sockets it has before.
 void Corruption()
 {
-    struct { const char* szCode, * szShard; int nQuality, nSock, nRare, nLow, nHigh; } const aKinds[] =
+    struct { const char* szCode, * szShard; int nQuality, nSock, nRare, nLow, nHigh, nHoles; } const aKinds[] =
     {
         { "uar ", "wss ", 2, 50, 50, 1, 3 }, { "7cr ", "wss ", 2, 50, 50, 2, 4 }, { "7gd ", "wss ", 2, 50, 50, 3, 6 }, { "uar ", "wss ", 7, 25, 25, 1, 3 },
-        { "7gd ", "wss ", 7, 25, 25, 3, 6 }, { "rin ", "wss ", 4, 0, 25, 0, 0 }, { "ulg ", "wss ", 2, 0, 100, 0, 0 }, { "cm1 ", "tws ", 7, 0, 0, 0, 0 },
+        { "7gd ", "wss ", 7, 25, 25, 3, 6 }, { "rin ", "wss ", 4, 0, 25, 0, 0 }, { "ulg ", "wss ", 2, 0, 50, 0, 0 }, { "cm1 ", "tws ", 7, 0, 0, 0, 0 },
+        { "uar ", "wss ", 7, 0, 25, 1, 1, 1 }, { "7gd ", "wss ", 7, 0, 25, 1, 1, 1 }, { "bkf ", "wss ", 2, 0, 50, 0, 0 },   // the last: a throwing knife
+        { "uit ", "wss ", 7, 25, 25, 1, 3 }, { "uhm ", "wss ", 7, 25, 25, 1, 3 }, { "lbt ", "wss ", 7, 0, 25 }, { "lgl ", "wss ", 7, 0, 25 },
+        { "lbl ", "wss ", 7, 0, 25 }, { "amu ", "wss ", 4, 0, 25 },
     };
     const int N = 1000;
     const int nCorrupted = IBLIS_StatIdByName("item_corrupted"), nShard = DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)"wss ");
     for (const auto& t : aKinds)
     {
-        int nMade = 0, nSock = 0, nRare = 0, nMagic = 0, nWrong = 0;
+        const int nId = DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)t.szCode);
+        int nMade = 0, nSock = 0, nRare = 0, nMagic = 0, nWrong = 0, nUnseen = 0;
+        int aSeen[512] = {};
         for (int i = 0; i < N; ++i)
         {
             CubeItems(0, true);
-            const int nId = DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)t.szCode);
-            if (!Put(nId, t.nQuality) || !Put(DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)t.szShard), 2))
+            if (!Put(nId, t.nQuality, t.nHoles) || !Put(DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)t.szShard), 2))
                 continue;
             ++nMade;
             Transmute();
@@ -184,18 +215,73 @@ void Corruption()
                 continue;
             }
             const int nQuality = p->pItemData->dwQualityNo, nHoles = ITEMS_GetSockets(p);
-            nWrong += !GivenFits(p, nQuality != t.nQuality);
+            const int nNumber = STATLIST_UnitGetStatValue(p, IBLIS_StatIdByName("item_corruption"), 0);
+            const bool bMarked = t.nQuality == 2 && nQuality == 2 && !t.nSock;   // a white item that takes no sockets
+            nWrong += !GivenFits(p, nQuality == 4 && t.nQuality == 7 || bMarked, nQuality != t.nQuality || t.nHoles) || !SavesWhole(p);
+            ++aSeen[nNumber & 511];
             nRare += nQuality == 6;
             nMagic += nQuality == 4;
-            nSock += nQuality == t.nQuality && nHoles;
+            nSock += nQuality == t.nQuality && nHoles && !t.nHoles;
             nWrong += nQuality == t.nQuality && nHoles && (nHoles < t.nLow || nHoles > t.nHigh);
             if (i < 20 && t.szShard[0] == 'w')   // a second shard does nothing
                 nWrong += !Put(nShard, 2) || (Transmute(), CubeItems(0) != 2);
         }
         const auto Off = [&](int n, int nPercent) { return abs(n * 100 - nMade * nPercent) > nMade * 6; };
-        const int bBad = nMade < N / 2 || nWrong || Off(nSock, t.nSock) || Off(nRare, t.nRare) || (t.szShard[0] == 't' && Off(nMagic, 20));
+        for (int r = 0; t.nQuality != 2 && r < DATATBLS_GetCubemainTxtRecordCount(); ++r)
+        {
+            const D2CubeMainTxt* pRow = DATATBLS_GetCubemainTxtRecord(r);
+            if (pRow->nEnabled && pRow->pOutputItem[0].nType == 5 && pRow->nValue && (pRow->nParam & 8) && pRow->pInputItem[1].wItem == nShard
+                && pRow->pOutputItem[0].pParam[3].nMod >= 0 && pRow->pOutputItem[0].pParam[1].nMod != pRow->pOutputItem[0].pParam[3].nMod
+                && !(pRow->nParam & 3) && ITEMS_CheckItemTypeIdByItemId(nId, pRow->pInputItem[0].wItem))
+                nUnseen += !aSeen[pRow->pOutputItem[0].pParam[3].nModMin & 511];
+        }
+        const int bBad = nMade < N / 2 || nWrong || nUnseen > 1 || Off(nSock, t.nSock) || Off(nRare, t.nRare) || (t.szShard[0] == 't' && Off(nMagic, 20));
         gnBad += bBad;
-        printf("%scorrupt %squality %d: %d, sockets %d, rare %d, magic %d, wrong %d\n", bBad ? "BAD " : "", t.szCode, t.nQuality, nMade, nSock, nRare, nMagic, nWrong);
+        printf("%scorrupt %squality %d: %d, sockets %d, rare %d, magic %d, wrong %d, never given %d\n", bBad ? "BAD " : "", t.szCode, t.nQuality, nMade, nSock, nRare, nMagic, nWrong, nUnseen);
+    }
+    // a white item with sockets isn't corrupted
+    CubeItems(0, true);
+    const int bPut = Put(DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)"uar "), 2, 1) && Put(nShard, 2);
+    Transmute();
+    if (!bPut || CubeItems(0) != 2)
+        printf("BAD a white item with sockets was corrupted\n"), ++gnBad;
+    CubeItems(0, true);
+}
+
+// What the new stats do (0689): life at a hit, and a curse cut short, by 75 in a hundred at most
+void NewStats(const replay::Functions& f)
+{
+    int nX = 0, nY = 0;
+    D2ActiveRoomStrc* pRoom = f.DUNGEON_FindActSpawnLocationEx(gpGame->pAct[0], 2, 0, &nX, &nY, 2);   // no blow lands in town
+    D2UnitStrc* pMonster = 0;
+    for (int i = 0; i < 400 && !pMonster; ++i)
+        pMonster = f.D2GAME_SpawnMonster(gpGame, pRoom, nX + i % 20 - 10, nY + i / 20 - 10, 5, 1, -1, 0);
+    STATLIST_SetUnitStat(gpPlayer, 7, 1000 << 8, 0);
+    STATLIST_SetUnitStat(gpPlayer, 6, 100 << 8, 0);
+    STATLIST_SetUnitStat(gpPlayer, IBLIS_StatIdByName("item_healafterhit"), 5, 0);
+    for (int bMissile = 0; pMonster && bMissile < 2; ++bMissile)
+    {
+        D2DamageStrc tHit;
+        memset(&tHit, 0, sizeof(tHit));
+        tHit.wResultFlags = 1;
+        tHit.dwHitFlags = 0x20;   // a missile that carries the weapon's damage
+        SUNITDMG_ExecuteEvents(gpGame, gpPlayer, pMonster, bMissile, &tHit);
+    }
+    const int nLife = STATLIST_UnitGetStatValue(gpPlayer, 6, 0) >> 8;
+    printf("%slife after two hits of 5: %d of 100\n", !pMonster || nLife != 110 ? ++gnBad, "BAD " : "", nLife);
+    for (const int nGiven : { 0, 20, 90 })
+    {
+        STATLIST_SetUnitStat(gpPlayer, IBLIS_StatIdByName("item_curse_resistance"), nGiven, 0);
+        D2CurseStrc tCurse;
+        memset(&tCurse, 0, sizeof(tCurse));
+        tCurse.pUnit = tCurse.pTarget = gpPlayer;
+        tCurse.nSkill = 66;   // Amplify Damage
+        tCurse.nSkillLevel = 1 + nGiven;
+        tCurse.nDuration = 1000;
+        tCurse.nState = 9;
+        const bool bGiven = SKILLS_ApplyStateEffect(&tCurse) != 0;
+        const int nWant = 1000 - 10 * (nGiven < 75 ? nGiven : 75);
+        printf("%scurse of 1000 frames with %d: %d\n", !bGiven || tCurse.nDuration != nWant ? ++gnBad, "BAD " : "", nGiven, tCurse.nDuration);
     }
 }
 
@@ -284,6 +370,7 @@ void CaseCube(const replay::Functions& f)
         }
     }
     Corruption();
+    NewStats(f);
     // The cow portal in Hell for a character that killed the Cow King there (quest 4's flag 10), and Baal (40's 0)
     CubeItems(0, true);
     QUESTRECORD_SetQuestState(gpPlayer->pPlayerData->pQuestData[2], 4, 10);

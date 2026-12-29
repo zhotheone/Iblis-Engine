@@ -1,0 +1,187 @@
+diff -ruN a/Source/D2Client/IblisModUi.inl b/Source/D2Client/IblisModUi.inl
+--- a/Source/D2Client/IblisModUi.inl	2026-12-29 16:57:52.392668558 +0000
++++ b/Source/D2Client/IblisModUi.inl	2026-12-29 16:54:18.808801009 +0000
+@@ -755,6 +755,7 @@
+ extern "C" int IBLIS_ModStashPageTabs();
+ extern "C" unsigned int IBLIS_CompendiumWants(int bHardcore, D2UnitStrc* pItem);
+ extern "C" void IBLIS_CompendiumTip(unsigned char* pBytes, int nSize, int nX, int nTop, int nBottom);   // UI/inv.cpp
++extern "C" int IBLIS_CurseResistance(D2UnitStrc* pUnit);   // D2Common ITEMS/ItemMods.cpp (0689)
+ extern "C" int IBLIS_ModCompendiumType(int nType, int nCode, char* szOut, int nOut);   // engine/platform/Mods.cpp
+ #define IBLIS_STASH_SLOT_TABS 8   // the most Mods.cpp takes
+ #define UI_STASH_TABS_W 80   // the columns 1.14d's 800x600 leaves at the stash's left
+@@ -1582,7 +1583,7 @@
+         else if (resists[i].resist == STAT_POISONRESIST)   // the penalty and the cap of 75 are its too
+             length = 100 - D2_MIN(D2_MAX(IBLIS_RawResist(unit, STAT_ITEM_POISONLENGTHRESIST), -100), 75);
+         else if (magic)
+-            length = 100 - D2_MIN(UI_STAT(STAT_CURSE_RESISTANCE), 100);
++            length = 100 - D2_MIN(IBLIS_CurseResistance(unit), 100);
+         if (length >= 0)
+             UiStat(x2, y, magic ? "Curse Length:" : "Length:", resists[i].color, "%d%%", length);
+     }
+diff -ruN a/Source/D2Common/ITEMS/ItemMods.cpp b/Source/D2Common/ITEMS/ItemMods.cpp
+--- a/Source/D2Common/ITEMS/ItemMods.cpp	2026-12-29 16:57:52.407389179 +0000
++++ b/Source/D2Common/ITEMS/ItemMods.cpp	2026-12-29 16:54:18.806233897 +0000
+@@ -3329,6 +3329,14 @@
+ 
+ extern "C" int IBLIS_StatIdByName(const char* szStat);   // DATATBLS/DataTbls.cpp
+ 
++// (0689) The percent a unit's curses are shortened by: 1.14d's curse_resistance, and a mod's item_curse_resistance, 75 at most.
++extern "C" int IBLIS_CurseResistance(D2UnitStrc* pUnit)
++{
++    static const int nStat = IBLIS_StatIdByName("item_curse_resistance");
++    const int nItems = nStat < 0 ? 0 : STATLIST_UnitGetStatValue(pUnit, nStat, 0);
++    return STATLIST_UnitGetStatValue(pUnit, STAT_CURSE_RESISTANCE, 0) + (nItems < 75 ? nItems : 75);
++}
++
+ // (0685) Whether the item is corrupted; pGiven gets a value for each stat its corruption gave. The item has the number of its
+ // cubemain.txt row in item_corruption, from the row's own "corruption" mod; one corrupted before 0685 hasn't, and pGiven stays empty.
+ extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven)
+diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 16:57:52.413869511 +0000
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 16:57:47.815491723 +0000
+@@ -1256,6 +1256,22 @@
+     return pRow->pOutputItem[0].nType == 5 && !pRow->nOp && pRow->nValue > 0;
+ }
+ 
++// 0689: whether a row gives sockets (properties.txt "sock"), and whether an item has none and can have some
++extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem);
++static int PLRTRADE_IblisGivesSockets(const D2CubeOutputItem* pOut)
++{
++    const int nSock = FOG_GetLinkIndex(sgptDataTables->pPropertiesLinker, "sock", 0);
++    for (int i = 0; nSock >= 0 && i < 5; ++i)
++        if (pOut->pParam[i].nMod == nSock)
++            return 1;
++    return 0;
++}
++
++static int PLRTRADE_IblisTakesSockets(D2UnitStrc* pItem)
++{
++    return !ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__) && IBLIS_ItemBaseHoldsSockets(pItem) && ITEMS_GetMaxSockets(pItem) > 0;
++}
++
+ // Iblis Engine (0654): a "corrupt" output's roll in a hundred: the row's mods in turn, each with its chance; then the
+ // output's lvl, the chance the item turns into a rare one of its base; past them it is only marked. pOut is the output
+ // that gives, "corrupted" (properties.txt) its first mod.
+@@ -1274,6 +1290,9 @@
+             if (ITEMS_IsEthereal(pWeighed))
+                 pOut->wItemFlags |= 4;
+         }
++        else if (PLRTRADE_IblisGivesSockets(pRow) && !PLRTRADE_IblisTakesSockets(pWeighed))   // 0689: it is only marked
++            for (int i = 1; i < 5; ++i)
++                pOut->pParam[i].nMod = -1;
+         return;
+     }
+     int nRoll = ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, 100);
+@@ -1302,6 +1321,8 @@
+     }
+ }
+ 
++static D2CubeMainTxt* PLRTRADE_IblisPickGiven(D2GameStrc* pGame, const D2CubeMainTxt* pOf, D2UnitStrc* pItem, int bSockets);   // 0689, below
++
+ // 0x00565AB0
+ D2UnitStrc* __fastcall PLRTRADE_CreateCubeOutputs(D2GameStrc* game,D2UnitStrc* player,D2CubeMainTxt* recipe,D2CubeItemStrc* inputs,int unused)
+ {
+@@ -1404,6 +1425,10 @@
+     }
+    }
+   }
++  if(out==&tCorrupt && out->nType==255 && out->nQuality==ITEMQUAL_RARE && PLRTRADE_IblisWeighed(recipe)) {   // Iblis Engine (0689): a rare made anew is corrupted too
++   const D2CubeMainTxt* given=PLRTRADE_IblisPickGiven(game,recipe,current,1);
++   if(given) memcpy(tCorrupt.pParam,given->pOutputItem[0].pParam,sizeof(tCorrupt.pParam));
++  }
+   if(bAddCraftStats) for(int i=0;i<5;++i) {
+    D2CubeParam* param=&out->pParam[i];
+    if(param->nMod>=0 && (param->nModChance<=0 || param->nModChance>=100 || (int)(RollCubeSeed(&current->pSeed)%100)<=param->nModChance)) {
+@@ -1768,9 +1793,8 @@
+ }
+ 
+ // Iblis Engine (0675): whether a weighed "corrupt" recipe is for this item. Its param adds up what the inputs can't say: 1 a
+-// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't (a runeword isn't); one that gives sockets
+-// (properties.txt "sock") needs an item that has none and can.
+-extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem);
++// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't (a runeword isn't). 2 (0689) for one that gives
++// sockets to an item that has some or can't.
+ static int PLRTRADE_IblisCorruptFits(const D2CubeMainTxt* pRow, D2UnitStrc* pItem)
+ {
+     const D2ItemsTxt* pTxt = pItem ? DATATBLS_GetItemsTxtRecord(pItem->dwClassId) : 0;
+@@ -1781,17 +1805,35 @@
+     const int bWhite = ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR && !ITEMS_CheckItemFlag(pItem, 0x4000000, __LINE__, __FILE__);
+     if (((pRow->nParam & 1) && bTwo) || ((pRow->nParam & 2) && !bTwo) || ((pRow->nParam & 4) && !bWhite) || ((pRow->nParam & 8) && bWhite))
+         return 0;
+-    const int nSock = FOG_GetLinkIndex(sgptDataTables->pPropertiesLinker, "sock", 0);
+-    for (int i = 0; i < 5; ++i)
+-        if (nSock >= 0 && pRow->pOutputItem[0].pParam[i].nMod == nSock)
+-            return !ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__) && IBLIS_ItemBaseHoldsSockets(pItem) && ITEMS_GetMaxSockets(pItem) > 0;
+-    return 1;
++    return PLRTRADE_IblisGivesSockets(&pRow->pOutputItem[0]) && !PLRTRADE_IblisTakesSockets(pItem) ? 2 : 1;
++}
++
++extern "C" int __cdecl memcmp(const void* pLeft, const void* pRight, D2_SIZE_T nSize);
++// 0689: one of the weighed recipes with pOf's inputs that give the item something; bSockets: those that give sockets too
++static D2CubeMainTxt* PLRTRADE_IblisPickGiven(D2GameStrc* pGame, const D2CubeMainTxt* pOf, D2UnitStrc* pItem, int bSockets)
++{
++    D2CubeMainTxt* pPick = 0;
++    int nTotal = 0;
++    for (int i = 0; i < DATATBLS_GetCubemainTxtRecordCount(); ++i)
++    {
++        D2CubeMainTxt* pRow = DATATBLS_GetCubemainTxtRecord(i);
++        if (!pRow || !pRow->nEnabled || !PLRTRADE_IblisWeighed(pRow) || pRow->pOutputItem[0].nLvl || pRow->nMinDiff > pGame->nDifficulty
++            || memcmp(pRow->pInputItem, pOf->pInputItem, sizeof(pOf->pInputItem)) || PLRTRADE_IblisCorruptFits(pRow, pItem) != 1
++            || (!bSockets && PLRTRADE_IblisGivesSockets(&pRow->pOutputItem[0])))
++            continue;
++        nTotal += pRow->nValue;
++        if (ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, nTotal) < pRow->nValue)
++            pPick = pRow;
++    }
++    return pPick;
+ }
+ 
+-// One of the weighed "corrupt" recipes for what is in the cube, 0 for none or an item corrupted before.
++// One of the weighed "corrupt" recipes for what is in the cube, 0 for none, an item corrupted before or a white one with
++// sockets (0689). Sockets an item can't have become one of the others that change it, not a better chance of a new item (0689).
+ static D2CubeMainTxt* PLRTRADE_IblisPickCorrupt(D2GameStrc* pGame, D2UnitStrc* pUnit, int nItemsInCube)
+ {
+     D2CubeMainTxt* pPick = 0;
++    D2UnitStrc* pItem = 0;
+     int nTotal = 0;
+     for (int i = 0; i < DATATBLS_GetCubemainTxtRecordCount(); ++i)
+     {
+@@ -1800,12 +1842,16 @@
+         if (!pRow || !pRow->nEnabled || !PLRTRADE_IblisWeighed(pRow) || pRow->nNumInputs != nItemsInCube || pRow->nMinDiff > pGame->nDifficulty
+             || !PLRTRADE_CheckCubeInputs(pGame, aItems, pRow, pUnit->pInventory) || !PLRTRADE_IblisCorruptFits(pRow, aItems[0].pItem))
+             continue;
+-        if (PLRTRADE_IblisCorrupted(aItems[0].pItem))
++        pItem = aItems[0].pItem;
++        if (PLRTRADE_IblisCorrupted(pItem) || ((pRow->nParam & 4) && ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__)))
+             return 0;
+         nTotal += pRow->nValue;
+         if (ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, nTotal) < pRow->nValue)
+             pPick = pRow;
+     }
++    if (pPick && PLRTRADE_IblisCorruptFits(pPick, pItem) == 2)
++        if (D2CubeMainTxt* pOther = PLRTRADE_IblisPickGiven(pGame, pPick, pItem, 0))
++            return pOther;
+     return pPick;
+ }
+ 
+diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-29 16:57:52.255350353 +0000
++++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-29 16:54:18.778985959 +0000
+@@ -5895,6 +5895,8 @@
+     return 0;
+ }
+ 
++extern "C" int IBLIS_CurseResistance(D2UnitStrc* pUnit);   // D2Common ITEMS/ItemMods.cpp (0689)
++
+ // 0x0056E970
+ D2StatListStrc* __fastcall SKILLS_ApplyStateEffect(D2CurseStrc* pCurse)
+ {
+@@ -5920,7 +5922,7 @@
+     const int bCurse = STATES_CheckStateMaskCurseByStateId(nState);
+     if (bCurse)
+     {
+-        const int nResistance = STATLIST_UnitGetStatValue(pTarget, STAT_CURSE_RESISTANCE, 0);
++        const int nResistance = IBLIS_CurseResistance(pTarget);   // Iblis Engine (0689): STAT_CURSE_RESISTANCE and what items give
+         if (nResistance >= 100)
+             return 0;
+         if (nResistance)
