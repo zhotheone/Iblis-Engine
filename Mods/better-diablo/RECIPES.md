@@ -102,7 +102,7 @@ An item + a **Worldstone Shard** in the cube is corrupted, for good. It can't be
 | Other gloves, boots, belt, ring or amulet, or an item with sockets already | | 75% | 25% |
 
 **A bad roll destroys a good item**: a rare in its place is a new one, with sockets or a modifier of the corruption's own. A white
-item with sockets isn't taken, but a runeword is. Body armor, helm and shield get 1 to 3 sockets, one-handed weapons 2 to 4, two-handed ones 3 to 6, no
+item with sockets isn't taken, nor a runeword. Body armor, helm and shield get 1 to 3 sockets, one-handed weapons 2 to 4, two-handed ones 3 to 6, no
 more than the base holds. An Annihilus + a **Tainted Worldstone Shard** gets +1 skills, vitality and energy, resistances or
 experience, or turns into a random small charm, 20% each.
 
@@ -185,8 +185,7 @@ fly twice as fast and hit without a delay.
 - Its rune recipes also take a key. The cube uses up a whole stack, so here they take none.
 - The Vampiric amulet has no shorter curses.
 - Arrows and bolts can't be crafted.
-- Corruption doesn't work on arrows and bolts, and there is no Desecration (a second corruption of an amulet). It takes runewords,
-  which Project Diablo 2's doesn't. Its "curse resistance" and "reduced curse duration" are one here: curses last that much
+- Corruption doesn't work on arrows and bolts, and there is no Desecration (a second corruption of an amulet). Its "curse resistance" and "reduced curse duration" are one here: curses last that much
   shorter, 75% at most, and are as strong.
 - Heralds and Sunder charms are Diablo II: Resurrected's, with this mod's own odds: its Heralds come about half as often a kill, and
   drop Latent charms several times as often. Black Cleft can't lower enemies' magic resistance.

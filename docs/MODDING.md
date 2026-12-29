@@ -2769,9 +2769,9 @@ With `op` 0 and a `value`, `corrupt` recipes for the same items are weighed inst
 one is picked, by its `value` against the others', and gives all of its `mod 1` to `mod 5`. `lvl` 100 makes the item a new
 rare of its base, or of the quality the output names, ethereal if it was. Only these recipes then refuse a corrupted item.
 Their `param` adds up what the inputs can't say: 1 a one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that
-isn't (a runeword isn't white). Where a row with `sock` is picked for an item that has sockets or can't, another row that
+isn't. Where a row with `sock` is picked for an item that has sockets or can't, another row that
 changes the item is picked instead (0689), never one with `lvl`; with no other row the item is only marked. A white item with
-sockets isn't taken by rows of `param` 4. The new rare gets one of the rows for the same inputs without `lvl` too.
+sockets isn't taken, so no runeword either. The new rare gets one of the rows for the same inputs without `lvl` too.
 
 `item_curse_resistance`, a stat of a mod's own, shortens the curses on its bearer by its percent, 75 at most, on top of 1.14d's
 `curse_resistance` (0689). `itemeventfunc1` 28 on `domeleedamage` and `domissiledamage` gives life at each hit.

@@ -239,12 +239,19 @@ void Corruption()
         gnBad += bBad;
         printf("%scorrupt %squality %d: %d, sockets %d, rare %d, magic %d, wrong %d, never given %d\n", bBad ? "BAD " : "", t.szCode, t.nQuality, nMade, nSock, nRare, nMagic, nWrong, nUnseen);
     }
-    // a white item with sockets isn't corrupted
-    CubeItems(0, true);
-    const int bPut = Put(DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)"uar "), 2, 1) && Put(nShard, 2);
-    Transmute();
-    if (!bPut || CubeItems(0) != 2)
-        printf("BAD a white item with sockets was corrupted\n"), ++gnBad;
+    // a white item with sockets isn't corrupted, nor a runeword
+    for (const int bRuneword : { 0, 1 })
+    {
+        CubeItems(0, true);
+        D2UnitStrc* p = Put(DATATBLS_GetItemIdFromItemCode(*(const unsigned int*)"uar "), 2, 1);
+        if (p && bRuneword)
+            ITEMS_SetItemFlag(p, 0x4000000, 1);
+        const int bPut = p && Put(nShard, 2);
+        Transmute();
+        const int bBad = !bPut || CubeItems(0) != 2 || STATLIST_UnitGetStatValue(p, nCorrupted, 0);
+        gnBad += bBad;
+        printf("%s%s refused\n", bBad ? "BAD not " : "", bRuneword ? "runeword" : "white item with sockets");
+    }
     CubeItems(0, true);
 }
 

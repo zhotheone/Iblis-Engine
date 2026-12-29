@@ -1,5 +1,5 @@
 diff -ruN a/Source/D2Client/IblisModUi.inl b/Source/D2Client/IblisModUi.inl
---- a/Source/D2Client/IblisModUi.inl	2026-12-29 16:57:52.392668558 +0000
+--- a/Source/D2Client/IblisModUi.inl	2026-12-29 17:11:30.369976304 +0000
 +++ b/Source/D2Client/IblisModUi.inl	2026-12-29 16:54:18.808801009 +0000
 @@ -755,6 +755,7 @@
  extern "C" int IBLIS_ModStashPageTabs();
@@ -19,7 +19,7 @@ diff -ruN a/Source/D2Client/IblisModUi.inl b/Source/D2Client/IblisModUi.inl
              UiStat(x2, y, magic ? "Curse Length:" : "Length:", resists[i].color, "%d%%", length);
      }
 diff -ruN a/Source/D2Common/ITEMS/ItemMods.cpp b/Source/D2Common/ITEMS/ItemMods.cpp
---- a/Source/D2Common/ITEMS/ItemMods.cpp	2026-12-29 16:57:52.407389179 +0000
+--- a/Source/D2Common/ITEMS/ItemMods.cpp	2026-12-29 17:11:30.390908493 +0000
 +++ b/Source/D2Common/ITEMS/ItemMods.cpp	2026-12-29 16:54:18.806233897 +0000
 @@ -3329,6 +3329,14 @@
  
@@ -37,8 +37,8 @@ diff -ruN a/Source/D2Common/ITEMS/ItemMods.cpp b/Source/D2Common/ITEMS/ItemMods.
  // cubemain.txt row in item_corruption, from the row's own "corruption" mod; one corrupted before 0685 hasn't, and pGiven stays empty.
  extern "C" int IBLIS_ItemCorruption(D2UnitStrc* pItem, D2StatListStrc* pGiven)
 diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cpp
---- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 16:57:52.413869511 +0000
-+++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 16:57:47.815491723 +0000
+--- a/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 17:11:30.398116100 +0000
++++ b/Source/D2Game/PLAYER/PlrTrade.cpp	2026-12-29 17:11:23.787369139 +0000
 @@ -1256,6 +1256,22 @@
      return pRow->pOutputItem[0].nType == 5 && !pRow->nOp && pRow->nValue > 0;
  }
@@ -99,13 +99,17 @@ diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cp
 -// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't (a runeword isn't); one that gives sockets
 -// (properties.txt "sock") needs an item that has none and can.
 -extern "C" int IBLIS_ItemBaseHoldsSockets(D2UnitStrc* pItem);
-+// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't (a runeword isn't). 2 (0689) for one that gives
++// one-handed weapon, 2 a two-handed one, 4 a white item, 8 one that isn't. 2 (0689) for one that gives
 +// sockets to an item that has some or can't.
  static int PLRTRADE_IblisCorruptFits(const D2CubeMainTxt* pRow, D2UnitStrc* pItem)
  {
      const D2ItemsTxt* pTxt = pItem ? DATATBLS_GetItemsTxtRecord(pItem->dwClassId) : 0;
-@@ -1781,17 +1805,35 @@
-     const int bWhite = ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR && !ITEMS_CheckItemFlag(pItem, 0x4000000, __LINE__, __FILE__);
+@@ -1778,20 +1802,38 @@
+     if (!pType || pTxt->nQuest || (!pType->nRare && ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR))   // a quest item, a throwing potion
+         return 0;
+     const int bTwo = pTxt->n2Handed;
+-    const int bWhite = ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR && !ITEMS_CheckItemFlag(pItem, 0x4000000, __LINE__, __FILE__);
++    const int bWhite = ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR;
      if (((pRow->nParam & 1) && bTwo) || ((pRow->nParam & 2) && !bTwo) || ((pRow->nParam & 4) && !bWhite) || ((pRow->nParam & 8) && bWhite))
          return 0;
 -    const int nSock = FOG_GetLinkIndex(sgptDataTables->pPropertiesLinker, "sock", 0);
@@ -138,7 +142,7 @@ diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cp
  
 -// One of the weighed "corrupt" recipes for what is in the cube, 0 for none or an item corrupted before.
 +// One of the weighed "corrupt" recipes for what is in the cube, 0 for none, an item corrupted before or a white one with
-+// sockets (0689). Sockets an item can't have become one of the others that change it, not a better chance of a new item (0689).
++// sockets, a runeword too (0689). Sockets an item can't have become one of the others that change it, not a better chance of a new item (0689).
  static D2CubeMainTxt* PLRTRADE_IblisPickCorrupt(D2GameStrc* pGame, D2UnitStrc* pUnit, int nItemsInCube)
  {
      D2CubeMainTxt* pPick = 0;
@@ -152,7 +156,7 @@ diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cp
              continue;
 -        if (PLRTRADE_IblisCorrupted(aItems[0].pItem))
 +        pItem = aItems[0].pItem;
-+        if (PLRTRADE_IblisCorrupted(pItem) || ((pRow->nParam & 4) && ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__)))
++        if (PLRTRADE_IblisCorrupted(pItem) || (ITEMS_GetItemQuality(pItem) <= ITEMQUAL_SUPERIOR && ITEMS_CheckItemFlag(pItem, 0x800, __LINE__, __FILE__)))
              return 0;
          nTotal += pRow->nValue;
          if (ITEMS_RollLimitedRandomNumber(&pGame->pGameSeed, nTotal) < pRow->nValue)
@@ -165,7 +169,7 @@ diff -ruN a/Source/D2Game/PLAYER/PlrTrade.cpp b/Source/D2Game/PLAYER/PlrTrade.cp
  }
  
 diff -ruN a/Source/D2Game/SKILLS/Skills.cpp b/Source/D2Game/SKILLS/Skills.cpp
---- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-29 16:57:52.255350353 +0000
+--- a/Source/D2Game/SKILLS/Skills.cpp	2026-12-29 17:11:30.198700353 +0000
 +++ b/Source/D2Game/SKILLS/Skills.cpp	2026-12-29 16:54:18.778985959 +0000
 @@ -5895,6 +5895,8 @@
      return 0;
