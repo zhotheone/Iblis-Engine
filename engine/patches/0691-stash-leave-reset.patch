@@ -1,0 +1,87 @@
+--- a/Source/D2Game/GAME/Clients.cpp
++++ b/Source/D2Game/GAME/Clients.cpp
+@@ -3567,6 +3567,8 @@
+  }
+ }
+ 
++extern "C" void IBLIS_StashLeavePlayer(D2GameStrc* pGame, D2UnitStrc* pPlayer);   // Iblis Engine: PLAYER/PlrSave.cpp (0691)
++
+ // 0x00539DA0
+ void __fastcall ClientRemoveFromGame(D2GameStrc* ptGame,void* hClientId,int bTriggerSave)
+ {
+@@ -3598,6 +3600,7 @@
+   SUNITPROXY_OnClientRemovedFromGame(ptGame,pPlayer);
+   QUESTS_PlayerDroppedWithQuestItem(ptGame,pPlayer);
+   PLRTRADE_StopAllPlayerInteractions(ptGame,pPlayer);
++  IBLIS_StashLeavePlayer(ptGame,pPlayer);   // Iblis Engine (0691): after the save above, before pPlayer is freed
+   D2ActiveRoomStrc* pRoom=UNITS_GetRoom(pPlayer);
+   if(pRoom) DUNGEON_AllocDrlgDelete(pRoom,!pPlayer ? 6 : pPlayer->dwUnitType,!pPlayer ? -1 : pPlayer->dwUnitId);
+   SUNIT_RemoveUnit(pClient->pGame,pPlayer);
+--- a/Source/D2Game/GAME/Game.cpp
++++ b/Source/D2Game/GAME/Game.cpp
+@@ -4448,6 +4448,7 @@
+     pGame->dwGameType = (nFlags & 0x200000) != 0;
+     IBLIS_MapResetGame();   // Iblis Engine (0675): a character's own game begins here, not in SrvCreateNewEmptyGame
+     IBLIS_TerrorGame(-1, 0);
++    IBLIS_StashResetGame(pGame);   // Iblis Engine (0691): clear any stale stash slot for this game pointer
+ 
+     GAME_InitGameSeed(pGame);
+     EVENT_AllocEventQueue(pGame);
+--- a/Source/D2Game/PLAYER/PlrSave.cpp
++++ b/Source/D2Game/PLAYER/PlrSave.cpp
+@@ -473,6 +473,7 @@
+ static int IBLIS_StashAppendPersonal(D2UnitStrc* pUnit, D2InventoryStrc* pInventory, unsigned char* pData, int nRoom);
+ static void IBLIS_StashBeginSave(D2GameStrc* pGame, D2UnitStrc* pPlayer);
+ static D2UnitStrc* gpIblisStashSaving;
++static D2GameStrc* gpIblisStashSavingGame;   // Iblis Engine (0691): match only this game's stash slot
+ 
+ #define WRITE_ITEM(pItem) { const int nSize = D2GAME_SAVE_SerializeItem(pGame, pUnit, pItem, pData, nBufferSize - (pData - pBuffer), bUseTradeInventory, nUnused, bSizing); if (nSize < 0) return -1; pData += nSize; if (!nSize && nItems > 0) --nItems; }
+ 
+@@ -1477,6 +1478,7 @@
+     }
+ 
+     gpIblisStashSaving = 0;
++    gpIblisStashSavingGame = 0;
+     return nResult;
+ }
+ 
+@@ -3187,6 +3189,17 @@
+             gaIblisStashPlayers[i].pGame = 0;
+ }
+ 
++// A player leaving a game (GAME/Clients.cpp, ClientRemoveFromGame, after its save): free its stash slot
++// so another game or character never sees its page in use or writes its personal stash (0691).
++extern "C" void IBLIS_StashLeavePlayer(D2GameStrc* pGame, D2UnitStrc* pPlayer)
++{
++    if (!pGame || !pPlayer)
++        return;
++    for (int i = 0; i < IBLIS_STASH_MAX_PLAYERS; ++i)
++        if (gaIblisStashPlayers[i].pGame == pGame && gaIblisStashPlayers[i].nPlayerId == pPlayer->dwUnitId)
++            gaIblisStashPlayers[i].pGame = 0;
++}
++
+ extern "C" int IBLIS_ModWriteStash(const char* szFile, const void* pData, int nSize);   // engine/platform/Mods.cpp
+ extern "C" void IBLIS_ModKeepDamaged(const char* szFile);
+ extern "C" int IBLIS_ModStashFile(const char* szFolder, const char* szName, char* szOut, int nOutSize);   // engine/platform/Mods.cpp
+@@ -3433,18 +3446,14 @@
+ {
+     if (!gpIblisStashSaving || pUnit != gpIblisStashSaving || !pInventory || pInventory != pUnit->pInventory)
+         return 0;
+-    for (int i = 0; i < IBLIS_STASH_MAX_PLAYERS; ++i)
+-    {
+-        IblisStashPlayer* pEntry = &gaIblisStashPlayers[i];
+-        if (pEntry->pGame && pEntry->nPlayerId == pUnit->dwUnitId && pEntry->nTab)
+-            return pEntry;
+-    }
+-    return 0;
++    IblisStashPlayer* pEntry = IBLIS_StashFind(gpIblisStashSavingGame, pUnit, 0);
++    return pEntry && pEntry->nTab ? pEntry : 0;
+ }
+ 
+ static void IBLIS_StashBeginSave(D2GameStrc* pGame, D2UnitStrc* pPlayer)
+ {
+     gpIblisStashSaving = pPlayer;
++    gpIblisStashSavingGame = pGame;
+     IblisStashPlayer* pEntry = IBLIS_StashFind(pGame, pPlayer, 0);
+     if (!pEntry || !pEntry->nTab || pEntry->nTab > IBLIS_StashPages(pGame))
+         return;   // an advanced tab (0210) has no grid to keep: its counts are in their own file
