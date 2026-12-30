@@ -2527,7 +2527,7 @@ A mod's own `desecratedzones.json` can have more than D2R's (0675; `Mods/better-
 monsters a zone has. A difficulty the file leaves out has no zones when `after_baal` is set.
 
 Heralds in a mod of its own (0679; `Mods/better-diablo` has them). A difficulty's `defaults` with `max_herald_tiers` and
-`herald_tiers` has Heralds in the `expansion` block too. They need the states `herald` and `desecrated` in states.txt and a
+`herald_tiers` has Heralds in the `expansion` block too. They need the states `herald` and `desecrated` in states.txt (both with `monstaydeath` and `bossstaydeath` 1 so the state survives death for drops and tier advancement) and a
 missile `heraldspawner` in missiles.txt, all found by name, not by D2R's row. `herald_treasure_class` there names the treasure
 class of a Herald whose monstats.txt row gives none, and a string `HeraldTier1` (to `HeraldTier9`) names the Heralds of that tier;
 without one they have a unique monster's name.
