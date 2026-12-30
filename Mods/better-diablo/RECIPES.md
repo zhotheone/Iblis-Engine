@@ -48,8 +48,10 @@ Pit, Drifter Cavern, the Worldstone Keep and the key bosses' three areas. Abaddo
 
 ## Corrupted zones
 
-Every 15 minutes another area of Hell is corrupted, for a character that has killed Baal there. The automap (Tab) names it. Its
-monsters are level 85, there are 30% more of them, and they drop more Worldstone Shards and the Talisman of Transgression.
+Every hour another area of Hell is corrupted, for a character that has killed Baal there. The automap (Tab) names it. Its
+monsters scale as in Diablo II: Resurrected (2 levels above the character, from 70 to 96, never below the area's own level;
+champions +2, uniques +3) and give 25% more experience, there are 30% more of them, and they drop more Worldstone Shards and
+the Talisman of Transgression.
 
 ### Heralds
 

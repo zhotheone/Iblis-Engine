@@ -3,7 +3,7 @@
   {
    "start_time_utc": "2026-12-01 00:00:00",
    "seed": 20261225,
-   "zone_duration_minutes": 15,
+   "zone_duration_minutes": 60,
    "break_duration_minutes": 0,
    "after_baal": true,
    "label": "Corrupted",
@@ -13,10 +13,10 @@
      "hell": {
       "max_herald_tiers": 5,
       "defaults": {
-       "bound_incl_min": 85,
-       "bound_incl_max": 85,
-       "boost_level": 0,
-       "boost_experience_percent": 0,
+       "bound_incl_min": 70,
+       "bound_incl_max": 96,
+       "boost_level": 2,
+       "boost_experience_percent": 25,
        "density_percent": 30,
        "herald_treasure_class": "PD2 Herald",
        "herald_tiers": [
