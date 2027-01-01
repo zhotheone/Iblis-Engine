@@ -36,7 +36,9 @@ renderer checks. Perspective still requires a renderer that implements it.
 | Display | Fullscreen (default), Windowed, Borderless | Immediately |
 | HUD | Classic (default), Native | Immediately |
 | World rows | 600 (default), 720, 900 or 1080 | Immediately, Classic HUD only |
-| VSync | Off (default), On | Immediately |
+| VSync | On (default), Off | Immediately |
+| Frame rate | Screen (default), 60, 120, Unlimited ([ENGINE_SMOOTH.md](ENGINE_SMOOTH.md)) | Immediately |
+| Motion | Predicted (default), Smooth, Off | Immediately |
 | Look | Off (default), fourteen color profiles, then your own | Immediately |
 | Monitor | Connected displays, with the primary first | Immediately |
 
@@ -59,15 +61,15 @@ the screen's edges and scales the game by a whole number: 2 at 2560×1440, 3 at 
 The original 640×480 and 800×600 layouts stay intact.
 
 The new rows save their zero-based choices alongside Resolution as `Iblis Display`, `Iblis HUD`,
-`Iblis HUD Height`, `Iblis VSync`, `Iblis Look` and `Iblis Monitor`. Startup flags still apply on every launch, including flags
+`Iblis HUD Height`, `Iblis VSync`, `Iblis Frame Rate`, `Iblis Motion`, `Iblis Look` and `Iblis Monitor`. Startup flags still apply on every launch, including flags
 in `IblisEngine.ini`. Use `-borderless` for a desktop-sized window or `-w` to request a window
-with the saved border preference. Use `-vsync` to start with synchronization on. The HUD flags
+with the saved border preference. Use `-vsync` or `-novsync` to start with synchronization on or off. The HUD flags
 in [ENGINE_HUD_LAYER.md](ENGINE_HUD_LAYER.md) select the startup layout and `-hud HEIGHT`
 can still supply a custom height. Remove startup overrides to use the saved choices.
 
 ### The graphics screen
 
-Ctrl+O opens the looks below, effects, upscalers, HD text and cursor, Display, VSync and Monitor. See
+Ctrl+O opens the looks below, effects, upscalers, HD text and cursor, Display, VSync, Frame rate, Motion and Monitor. See
 docs/ENGINE_EFFECTS.md.
 
 ### Looks

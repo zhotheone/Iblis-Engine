@@ -3,32 +3,25 @@
 // The game draws its text into its 8-bit frame, which is then enlarged to the screen. With "HD text" on, each letter
 // drawn is noted with what was under it (D2Gdi's gdiCore.cpp). When the frame is shown, a letter whose pixels are all
 // still there, so that nothing was drawn over it, is taken out of the frame again and drawn over the enlarged picture,
-// where the game put it, from an outline font: Fonts\\heading.ttf for the game's small capitals, Fonts\\text.ttf for the
-// rest. A letter the outline font lacks (another alphabet) is the game's own, enlarged smoothly. Any letter with
-// something over it stays as it was, so the order things are drawn in needs no care.
+// where the game put it: the same letter, with the outline its pixels stand for drawn at the screen's resolution. It is
+// Diablo's own lettering and spacing in any language. Any letter with something over it stays as it was, so the order
+// things are drawn in needs no care.
 #include <SDL3/SDL.h>
 #ifdef _WIN32
 #define NOMINMAX
 #endif
 #include <windows.h>
 
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_STATIC
-#include "stb_truetype.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <map>
-#include <string>
 #include <utility>
 #include <vector>
 
 extern "C" int IBLIS_FxHdText();
 extern "C" int IBLIS_FxHdCursor();
-extern "C" int IBLIS_FontFrame(const void* pCelFile, int nChar);   // D2Win/Src/D2WinFont.cpp: -1 when it has none
-extern "C" int IBLIS_FontChar(const void* pCelFile, int nFrame);
 
 namespace
 {
@@ -36,8 +29,6 @@ struct Shape   // a letter as the font has it, cut to its pixels
 {
     int nLeft = 0, nTop = 0, nWidth = 0, nHeight = 0;   // from where it is drawn
     std::vector<unsigned char> aPixels;                 // the font's colors, 0 where there is nothing
-    const void* pFont = nullptr;
-    int nFrame = 0;
 };
 struct Placed   // drawn into this frame
 {
@@ -128,92 +119,68 @@ void Enlarge(const std::uint32_t* pIn, int nWidth, int nHeight, float fScale, st
     *pnHeight = nOutHeight;
 }
 
-struct Outline
+// A letter at fScale times its size. The font's pixels are its strokes' coverage, as shades: a smooth surface is laid
+// through them (Catmull-Rom) and cut at one height, which gives back the strokes' edges, curves and thin parts. Each
+// screen pixel then takes as much of the letter as lies in it. Under it goes the whole of the letter's pixels, dark as
+// the font's rim is, which keeps it readable on a bright wall. In shades of white, its border nBorder pixels.
+void Redraw(const Shape& t, const std::uint32_t* pColors, int nBrightest, float fScale, int nBorder, std::vector<std::uint32_t>* paOut, int* pnWidth, int* pnHeight)
 {
-    std::vector<unsigned char> aFile;
-    stbtt_fontinfo tInfo;
-    bool bTried = false, bUsable = false;
-};
-Outline gaOutlines[2];   // the headings', the text's
-
-Outline* OutlineOf(int i)
-{
-    Outline& t = gaOutlines[i];
-    if (!t.bTried)
+    const int kFine = 4;             // samples along a screen pixel's side
+    const int nWidth = static_cast<int>(std::ceil(t.nWidth * fScale)) + 2 * nBorder;
+    const int nHeight = static_cast<int>(std::ceil(t.nHeight * fScale)) + 2 * nBorder;
+    // where each sample falls among the font's pixels, and the four it is made of
+    struct Sample { int nFirst; float w[4]; };
+    const auto Samples = [&](int nCount)
     {
-        t.bTried = true;
-        char szPath[MAX_PATH];
-        const DWORD nLength = GetModuleFileNameA(nullptr, szPath, MAX_PATH);
-        std::string sPath(szPath, nLength < MAX_PATH ? nLength : 0);
-        sPath.resize(sPath.find_last_of("\\/") + 1);   // npos + 1 is 0
-        sPath += i ? "Fonts\\text.ttf" : "Fonts\\heading.ttf";
-        const HANDLE hFile = CreateFileA(sPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (hFile != INVALID_HANDLE_VALUE)
+        std::vector<Sample> a(static_cast<size_t>(nCount) * kFine);
+        for (size_t i = 0; i < a.size(); ++i)
         {
-            const DWORD nSize = GetFileSize(hFile, nullptr);
-            DWORD nRead = 0;
-            if (nSize > 12 && nSize < 64 << 20)
-            {
-                t.aFile.resize(nSize);
-                t.bUsable = ReadFile(hFile, t.aFile.data(), nSize, &nRead, nullptr) && nRead == nSize
-                    && stbtt_GetFontOffsetForIndex(t.aFile.data(), 0) >= 0
-                    && stbtt_InitFont(&t.tInfo, t.aFile.data(), stbtt_GetFontOffsetForIndex(t.aFile.data(), 0));
-            }
-            CloseHandle(hFile);
+            const float f = ((i + 0.5f) / kFine - nBorder) / fScale - 0.5f, fBase = std::floor(f), u = f - fBase;
+            a[i] = { static_cast<int>(fBase) - 1, { ((-0.5f * u + 1) * u - 0.5f) * u, (1.5f * u - 2.5f) * u * u + 1,
+                ((-1.5f * u + 2) * u + 0.5f) * u, (0.5f * u - 0.5f) * u * u } };
         }
-    }
-    return t.bUsable ? &t : nullptr;
-}
-
-const Shape* ShapeOf(const void* pFont, int nChar)
-{
-    const auto it = gaShapes.find({ pFont, IBLIS_FontFrame(pFont, nChar) });
-    return it != gaShapes.end() && it->second.nWidth ? &it->second : nullptr;
-}
-
-// The letter from the outline font: as high as the game's capitals, on the game's line, its middle where the game's is,
-// and no wider than the game's by more than a pixel, for the spacing. False when the font hasn't it.
-bool FromOutline(const Shape& t, float fScale, std::vector<std::uint32_t>* paOut, int* pnWidth, int* pnHeight, int* pnX, int* pnY)
-{
-    const Shape* pCapital = ShapeOf(t.pFont, 'H');
-    const Shape* pTall = ShapeOf(t.pFont, 'h');
-    const Shape* pLow = ShapeOf(t.pFont, 'x');
-    const int nChar = IBLIS_FontChar(t.pFont, t.nFrame);
-    if (!pCapital || !pTall || !pLow || nChar <= ' ')
-        return false;
-    // in small capitals an h is as high as an x
-    const Outline* pOutline = OutlineOf(pTall->nHeight > pLow->nHeight + 1);
-    const int nGlyph = pOutline ? stbtt_FindGlyphIndex(&pOutline->tInfo, nChar) : 0;
-    const int nCapital = pOutline ? stbtt_FindGlyphIndex(&pOutline->tInfo, 'H') : 0;
-    int x0, y0, x1, y1, cx0, cy0, cx1, cy1;
-    if (!nGlyph || !nCapital || !stbtt_GetGlyphBox(&pOutline->tInfo, nGlyph, &x0, &y0, &x1, &y1)
-        || !stbtt_GetGlyphBox(&pOutline->tInfo, nCapital, &cx0, &cy0, &cx1, &cy1) || cy1 <= 0 || x1 <= x0)
-        return false;
-    const float fY = pCapital->nHeight * fScale / cy1;
-    const float fX = std::min(fY, (t.nWidth + 1) * fScale / (x1 - x0));
-    const float fLeft = (t.nWidth * fScale - (x1 - x0) * fX) / 2 - x0 * fX;   // the outline's origin, from the shape's
-    const float fLine = (pCapital->nTop + pCapital->nHeight - t.nTop) * fScale;
-    const float fShiftX = fLeft - std::floor(fLeft), fShiftY = fLine - std::floor(fLine);
-    int nLeft, nTop, nRight, nBottom;
-    stbtt_GetGlyphBitmapBoxSubpixel(&pOutline->tInfo, nGlyph, fX, fY, fShiftX, fShiftY, &nLeft, &nTop, &nRight, &nBottom);
-    ++nRight;   // for the second strike below
-    *pnWidth = nRight - nLeft;
-    *pnHeight = nBottom - nTop;
-    if (*pnWidth <= 0 || *pnHeight <= 0)
-        return false;
-    std::vector<unsigned char> aCover(static_cast<size_t>(*pnWidth) * *pnHeight);
-    stbtt_MakeGlyphBitmapSubpixel(&pOutline->tInfo, aCover.data(), *pnWidth, *pnHeight, *pnWidth, fX, fY, fShiftX, fShiftY, nGlyph);
-    paOut->resize(aCover.size());
-    // light text on dark: its thin strokes need some help. The text's font has no bold: it is struck again to the right
-    const bool bText = pOutline == &gaOutlines[1];
-    for (size_t i = aCover.size(); i-- > 0;)
+        return a;
+    };
+    const std::vector<Sample> aX = Samples(nWidth), aY = Samples(nHeight);
+    std::vector<float> aField(t.aPixels.size()), aWhole(t.aPixels.size()), aInk, aRim;
+    for (size_t i = 0; i < aField.size(); ++i)
+        if (const unsigned char c = t.aPixels[i])
+        {
+            aField[i] = static_cast<float>(Light(pColors[c])) / nBrightest;
+            aWhole[i] = 1;
+        }
+    const auto Cover = [&](const std::vector<float>& aField, float kCut, float kSteep)
     {
-        const float f = aCover[i] + (bText && i % *pnWidth ? 0.45f * aCover[i - 1] : 0);
-        (*paOut)[i] = static_cast<std::uint32_t>(255 * std::pow(std::min(1.0f, f / 255), 0.7f) + 0.5f) << 24 | 0xFFFFFF;
+        // along the rows first, then down
+        std::vector<float> aRows(aX.size() * t.nHeight);
+        for (int y = 0; y < t.nHeight; ++y)
+            for (size_t x = 0; x < aX.size(); ++x)
+                for (int k = 0; k < 4; ++k)
+                    if (const int n = aX[x].nFirst + k; n >= 0 && n < t.nWidth)
+                        aRows[y * aX.size() + x] += aX[x].w[k] * aField[static_cast<size_t>(y) * t.nWidth + n];
+        std::vector<float> aSum(static_cast<size_t>(nWidth) * nHeight);
+        for (size_t y = 0; y < aY.size(); ++y)
+            for (size_t x = 0; x < aX.size(); ++x)
+            {
+                float f = 0;
+                for (int k = 0; k < 4; ++k)
+                    if (const int n = aY[y].nFirst + k; n >= 0 && n < t.nHeight)
+                        f += aY[y].w[k] * aRows[n * aX.size() + x];
+                aSum[y / kFine * nWidth + x / kFine] += std::max(0.0f, std::min(1.0f, (f - kCut) * kSteep + 0.5f));
+            }
+        return aSum;
+    };
+    aInk = Cover(aField, 0.42f, 12);
+    aRim = Cover(aWhole, 0.5f, 6);
+    paOut->resize(aInk.size());
+    for (size_t i = 0; i < aInk.size(); ++i)
+    {
+        const float fInk = aInk[i] / (kFine * kFine), fRim = (1 - fInk) * 0.7f * aRim[i] / (kFine * kFine), fAll = fInk + fRim;
+        const float fShade = fAll > 0 ? (fInk + 0.2f * fRim) / fAll : 1;
+        (*paOut)[i] = static_cast<std::uint32_t>(fAll * 255 + 0.5f) << 24 | 0x10101u * static_cast<std::uint32_t>(fShade * 255 + 0.5f);
     }
-    *pnX = static_cast<int>(std::floor(fLeft)) + nLeft;
-    *pnY = static_cast<int>(std::floor(fLine)) + nTop;
-    return true;
+    *pnWidth = nWidth;
+    *pnHeight = nHeight;
 }
 
 SDL_Texture* Picture(SDL_Renderer* pRenderer, int nWidth, int nHeight)
@@ -255,16 +222,10 @@ const Spot* SpotOf(const Shape& t, float fScale, const std::uint32_t* pColors)
         return nullptr;   // the screen is faded out: not now
     if (!gpAtlas && !(gpAtlas = Picture(gpOwner, kAtlas, kAtlas)))
         return nullptr;
-    // in shades of white, which the letter's color is multiplied with
-    std::vector<std::uint32_t> aIn(t.aPixels.size()), aOut;
-    int nWidth, nHeight, nX = -kBorder, nY = -kBorder;
-    if (!FromOutline(t, fScale, &aOut, &nWidth, &nHeight, &nX, &nY))
-    {
-        for (size_t i = 0; i < aIn.size(); ++i)
-            if (const unsigned char c = t.aPixels[i])
-                aIn[i] = 0xFF000000u | 0x10101u * static_cast<std::uint32_t>(255 * Light(pColors[c]) / nBrightest);
-        Enlarge(aIn.data(), t.nWidth, t.nHeight, fScale, &aOut, &nWidth, &nHeight);
-    }
+    std::vector<std::uint32_t> aOut;
+    const int nBorder = static_cast<int>(std::ceil(fScale));   // the outline may pass the outermost pixels' middles
+    int nWidth, nHeight;
+    Redraw(t, pColors, nBrightest, fScale, nBorder, &aOut, &nWidth, &nHeight);
     if (gaSpots.empty())
         gnShelfX = gnShelfY = gnShelfHeight = 0;
     if (gnShelfX + nWidth > kAtlas)
@@ -284,7 +245,7 @@ const Spot* SpotOf(const Shape& t, float fScale, const std::uint32_t* pColors)
     gnShelfX += nWidth + 1;
     gnShelfHeight = std::max(gnShelfHeight, nHeight + 1);
     Spot& tSpot = gaSpots[&t];
-    tSpot = { { float(tRect.x), float(tRect.y), float(nWidth), float(nHeight) }, nX, nY };
+    tSpot = { { float(tRect.x), float(tRect.y), float(nWidth), float(nHeight) }, -nBorder, -nBorder };
     return &tSpot;
 }
 }
@@ -317,8 +278,6 @@ extern "C" int IBLIS_HdTextKnown(const void* pFont, int nFrame)
 extern "C" void IBLIS_HdTextShape(const void* pFont, int nFrame, const unsigned char* pPixels, int nSize, int nOriginX, int nOriginY)
 {
     Shape& t = gaShapes[{ pFont, nFrame }];
-    t.pFont = pFont;
-    t.nFrame = nFrame;
     int nLeft = nSize, nTop = nSize, nRight = 0, nBottom = 0;
     for (int y = 0; y < nSize; ++y)
         for (int x = 0; x < nSize; ++x)
@@ -401,17 +360,15 @@ extern "C" const unsigned char* IBLIS_HdTextTake(const unsigned char* pPixels, i
     for (int i = nPlaced - 1; i >= 0; --i)
     {
         const Placed& p = gaPlaced[i];
-        // the letter's color: of its shades the bright ones count most, or the dark ones of a dark letter (a button's)
+        // the letter's color: what was drawn where the font is brightest, the middle of its strokes
         double aSum[4] = {};
-        long long nLighter = 0;
-        Each(i, [&](size_t, size_t k) { nLighter += Light(pColors[gaWrote[k]]) - Light(pColors[gaUnder[k]]); });
         Each(i, [&](size_t n, size_t k)
         {
             if (aWhole[i])
                 gaClean[n] = gaUnder[k];
             gaWriter[n] = 0;
             const std::uint32_t c = pColors[gaWrote[k]];
-            const double f = std::pow(nLighter < 0 ? 2560 - Light(c) : Light(c), 3);
+            const double f = std::pow(1 + Light(pColors[p.pShape->aPixels[k - p.nPixels]]), 3);
             aSum[0] += f;
             aSum[1] += f * (c >> 16 & 255);
             aSum[2] += f * (c >> 8 & 255);

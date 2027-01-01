@@ -1,0 +1,15 @@
+# The softest: see-through walls made whole, then a round Jinc filter
+shaders = 2
+
+shader0 = shaders/see-through.slang
+filter_linear0 = false
+scale_type0 = source
+
+shader1 = ../interpolation/shaders/jinc2.slang
+filter_linear1 = false
+scale_type1 = viewport
+
+parameters = "JINC2_WINDOW_SINC;JINC2_SINC;JINC2_AR_STRENGTH"
+JINC2_WINDOW_SINC = 0.42
+JINC2_SINC = 0.92
+JINC2_AR_STRENGTH = 0.8

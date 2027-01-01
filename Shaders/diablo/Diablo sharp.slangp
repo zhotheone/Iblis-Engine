@@ -1,0 +1,20 @@
+# The sharpest: see-through walls made whole, then AMD FSR 1
+shaders = 3
+
+shader0 = shaders/see-through.slang
+filter_linear0 = false
+scale_type0 = source
+
+shader1 = ../edge-smoothing/fsr/shaders/fsr-pass0.slang
+filter_linear1 = true
+scale_type1 = viewport
+wrap_mode1 = clamp_to_edge
+
+shader2 = ../edge-smoothing/fsr/shaders/fsr-pass1.slang
+filter_linear2 = true
+scale_type2 = source
+wrap_mode2 = clamp_to_edge
+
+parameters = "FSR_SHARPENING;FSR_FILMGRAIN"
+FSR_SHARPENING = 0.3
+FSR_FILMGRAIN = 0.0

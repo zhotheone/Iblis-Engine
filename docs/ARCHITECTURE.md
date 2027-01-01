@@ -41,7 +41,7 @@ Hard-coded counts (5 acts, 7 classes, 8 directions, act palettes, fixed tables) 
   recovery and cast frames, AI timers, missile speeds, regeneration, and the attack-speed and cast-rate breakpoints,
   many of them integers rounded as the game goes. Another tick rate is a different game.
 - **Rendering is uncapped** (vsync or a cap as a setting), with unit positions and the camera interpolated between
-  ticks: smoother movement and scrolling, no change to play. A sprite still has only its authored frames.
+  ticks: smoother movement and scrolling, no change to play (docs/ENGINE_SMOOTH.md). A sprite still has only its authored frames.
 - **Each animation has its own rate.** 1.14d stores rates in 1/256 frame per tick (256 = 25 fps). The engine adds
   exact fractional rates (n frames every m ticks), so Diablo 1's 20 fps is exactly 4 frames every 5 ticks, beside
   D2's 25. Vanilla's rates are unchanged.

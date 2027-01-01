@@ -1,0 +1,10 @@
+# The game's square pixels, its see-through walls made whole
+shaders = 2
+
+shader0 = shaders/see-through.slang
+filter_linear0 = false
+scale_type0 = source
+
+shader1 = ../pixel-art-scaling/shaders/sharp-bilinear.slang
+filter_linear1 = true
+scale_type1 = viewport

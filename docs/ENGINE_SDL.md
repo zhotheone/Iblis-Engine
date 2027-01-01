@@ -32,6 +32,7 @@ through GDI. That brings fullscreen, and fullscreen at the display's own resolut
   without hardware synchronization. D2Win and D2Client keep their original 40 ms updates. Between updates
   the presenter reuses the uploaded scene textures, restores the indexed surface and draws the current
   cursor over it. The FPS display includes these presents separately from the game's skip counters.
+  That is with Motion off: with it on (docs/ENGINE_SMOOTH.md), whole frames are drawn between updates.
   World animation stays at 25 ticks per second. Movies keep their encoded timing.
 - **Borderless** uses windowed input with a desktop-sized popup. The menu's 800×600 backing image and
   subsequent game resolutions never resize that window. Cursor warps use the scaled frame coordinates.

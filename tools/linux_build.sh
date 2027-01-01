@@ -43,7 +43,7 @@ compile_one() {
   f=$1
   eval "COMMON=($COMMON_FLAGS)"
   rel=${f#$T/}; m=${rel%%/*}; o=$OBJ/${rel//\//__}.o
-  case "$f" in *.c) L=(-x c -std=gnu11);; *) L=(-x c++ -std=gnu++14 -Wno-c++11-narrowing);; esac
+  case "$f" in *.c) L=(-x c -std=gnu11 -Wno-incompatible-pointer-types);; *) L=(-x c++ -std=gnu++14 -Wno-c++11-narrowing);; esac
   MSC=(-fms-compatibility); FORCE=(-include "$T/Runtime/runtime2005.h"); COMPAT=(-include "$LINUX/msvc_compat.h")
   # A game file that includes the C library gets Microsoft's declarations in the game's types (include/crt/)
   CRT=(-I"$LINUX/include/crt")

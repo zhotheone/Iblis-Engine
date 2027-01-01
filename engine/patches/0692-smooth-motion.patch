@@ -1,0 +1,467 @@
+diff -ruN a/Source/D2Client/GAME/Game.cpp b/Source/D2Client/GAME/Game.cpp
+--- a/Source/D2Client/GAME/Game.cpp	2027-01-01 20:49:04.755586279 +0200
++++ b/Source/D2Client/GAME/Game.cpp	2027-01-01 20:27:48.421303700 +0200
+@@ -2869,8 +2869,26 @@
+     IBLIS_GDI_EndWorld();
+ }
+ 
++// Iblis Engine (0692): engine/platform/Smooth.cpp, docs/ENGINE_SMOOTH.md
++extern "C" int IBLIS_SmoothActive();
++extern "C" void IBLIS_SmoothTick();
++extern "C" int IBLIS_SmoothDue();
++extern "C" int IBLIS_SmoothAffordable();
++extern "C" void IBLIS_SmoothBegin(int bExtra);
++extern "C" void IBLIS_SmoothEnd();
++extern "C" int IBLIS_SmoothExtra();
++extern "C" void IBLIS_SmoothDraw(int bDrawing);
++
++static void GAME_DrawGameViewNow(int bNoCursor);
+ void __fastcall GAME_DrawGameView(int bNoCursor)
+ {
++    IBLIS_SmoothDraw(1);   // from here on units are where they are to be shown at this moment
++    GAME_DrawGameViewNow(bNoCursor);
++    IBLIS_SmoothDraw(0);
++}
++
++static void GAME_DrawGameViewNow(int bNoCursor)
++{
+     UICloseLoadScreen();
+     if (WINDOW_GetState())
+         return;
+@@ -2884,16 +2902,21 @@
+     nY = UNITS_GetClientCoordY(pPlayer) - GAME_ViewHalfHeight(pPlayer);
+     GAME_IblisEndingShift(pPlayer, &nX, &nY);   // Iblis Engine: Diablo's ending (0174)
+     VIEW_AdjustViewPos(&nX, &nY);
+-    if (gnLastViewX != -1 || gnLastViewY != -1)
++    const int bExtra = IBLIS_SmoothExtra();   // Iblis Engine (0692): a frame between steps; the weather moves with the steps
++    if (!bExtra)
+     {
+-        gnViewDeltaX = nX - gnLastViewX;
+-        gnViewDeltaY = nY - gnLastViewY;
++        if (gnLastViewX != -1 || gnLastViewY != -1)
++        {
++            gnViewDeltaX = nX - gnLastViewX;
++            gnViewDeltaY = nY - gnLastViewY;
++        }
++        gnLastViewX = nX;
++        gnLastViewY = nY;
+     }
+-    gnLastViewX = nX;
+-    gnLastViewY = nY;
+     VIEW_SetViewPos(gpClientView, nX, nY);
+     VIEW_PrepareView(gpClientView, 0);
+-    GFX_UpdateWeather();
++    if (!bExtra)
++        GFX_UpdateWeather();
+ 
+     unsigned char nRed, nGreen, nBlue;
+     ENVIRONMENT_GetLightColorFromAct(gpGlobal_007A0634, &nRed, &nGreen, &nBlue);
+@@ -3727,7 +3750,7 @@
+ // 0x0044DAE0
+ int __cdecl GAME_GetFramesPerSecond()
+ {
+-    return gnFramesPerSecond + (IBLIS_VSyncActive() ? gnExtraFps : 0);
++    return gnFramesPerSecond + (IBLIS_VSyncActive() || IBLIS_SmoothActive() ? gnExtraFps : 0);
+ }
+ 
+ // 0x0044DAF0
+@@ -4847,6 +4870,7 @@
+ 
+ // 0x0044EFA0
+ extern "C" void IBLIS_ItemHotkeyTick();   // Iblis Engine: UI/inv.cpp (0661)
++static int gbIblisStepDrawn;   // Iblis Engine (0692): the last step has been drawn
+ int __stdcall GAME_RunGameFrame(int nUnused)
+ {
+     int bFrame = 0;
+@@ -5032,7 +5056,38 @@
+             D2SOUNDSMP_SetMasterVolume(0xFF);
+         }
+ 
+-        if (!gnSkipped)
++        // Iblis Engine (0692): smooth motion draws at the screen's pace, between steps too. The game's own counters,
++        // which decide what it skips when it is slow, see only the frames it would have drawn.
++        if (bDrawn)
++        {
++            IBLIS_SmoothTick();
++            gbIblisStepDrawn = 0;
++        }
++        const int bSmooth = IBLIS_SmoothActive() && gpfnClientCallback == GAME_DrawGameView && CUNIT_GetPlayerRoom() && !WINDOW_GetState();
++        int bWait = 0;
++        if (bSmooth)
++        {
++            if (!IBLIS_SmoothDue())
++                bWait = 1;
++            else if (!gnSkipped || (gbIblisStepDrawn && IBLIS_SmoothAffordable()))
++            {
++                const int bExtra = gbIblisStepDrawn;
++                IBLIS_SmoothBegin(bExtra);
++                gpfnClientCallback(0);
++                IBLIS_SmoothEnd();
++                gbIblisStepDrawn = 1;
++                if (!gnSkipped)
++                {
++                    ++gnFrameCount;
++                    ++gnFpsFrameCount;
++                }
++                else
++                    ++gnExtraPresents;
++            }
++            if (gnSkipped && bFrame)
++                ++gnFpsSkipCount;
++        }
++        else if (!gnSkipped)
+         {
+             if (CUNIT_GetPlayerRoom())
+             {
+@@ -5055,7 +5110,8 @@
+             SOUNDHDR_TickSound();
+         }
+ 
+-        ++gnSkipped;
++        if (!bWait || gnSkipped)   // a step's own frame that waits for its time is still to come
++            ++gnSkipped;
+     }
+     else
+     {
+diff -ruN a/Source/D2Client/GAME/View.cpp b/Source/D2Client/GAME/View.cpp
+--- a/Source/D2Client/GAME/View.cpp	2027-01-01 20:49:04.426731286 +0200
++++ b/Source/D2Client/GAME/View.cpp	2027-01-01 20:27:48.422531499 +0200
+@@ -902,6 +902,8 @@
+     gnViewShiftY = 0;
+ }
+ 
++extern "C" int IBLIS_SmoothExtra();   // Iblis Engine (0692): engine/platform/Smooth.cpp
++
+ // 0x00476D40
+ void __fastcall VIEW_AdjustViewPos(int* pX, int* pY)
+ {
+@@ -936,7 +938,12 @@
+         nMagnitude = (nFadeOut - nElapsed + nHold + nFadeIn) * gnViewEffectMagnitude / nFadeOut;
+     }
+ 
+-    if (nMagnitude)
++    if (nMagnitude && IBLIS_SmoothExtra())   // Iblis Engine (0692): between steps the shake stays as it is
++    {
++        *pX += gnViewShiftX;
++        *pY += gnViewShiftY;
++    }
++    else if (nMagnitude)
+     {
+         D2SeedStrc* pSeed = &CUNIT_GetPlayerUnit()->pSeed;
+         gnViewShiftX = SEED_RollInRange(pSeed, -nMagnitude, 2 * nMagnitude);
+diff -ruN a/Source/D2Client/Unknown_00472210.cpp b/Source/D2Client/Unknown_00472210.cpp
+--- a/Source/D2Client/Unknown_00472210.cpp	2027-01-01 20:49:03.940107098 +0200
++++ b/Source/D2Client/Unknown_00472210.cpp	2027-01-01 20:27:48.428315045 +0200
+@@ -216,6 +216,7 @@
+ 
+ int gnGlobal_007A8A10; // 0x007A8A10
+ 
++extern "C" int IBLIS_SmoothExtra();   // Iblis Engine (0692): engine/platform/Smooth.cpp
+ int gnLightningCountdown; // 0x007A8968
+ 
+ int gbLightningFlash; // 0x007A896C
+@@ -1094,7 +1095,7 @@
+         }
+     }
+ 
+-    if (gbLightningEnabled && !--gnLightningCountdown)
++    if (gbLightningEnabled && !IBLIS_SmoothExtra() && !--gnLightningCountdown)   // Iblis Engine (0692)
+     {
+         gnLightningFlashFrames = 1;
+     }
+@@ -1116,7 +1117,7 @@
+     D2_ASSERT(pPlayer, 0x573);
+ 
+     D2SeedStrc* pSeed = &pPlayer->pSeed;
+-    if (gbLightningEnabled && gnLightningFlashFrames)
++    if (gbLightningEnabled && gnLightningFlashFrames && !IBLIS_SmoothExtra())   // Iblis Engine (0692)
+     {
+         gnLightningFlashFrames -= 1;
+         if (!gnLightningFlashFrames)
+diff -ruN a/Source/D2Client/Unknown_0047CC90.cpp b/Source/D2Client/Unknown_0047CC90.cpp
+--- a/Source/D2Client/Unknown_0047CC90.cpp	2027-01-01 20:49:04.753860073 +0200
++++ b/Source/D2Client/Unknown_0047CC90.cpp	2027-01-01 20:27:48.431832841 +0200
+@@ -1212,6 +1212,11 @@
+     return IBLIS_VideoValue(IBLIS_HUD) == 0;
+ }
+ 
++static int __cdecl IBLIS_FrameRateEnabled()
++{
++    return IBLIS_VideoValue(IBLIS_MOTION) != 2;   // without smooth motion the game draws its 25
++}
++
+ static void IBLIS_AddVideoRows(D2OptionHeaderStrc* header, D2OptionEntryStrc* entries)
+ {
+     static const D2OptionEntryStrc rows[] = {
+@@ -1219,6 +1224,8 @@
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Classic", "Native" } },
+         { 1, 0, 0, "", IBLIS_HeightEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "600", "720", "900", "1080" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "Off", "On" } },
++        { 1, 0, 0, "", IBLIS_FrameRateEnabled, IBLIS_VideoChanged, 0, 0, 4, 0, 0, { "Screen", "60", "120", "Unlimited" } },
++        { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 3, 0, 0, { "Predicted", "Smooth", "Off" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } },
+         { 1, 0, 0, "", 0, IBLIS_VideoChanged, 0, 0, 2, 0, 0, { "", "" } }
+     };
+@@ -1246,7 +1253,7 @@
+ 
+ static void IBLIS_DrawVideoRow(D2OptionEntryStrc* entry, int y, int enabled)
+ {
+-    static const char* const labels[] = { "Display", "HUD", "World rows", "VSync", "Look", "Monitor" };
++    static const char* const labels[] = { "Display", "HUD", "World rows", "VSync", "Frame rate", "Motion", "Look", "Monitor" };
+     const int resolution = entry->pfnChanged == ESCMENU_ResolutionChanged;
+     const char* label = resolution ? "Resolution" : labels[entry - gpVideoRows];
+     const int oldFont = D2Win_10127_SetFont(1);
+diff -ruN a/Source/D2Client/Unknown_004A6460.cpp b/Source/D2Client/Unknown_004A6460.cpp
+--- a/Source/D2Client/Unknown_004A6460.cpp	2027-01-01 20:49:04.766081996 +0200
++++ b/Source/D2Client/Unknown_004A6460.cpp	2027-01-01 20:27:48.433999345 +0200
+@@ -5839,7 +5839,7 @@
+ {
+     if (nOption == IBLIS_MONITOR)
+         return IBLIS_MonitorCount();
+-    return nOption == IBLIS_LOOK ? IBLIS_LookCount() : nOption == IBLIS_DISPLAY ? 3 : 2;
++    return nOption == IBLIS_LOOK ? IBLIS_LookCount() : nOption == IBLIS_FRAMERATE ? 4 : nOption == IBLIS_DISPLAY || nOption == IBLIS_MOTION ? 3 : 2;
+ }
+ 
+ static void IBLIS_GxRow(const char* szName, int nX, int nY, int nRow)
+@@ -5858,6 +5858,8 @@
+         return;
+     }
+     const char* szValue = "";
++    static const char* const aszRate[4] = { "Screen", "60", "120", "Unlimited" };
++    static const char* const aszMotion[3] = { "Predicted", "Smooth", "Off" };
+     static const char* const aszDisplay[3] = { "Fullscreen", "Windowed", "Borderless" };
+     if (nRow < IBLIS_GX_VIDEO)
+         szValue = IBLIS_FxText(nRow);
+@@ -5867,6 +5869,10 @@
+         szValue = IBLIS_MonitorName(IBLIS_VideoValue(IBLIS_MONITOR));
+     else if (nRow == IBLIS_GX_VIDEO + IBLIS_DISPLAY)
+         szValue = aszDisplay[IBLIS_VideoValue(IBLIS_DISPLAY)];
++    else if (nRow == IBLIS_GX_VIDEO + IBLIS_FRAMERATE)
++        szValue = IBLIS_VideoValue(IBLIS_MOTION) == 2 ? "25" : aszRate[IBLIS_VideoValue(IBLIS_FRAMERATE)];
++    else if (nRow == IBLIS_GX_VIDEO + IBLIS_MOTION)
++        szValue = aszMotion[IBLIS_VideoValue(IBLIS_MOTION)];
+     else
+         szValue = IBLIS_VideoValue(nRow - IBLIS_GX_VIDEO) ? "On" : "Off";
+     // the action's argument: the row, and the way in its sign
+@@ -5954,8 +5960,10 @@
+     D2Win_10127_SetFont(IBLIS_CHR_SMALL);
+     IBLIS_GxRow("Display", nX, nY + 23, IBLIS_GX_VIDEO + IBLIS_DISPLAY);
+     IBLIS_GxRow("VSync", nX, nY + 45, IBLIS_GX_VIDEO + IBLIS_VSYNC);
++    IBLIS_GxRow("Frame rate", nX, nY + 67, IBLIS_GX_VIDEO + IBLIS_FRAMERATE);
++    IBLIS_GxRow("Motion", nX, nY + 89, IBLIS_GX_VIDEO + IBLIS_MOTION);
+     if (IBLIS_MonitorCount() > 1)
+-        IBLIS_GxRow("Monitor", nX, nY + 67, IBLIS_GX_VIDEO + IBLIS_MONITOR);
++        IBLIS_GxRow("Monitor", nX, nY + 111, IBLIS_GX_VIDEO + IBLIS_MONITOR);
+     IBLIS_LfBoxButton("All effects off", nX, nBottom - 14, IBLIS_GX_RESET, 0, 0, 0);
+     D2Win_10127_SetFont(nOldFont);
+ }
+diff -ruN a/Source/D2Common/UNITS/Units.cpp b/Source/D2Common/UNITS/Units.cpp
+--- a/Source/D2Common/UNITS/Units.cpp	2027-01-01 20:49:04.729560928 +0200
++++ b/Source/D2Common/UNITS/Units.cpp	2027-01-01 20:49:03.406256367 +0200
+@@ -692,6 +692,26 @@
+     }
+ }
+ 
++// Iblis Engine (0692): while the client draws, where a unit is to be shown (engine/platform/Smooth.cpp)
++extern "C" int IBLIS_SmoothDrawing();
++extern "C" void IBLIS_SmoothPosition(const void* pPath, unsigned int nType, unsigned int nId, unsigned int nGameX,
++    unsigned int nGameY, const unsigned short* pPoints, int nPoints, int* pX, int* pY);
++int __stdcall UNITS_IsInMovingMode(D2UnitStrc* hUnit);
++static void UNITS_IblisClientCoords(D2UnitStrc* pUnit, int* pX, int* pY)
++{
++    D2DynamicPathStrc* pPath = pUnit->pDynamicPath;
++    *pX = PATH_GetClientCoordX(pPath);
++    *pY = PATH_GetClientCoordY(pPath);
++    if (!IBLIS_SmoothDrawing())
++        return;
++    int nPoints = 0;
++    const int nAt = pPath->dwCurrentPointIdx;
++    if (nAt >= 0 && nAt < pPath->dwPathPoints && pPath->dwPathPoints <= 78 && (pUnit->dwUnitType == UNIT_MISSILE || UNITS_IsInMovingMode(pUnit)))
++        nPoints = pPath->dwPathPoints - nAt;
++    IBLIS_SmoothPosition(pPath, pUnit->dwUnitType, pUnit->dwUnitId, pPath->dwPrecisionX, pPath->dwPrecisionY,
++        nPoints ? (const unsigned short*)&pPath->PathPoints[nAt] : 0, nPoints, pX, pY);
++}
++
+ // 0x00620650
+ int __stdcall UNITS_GetClientCoordX(D2UnitStrc* ptUnit)
+ {
+@@ -705,7 +725,11 @@
+         return ptUnit->pStaticPath->nTargetX;
+ 
+     default:
+-        return PATH_GetClientCoordX(ptUnit->pDynamicPath);
++        {
++            int nX, nY;
++            UNITS_IblisClientCoords(ptUnit, &nX, &nY);
++            return nX;
++        }
+     }
+ }
+ 
+@@ -722,7 +746,11 @@
+         return ptUnit->pStaticPath->nTargetY;
+ 
+     default:
+-        return PATH_GetClientCoordY(ptUnit->pDynamicPath);
++        {
++            int nX, nY;
++            UNITS_IblisClientCoords(ptUnit, &nX, &nY);
++            return nY;
++        }
+     }
+ }
+ 
+@@ -902,8 +930,12 @@
+         break;
+ 
+     default:
+-        pClientCoords->nX = PATH_GetClientCoordX(ptUnit->pDynamicPath);
+-        pClientCoords->nY = PATH_GetClientCoordY(ptUnit->pDynamicPath);
++        {
++            int nX, nY;
++            UNITS_IblisClientCoords(ptUnit, &nX, &nY);
++            pClientCoords->nX = nX;
++            pClientCoords->nY = nY;
++        }
+         break;
+     }
+ }
+diff -ruN a/Source/D2Gdi/Src/gdiCore.cpp b/Source/D2Gdi/Src/gdiCore.cpp
+--- a/Source/D2Gdi/Src/gdiCore.cpp	2027-01-01 20:49:04.691831114 +0200
++++ b/Source/D2Gdi/Src/gdiCore.cpp	2027-01-01 20:28:40.219783462 +0200
+@@ -980,7 +980,6 @@
+ // before it, 1 after it.
+ extern "C" int IBLIS_FxHdText();
+ extern "C" int IBLIS_IsFont(const void* pCelFile);   // D2Win/Src/D2WinFont.cpp
+-extern "C" int IBLIS_FontFrame(const void* pCelFile, int nChar);
+ extern "C" int IBLIS_HdTextKnown(const void* pFont, int nFrame);
+ extern "C" void IBLIS_HdTextShape(const void* pFont, int nFrame, const unsigned char* pPixels, int nSize, int nOriginX, int nOriginY);
+ extern "C" void IBLIS_HdTextLetter(const void* pFont, int nFrame, int nX, int nY, const unsigned char* pPixels, int nWidth, int nHeight, int bDrawn);
+@@ -1001,22 +1000,14 @@
+         const int nSize = 160;
+         if (!IBLIS_HdTextKnown(pContext->pCelFile, pContext->nFrame))
+         {
+-            // with it the letters that tell the font's size and kind
+             static unsigned char saBuffer[nSize * nSize];
+-            const int anFrames[4] = { (int)pContext->nFrame, IBLIS_FontFrame(pContext->pCelFile, 'H'),
+-                IBLIS_FontFrame(pContext->pCelFile, 'h'), IBLIS_FontFrame(pContext->pCelFile, 'x') };
+-            for (int i = 0; i < 4; ++i)
+-            {
+-                if (anFrames[i] < 0 || IBLIS_HdTextKnown(pContext->pCelFile, anFrames[i]))
+-                    continue;
+-                D2GfxDataStrc tCopy;
+-                memset(&tCopy, 0, sizeof(tCopy));
+-                tCopy.pCelFile = pContext->pCelFile;
+-                tCopy.nFrame = anFrames[i];
+-                memset(saBuffer, 0, sizeof(saBuffer));
+-                IBLIS_GDI_RenderCel(&tCopy, 40, 110, saBuffer, nSize, nSize);
+-                IBLIS_HdTextShape(pContext->pCelFile, anFrames[i], saBuffer, nSize, 40, 110);
+-            }
++            D2GfxDataStrc tCopy;
++            memset(&tCopy, 0, sizeof(tCopy));
++            tCopy.pCelFile = pContext->pCelFile;
++            tCopy.nFrame = pContext->nFrame;
++            memset(saBuffer, 0, sizeof(saBuffer));
++            IBLIS_GDI_RenderCel(&tCopy, 40, 110, saBuffer, nSize, nSize);
++            IBLIS_HdTextShape(pContext->pCelFile, pContext->nFrame, saBuffer, nSize, 40, 110);
+         }
+         m_pContext = pContext;
+         IBLIS_HdTextLetter(pContext->pCelFile, pContext->nFrame, nX, nY, gpSurfaceBits, gnRenderWidth, gnRenderHeight, 0);
+diff -ruN a/Source/D2Gfx/SRC/Window.cpp b/Source/D2Gfx/SRC/Window.cpp
+--- a/Source/D2Gfx/SRC/Window.cpp	2027-01-01 20:49:04.725611877 +0200
++++ b/Source/D2Gfx/SRC/Window.cpp	2027-01-01 20:27:48.430663923 +0200
+@@ -694,7 +694,7 @@
+ static int gbIblisHudLayer;
+ static D2_LONG gnIblisWorldWidth, gnIblisWorldHeight;
+ static int IBLIS_HasFlag(const char* szName);
+-static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync", "Iblis Look", "Iblis Monitor" };
++static const char* const gVideoKeys[] = { "Iblis Display", "Iblis HUD", "Iblis HUD Height", "Iblis VSync", "Iblis Frame Rate", "Iblis Motion", "Iblis Look", "Iblis Monitor" };
+ static const int gHudRows[] = { 600, 720, 900, 1080 };
+ static int gVideoValues[IBLIS_VIDEO_COUNT];
+ static int gbLayerRequested;
+@@ -705,7 +705,8 @@
+     if (!loaded)
+     {
+         loaded = 1;
+-        const unsigned int limits[] = { 3, 3, 4, 2, (unsigned int)IBLIS_LookCount(), (unsigned int)IBLIS_MonitorCount() };
++        const unsigned int limits[] = { 3, 3, 4, 2, 4, 3, (unsigned int)IBLIS_LookCount(), (unsigned int)IBLIS_MonitorCount() };
++        gVideoValues[IBLIS_VSYNC] = 1;   // on unless he turned it off (0692)
+         for (int i = 0; i < IBLIS_VIDEO_COUNT; ++i)
+         {
+             D2_ULONG value = 0;
+@@ -729,6 +730,8 @@
+             gVideoValues[IBLIS_HUD] = 0;
+         if (IBLIS_HasFlag("vsync"))
+             gVideoValues[IBLIS_VSYNC] = 1;
++        else if (IBLIS_HasFlag("novsync"))
++            gVideoValues[IBLIS_VSYNC] = 0;
+         IBLIS_LookSet(gVideoValues[IBLIS_LOOK]);
+     }
+     if (option == IBLIS_MONITOR && gVideoValues[option] >= IBLIS_MonitorCount())
+@@ -1819,6 +1822,8 @@
+     return dTicks / ((double)tFrequency.QuadPart / 1000.0);
+ }
+ 
++extern "C" int IBLIS_SmoothPaced();   // Iblis Engine (0692): the frame loop has timed this frame already
++
+ // 0x004F6190
+ int __stdcall D2GFX_EndScene()
+ {
+@@ -1826,7 +1831,7 @@
+ 
+     const double dNow = D2GFX_GetElapsedMs();
+     const double dElapsed = dNow - sdLastFrame;
+-    if (!IBLIS_VSyncActive() && dElapsed <= 5.0)   // SDL paces presents, including displays above 200 Hz
++    if (!IBLIS_VSyncActive() && !IBLIS_SmoothPaced() && dElapsed <= 5.0)   // SDL paces presents, including displays above 200 Hz
+     {
+         const double dWait = 5.0 - dElapsed + gdFrameRemainder;
+         const int nWait = (int)dWait;
+diff -ruN a/Source/D2Win/Src/D2WinFont.cpp b/Source/D2Win/Src/D2WinFont.cpp
+--- a/Source/D2Win/Src/D2WinFont.cpp	2027-01-01 20:49:04.730652425 +0200
++++ b/Source/D2Win/Src/D2WinFont.cpp	2027-01-01 20:28:58.703767549 +0200
+@@ -210,33 +210,6 @@
+     return 0;
+ }
+ 
+-static const D2FontStrc* IBLIS_FontInfo(const void* pCelFile)
+-{
+-    for (int i = 0; i < 14; ++i)
+-        if (gatFontCache[i].pCellFile && gatFontCache[i].pCellFile == pCelFile)
+-            return gatFontCache[i].pFontInfo[0];
+-    return 0;
+-}
+-
+-// The picture a font has for a character, and the other way around; -1 when it has none
+-extern "C" int IBLIS_FontFrame(const void* pCelFile, int nChar)
+-{
+-    const D2FontStrc* pFont = IBLIS_FontInfo(pCelFile);
+-    for (int i = 0; pFont && i < pFont->nCharCount; ++i)
+-        if (pFont->aChars[i].wChar == nChar)
+-            return pFont->aChars[i].nImageIndex;
+-    return -1;
+-}
+-
+-extern "C" int IBLIS_FontChar(const void* pCelFile, int nFrame)
+-{
+-    const D2FontStrc* pFont = IBLIS_FontInfo(pCelFile);
+-    for (int i = 0; pFont && i < pFont->nCharCount; ++i)
+-        if (pFont->aChars[i].nImageIndex == nFrame)
+-            return pFont->aChars[i].wChar;
+-    return -1;
+-}
+-
+ extern "C" void IBLIS_HdTextForget();
+ 
+ // 0x005015F0
+diff -ruN a/Source/Include/IblisPlatform.h b/Source/Include/IblisPlatform.h
+--- a/Source/Include/IblisPlatform.h	2027-01-01 20:49:04.719264660 +0200
++++ b/Source/Include/IblisPlatform.h	2027-01-01 20:27:48.429854731 +0200
+@@ -6,7 +6,7 @@
+ extern "C" int IBLIS_SDL_WindowedRequested();                               // -w, -window or -windowed
+ extern "C" int IBLIS_SDL_GetDesktopSize(D2_LONG* pWidth, D2_LONG* pHeight);
+ // Engine video preferences (0640).
+-enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_LOOK, IBLIS_MONITOR, IBLIS_VIDEO_COUNT };
++enum IblisVideoOption { IBLIS_DISPLAY, IBLIS_HUD, IBLIS_HEIGHT, IBLIS_VSYNC, IBLIS_FRAMERATE, IBLIS_MOTION, IBLIS_LOOK, IBLIS_MONITOR, IBLIS_VIDEO_COUNT };
+ int IBLIS_VideoValue(int option);
+ int IBLIS_Borderless();
+ int IBLIS_VSyncActive();
